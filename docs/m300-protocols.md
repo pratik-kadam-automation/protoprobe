@@ -29,6 +29,22 @@ The owner reports that a serial slave's form holds **no serial settings** (no ba
 The serial line is set here, not in the slave form. A list on the left has **UART01** and **UART02**; each has **Basic settings**: **Baud Rate** (showed 9600), **Data Bit** (8), **Stop Bit** (1), **Parity Bit** (NONE), all dropdowns, and an **apply** button (greyed until something changes). The dropdown choices were not opened, and no RS-232 / RS-485 choice appears on this page (the port type is probably fixed by the hardware: unconfirmed). A serial slave's **Data Sources** (UART1 / UART2 on its card) says which of the two it uses, so a serial PLC needs: set the UART here to match the PLC, then add the slave and its nodes.
 The left menu shows the structure: Edge Mode, Extension IO, IO Module, Data Point, Protocol, and **Edge Gateway** with Serial Port, **Links**, **Reporting**, **Linkage Control**. Links, Reporting and Linkage Control were not seen.
 
+### Reporting page (Edge Gateway > Reporting, firmware V1.1.90, seen 2026-12-04)
+This is the cloud side: what the gateway sends and how often. Buttons **New / Import / Export** above a list of reporting rules (one rule was shown); a rule has **Data Reporting rules** and a **Node Table** (Add / Delete) below. Fields of a rule (the real names, topic and IDs on the screenshot are NOT recorded here: the repository is public; the layout is written with placeholders):
+| Field | What the page showed |
+|---|---|
+| Up channel | which **Link** it sends through (for example `Link-1`) |
+| Public topic | the MQTT topic: of the shape `<root>/<deployment id>/<gateway id>/data` (for example `<root>/DP_ACME_001/GW_ACME_001_000001/data`) |
+| interval reporting | switch (was off) |
+| periodic reporting | switch (was **on**) |
+| Reporting cycle time | a number (was `30`; the unit was not shown, presumably seconds) |
+| Data change reporting | switch (was off) |
+| report regularly | switch (was off) |
+| Reporting data format | `Primitive data type` (other choices not seen) |
+| Reporting Template | a JSON text: `deployment_id`, `gateway_id`, `machine_id`, then a `data` object mapping each name to itself (`"<tag name>": "<tag name>"`, the node's name stands in for its value) |
+So the gateway fills a template with the node values and publishes it every cycle (here every 30 s, periodic). The template's top-level keys (`deployment_id`, `gateway_id`, `machine_id`, `data`) are the same layout ProtoProbe's Output screen produces ("Use the commissioning layout"); whether a `timestamp` key is also in the template was not visible (the box scrolls). **For the data-use estimate:** the cycle time (30), the topic length and the template give the PUBLISH size and the rate, so the estimate can be checked against this page and the dashboard's measured figure; the **Links** page (broker, QoS, keep-alive, TLS) was not seen.
+The **Json** protocol page was seen again (Protocol > Json: switch on, an empty **Data Control** table with Add, and the downlink template text with `rw_prot`, `Ver`, `dir`, `id`, `r_data` and `w_data`, as in the table above; example values `Ver` 1.0.1, `dir` down, `id` 12345). The downlink side (`w_data`) can write: ProtoProbe never uses it (rule 5).
+
 ## Protocol list in the gateway
 Virtual Slave, Modbus_TCP, Modbus_RTU, Modbus_ASC, DVP_RTU, FATEK_COM, FX1S_COM, FX2N(1N)_COM, FX3U_COM, FX5U_COM, FX5U_TCP, FX3U_ADP_TCP, Q_TCP, S7_200 Smart,
 S7_1200, S7_200 PPI, S7_1500, FINS_TCP, FINS_COM, S7-300, S7-400, DLT-645-2007, IEC_104, BACnet IP, IEC61850, h3_5u_tcp, DNP3, EtherNet/IP (Unconnected),
@@ -227,4 +243,4 @@ Register lists: **all 29 protocols have now been seen at least once** (Virtual S
 1. The **data-type dropdown** is now seen once (16/32-bit list above); still missing: the list for a bit register and for Modbus (which may add 64-bit or string), and what *Priority* and *Decimal Number* do.
 2. The **device settings page**: a TCP slave (FX3U_ADP_TCP) is seen; S7-300 and S7-400 are seen (S7-400 has Frame and CPU slot); S7_1200 / S7_1500 are seen (no rack/slot). The serial slave form has no serial settings (owner's report), and the UART page is now seen (Serial Port: baud, data bits, stop bits, parity; the choices in each dropdown were not opened).
 3. Small gaps in the lists: FX5U_TCP, Q_TCP and FX5U_COM after `F`; h3_5u_tcp, FX3U_COM and FX3U_ADP_TCP between `TS` and the next flag; DNP3 below `AO`; the DB number entry of the S7 `DBn` rows; how an EtherNet/IP tag name is typed.
-4. From the *Protocol* page: Modbus RTU and DNP3 pages; the Link, JSON and Reporting pages.
+4. From the *Protocol* page: Modbus RTU and DNP3 pages. Cloud side: the **Links** page (broker, QoS, keep-alive, TLS: not seen) and **Linkage Control**; the **Reporting** page is seen (rule fields and template), but not the Node Table or the other data-format choices.
