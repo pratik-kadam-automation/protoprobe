@@ -55,7 +55,7 @@ The list scrolls; entries below `DR`, if any, were not seen.
 
 ### FX1S_COM and FX2N(1N)_COM (Mitsubishi FX, serial)
 One column of flags, the same in both: `X` input relay, `Y` output relay, `M0` auxiliary relay, `M8000` special auxiliary relay, `S` status relay, `T` timer flag,
-`C` counter flag, `CV0` counter value (C0-C199), `CV200` counter value (C200 and up), `D0` data register, `D8000` special data register (the FX2N list was seen only down to `T`).
+`C` counter flag, `CV0` counter value (C0-C199), `CV200` counter value (C200 and up), `D0` data register, `D8000` special data register. The FX2N(1N)_COM list was seen in full on 2026-12-04 (two screenshots, scrolled to the end: the last entry is `D8000`), and it is identical to FX1S_COM.
 The flag chooses where an area starts (`M0` against `M8000`), and the number is the offset inside it. No timer-value flag was seen.
 On Mitsubishi FX the X and Y numbers are written in **octal** (X0-X7, then X10): check the manual before turning them into decimal addresses.
 
@@ -104,6 +104,6 @@ System management > Remote management shows: a **Remote Management** switch (on)
 3. **Later.** IEC 104, IEC 61850 and HJ212 have no driver; they matter only if a customer's SCADA needs them.
 
 ## Still to collect (priority order)
-FX5U_TCP and Q_TCP, S7_1200 / S7_1500 / S7-300 / S7-400, FINS_TCP, EtherNet/IP (Compactlogix), the Modbus_TCP device page (settings, not addresses), then S7_200 Smart,
+FX3U_COM and FX5U_COM (probably the same list as FX2N, but check), FX5U_TCP and Q_TCP, S7_1200 / S7_1500 / S7-300 / S7-400, FINS_TCP, EtherNet/IP (Compactlogix), the Modbus_TCP device page (settings, not addresses), then S7_200 Smart,
 FX3U_ADP_TCP, FX3U_COM, FX5U_COM, FINS_COM, DLT-645-2007, h3_5u_tcp. For each: the full register dropdown, the data-type list, any byte/word-order setting, the device
 settings page (IP and port, or the serial settings and station number). Low priority: IEC_104, DNP3, IEC61850, BACnet IP, Virtual Slave.
