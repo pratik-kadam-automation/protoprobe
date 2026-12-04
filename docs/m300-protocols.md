@@ -130,6 +130,23 @@ Register flags are IEC 60870-5-104 type names, each with a long description; the
 ### BACnet IP (as a slave the gateway reads)
 Nine object types: `BI`, `BO`, `BV` (binary input / output / value), `AI`, `AO`, `AV` (analog) and `MSI`, `MSO`, `MSV` (multi-state). The number is the object instance. Read/Write was selected on this protocol. The device card showed an address and port: not recorded. ProtoProbe's BACnet driver reads objects by name, so these flags map to its object types.
 
+### IEC61850 (as a slave the gateway reads)
+Three register flags, named after IEC 61850 functional constraints: `FC_ST` status information, `FC_MX` measurands (measured values), `FC_CO` control information. The register box is a free-text field with a small help mark (a data-object path, not a number: the format was not shown). Seen 2026-12-04, one screenshot; `FC_CO` is a control (write) area, which ProtoProbe would never use (rule 5).
+
+### h3_5u_tcp (seen 2026-12-04, four screenshots)
+The name suggests an Inovance H3U / H5U PLC over TCP, but the screenshots do not say so: unconfirmed. The list looks like the Mitsubishi-style names: `M0` auxiliary relay, `M8000` auxiliary relay (both labelled the same), `SM` special auxiliary relay, `B` link relay, `S` status relay, `TS` timer flag, then (not seen: the screenshot jumps) ..., `CS` counter flag, `X` input relay, `Y` output relay, `D` data register, `SD` special data register, `R` extended register, `TN` timer value, `CN0` counter value, `CN200` counter value (the last one: scrollbar at the bottom). Gap: between `TS` and `CS` (a timer coil `TC` and other flags may be there). Preview style `M0(bit)`; Read/Write was selected. The 16-bit and 32-bit counters are split at 200 (`CN0` / `CN200`), like `CV0` / `CV200` on the FX2N list.
+
+### DNP3 (seen 2026-12-04, one screenshot)
+The register is chosen by **object group**, not by area letter: a table of "Register flag" against three columns Reg-group1 / Reg-group2 / Reg-group3, then two number boxes (each with a help mark; the first showed `1`, the second `0`: probably variation / index, unconfirmed):
+| Flag | Reg-group1 | Reg-group2 | Reg-group3 |
+|---|---|---|---|
+| BI (binary input) | G1 | G2 | none |
+| BO (binary output) | G10 | G12 | none |
+| C (counter) | G20 | G21 | G22 |
+| AI (analog input) | G30 | G32 | none |
+| AO (analog output) | G40 | G41 | none |
+The list scrolls and the scrollbar was not at the bottom, so more rows may exist below `AO`. Read/Write greyed out. The groups are standard DNP3 object groups (binary input 1/2, binary output 10/12, counter 20/21/22, analog input 30/32, analog output 40/41); the meaning of the two numbers must come from the gateway manual.
+
 ## The gateway's "Protocol" page: what it serves or sends upward (seen 2026-12-04)
 Everything above is how the gateway **reads a PLC** (the *Add node* dialog). The gateway also has a **Protocol** page where it turns the values it collected into a server or a report for
 other systems. A left-hand list (Modbus RTU, Modbus TCP, OPC UA, Json, BACnet, IEC104, IEC61850, HJ212, DNP3, SNMP; the list scrolls) selects a protocol; each has an on/off switch, a
@@ -175,6 +192,6 @@ System management > Remote management shows: a **Remote Management** switch (on)
 3. **Later.** IEC 104, IEC 61850 and HJ212 have no driver; they matter only if a customer's SCADA needs them.
 
 ## Still to collect (priority order)
-FX3U_COM and FX5U_COM (probably the same list as FX2N, but check), the gaps after `F` in FX5U_TCP and Q_TCP, (register lists of the S7 family are now all seen; still missing: data types and rack/slot), FINS (register areas seen; data types and settings not), EtherNet/IP (Compactlogix), the Modbus_TCP device page (settings, not addresses), then S7_200 Smart,
+FX3U_COM and FX5U_COM (probably the same list as FX2N, but check), the gaps after `F` in FX5U_TCP and Q_TCP, (register lists of the S7 family are now all seen; still missing: data types and rack/slot; IEC61850, h3_5u_tcp and DNP3 seen once: see their sections for gaps), FINS (register areas seen; data types and settings not), EtherNet/IP (Compactlogix), the Modbus_TCP device page (settings, not addresses), then S7_200 Smart,
 FX3U_ADP_TCP, FX3U_COM, FX5U_COM, FINS_COM, DLT-645-2007, h3_5u_tcp. For each: the full register dropdown, the data-type list, any byte/word-order setting, the device
 settings page (IP and port, or the serial settings and station number). Low priority: IEC_104, DNP3, IEC61850, BACnet IP, Virtual Slave.
