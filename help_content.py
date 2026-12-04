@@ -13,7 +13,7 @@ GROUPS = [
     ("Overview", ["dashboard"]),
     ("Connect", ["connections", "live_values"]),
     ("Discover", ["scan_results", "network", "modbus_test"]),
-    ("Commission", ["guided", "commission", "nodered", "lab", "evidence", "oee", "output"]),
+    ("Commission", ["workflow", "guided", "commission", "nodered", "lab", "evidence", "oee", "output"]),
     ("System", ["settings"]),
 ]
 
@@ -122,6 +122,16 @@ SCREENS = {
                   "Nothing is written to a PLC or a gateway from here, and the flow holds no test or dummy value.", "Not run on a real gateway by ProtoProbe: use a test gateway first and compare one value with the machine's screen.",
                   "The flow code is never remembered. Never reuse a production MQTT client ID on a test gateway."],
         "skip": "Skip it if you configure the gateway by hand or use the dashboard's Commissioning page.",
+    },
+    "workflow": {
+        "title": "Workflow",
+        "summary": "The path from the first connection to the finished Node-RED flow, in order: prove the connection, fetch the live values, choose what goes into the JSON, say what the flow needs to know (run status, product count), get the flow, and later the raw samples and analysis. Each step turns green only when ProtoProbe can see it was done.",
+        "use_when": "At the start of a commissioning, and whenever you are not sure what comes next.",
+        "needs": ["A PLC you can reach; the dashboard (VPN) for step 5."],
+        "steps": ["Follow the steps from the top; the first one that is not green is the one to do.", "Step 3 has two copy buttons: the JSON with live values to test here, and the names-only template to paste into the M300's own report page.",
+                  "Step 5 builds the Node-RED flow on the Node-RED flow tab, with the raw log files and (if you tick it) a queue that holds data while the internet is down."],
+        "watch": ["Nothing here writes to a PLC.", "A step is never ticked for you: if a green step looks wrong, check it on its own screen."],
+        "skip": "Optional. Every tab still works on its own.",
     },
     "lab": {
         "title": "Test lab",

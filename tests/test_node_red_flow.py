@@ -63,6 +63,24 @@ class Pack(unittest.TestCase):
             fc.build_pack(FakeConn(tags=[{"name": "L", "address": "1", "register_type": "coil", "data_type": "int16"}]), IDS)
 
 
+class Suggest(unittest.TestCase):
+    def test_names_are_guessed_never_forced(self):
+        self.assertEqual(fc.suggest_kind("Auto_M"), "state (on / off)")
+        self.assertEqual(fc.suggest_kind("Run_Status"), "state (on / off)")
+        self.assertEqual(fc.suggest_kind("Product_Count"), "counter (adds up)")
+        self.assertEqual(fc.suggest_kind("Sim_Speed"), fc.DEFAULT_KIND)
+
+    def test_options_are_sent_only_when_given(self):
+        seen = []
+        def post(url, body, headers, timeout=20):
+            seen.append(json.loads(body)); return 200, b"{}"
+        try:
+            fc.request_flow("h:1", "c", {"p": 1}, "m", post=post, options={"store_forward": True})
+        except Exception:
+            pass
+        self.assertEqual(seen[0].get("options"), {"store_forward": True})
+
+
 class Request(unittest.TestCase):
     OK = {"ok": True, "flow": [{"id": "a", "type": "tab"}, {"id": "b", "type": "function"}], "tags": 3, "blocks": 1, "topic": "HyperGrid/DP/GW/data", "skipped": [{"tag": "X", "reason": "no"}], "notes": ["Set the broker."]}
 
@@ -202,7 +220,7 @@ class Screen(unittest.TestCase):
         self.fill_ids()
         node.sync = True
         orig = fc.request_flow
-        fc.request_flow = lambda a, c, p, m: dict(Request.OK)
+        fc.request_flow = lambda a, c, p, m, **kw: dict(Request.OK)
         try:
             self.assertIsNone(node.build())
         finally:
@@ -222,7 +240,7 @@ class Screen(unittest.TestCase):
         node.sync = True
         orig = fc.request_flow
         bad = dict(Request.OK, flow=[{"id": "a", "type": "tab"}, {"id": "b", "type": "modbus-flex-getter"}])
-        fc.request_flow = lambda a, c, p, m: bad
+        fc.request_flow = lambda a, c, p, m, **kw: bad
         try:
             node.build()
         finally:
@@ -240,7 +258,7 @@ class Screen(unittest.TestCase):
         node.code.set("secret-code")
         node.sync = True
 
-        def boom(a, c, p, m):
+        def boom(a, c, p, m, **kw):
             raise ValueError("The dashboard refused it: the flow code is missing or wrong.")
         orig = fc.request_flow
         fc.request_flow = boom
@@ -252,7 +270,7 @@ class Screen(unittest.TestCase):
         self.assertEqual(str(node.copy_btn.cget("state")), "disabled")
         with tempfile.TemporaryDirectory() as d:
             node.app.prefs_path = os.path.join(d, "prefs.json")
-            fc.request_flow = lambda a, c, p, m: dict(Request.OK)
+            fc.request_flow = lambda a, c, p, m, **kw: dict(Request.OK)
             try:
                 node.build()
             finally:

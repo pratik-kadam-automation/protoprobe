@@ -4,7 +4,8 @@
 
 A tag is ticked when its dict has a non-empty ``output`` (the name to show in ``data``). Nothing here talks to a PLC or the
 network. ``mode`` "values" puts the live value after each name; "names" puts the name itself (a template to paste where the
-value will arrive later, e.g. ``"machine status": "machine status"``).
+value will arrive later, e.g. ``"machine status": "machine status"``); "gateway" is that template in the shape the M300's own report page takes: only
+deployment_id, gateway_id and data (no machine_id, no timestamp: the gateway fills those in).
 """
 import json
 import time
@@ -30,18 +31,20 @@ def build_output(ids, connections, mode="values", now=None):
         name = str(tag["output"]).strip()
         if name in data:
             warnings.append(f'The name "{name}" is used by more than one tag; only the last one is shown.')
-        if mode == "names":
+        if mode in ("names", "gateway"):
             data[name] = name
         elif tag["name"] in conn.latest_values:
             data[name] = conn.latest_values[tag["name"]]
         else:
             data[name] = None
             warnings.append(f'No value yet for "{name}" (tag {tag["name"]}).')
-    payload = {k: str(ids.get(k) or "").strip() for k in KEYS}
-    for k in KEYS:
+    keys = ("deployment_id", "gateway_id") if mode == "gateway" else KEYS
+    payload = {k: str(ids.get(k) or "").strip() for k in keys}
+    for k in keys:
         if not payload[k]:
             warnings.append(f"{k} is empty (fill it in, or answer it on the Commissioning screen).")
-    payload["timestamp"] = int(now if now is not None else time.time())
+    if mode != "gateway":
+        payload["timestamp"] = int(now if now is not None else time.time())
     payload["data"] = data
     if not data:
         warnings.append("No tag is ticked yet: select rows on Live values and press \"Include in output JSON\".")

@@ -136,6 +136,26 @@ A ModScan-style Modbus tester (TCP over Ethernet or RTU over a serial line): see
 
 ## Commission
 
+### Workflow
+
+The path from the first connection to the finished Node-RED flow, in order: prove the connection, fetch the live values, choose what goes into the JSON, say what the flow needs to know (run status, product count), get the flow, and later the raw samples and analysis. Each step turns green only when ProtoProbe can see it was done.
+
+**Use it:** At the start of a commissioning, and whenever you are not sure what comes next.
+
+**You need:**
+- A PLC you can reach; the dashboard (VPN) for step 5.
+
+**Steps:**
+1. Follow the steps from the top; the first one that is not green is the one to do.
+2. Step 3 has two copy buttons: the JSON with live values to test here, and the names-only template to paste into the M300's own report page.
+3. Step 5 builds the Node-RED flow on the Node-RED flow tab, with the raw log files and (if you tick it) a queue that holds data while the internet is down.
+
+**Watch out:**
+- Nothing here writes to a PLC.
+- A step is never ticked for you: if a green step looks wrong, check it on its own screen.
+
+**Can I skip it?** Optional. Every tab still works on its own.
+
 ### Guided checklist
 
 A step-by-step list for a visit to a machine: safety and permission, find the PLC, confirm communication, machine questions, photos and notes as evidence, a good-enough check and a final check before you leave.

@@ -51,3 +51,10 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 - [ ] With Mosquitto installed: Start, then MQTT check "Send a test message and listen" hears it.
 - [ ] Closing ProtoProbe stops what it started (check Task Manager).
 - [ ] Dashboard address: type it once in Send diagnostics or Node-RED flow; it is prefilled next time and on the other screen.
+
+
+## Workflow screen (0.6.2)
+- [ ] Sidebar > Commission > **Workflow**: six steps, each ticks only after you really did it (read a value, values arriving, tags ticked for the JSON, run / count tags set, flow built). Step 6 is never ticked.
+- [ ] **Copy JSON to test** pastes the JSON with live values; **Copy template for the M300 report** pastes only `deployment_id`, `gateway_id` and `data` with each name as its own value: paste it into the M300's report page and compare with a flow you know works.
+- [ ] Node-RED flow tab: **Suggest from names** fills run / count guesses (check each); the tick box "Keep data while the internet is down" asks the dashboard for the queue + drain nodes. **Needs the backend branch `flow-store-forward` merged and tagged**: before that the dashboard ignores the option.
+- [ ] Not tried on Windows or a real gateway.
