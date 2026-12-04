@@ -3,11 +3,13 @@ Everything here is SIMULATION and nothing in it reaches a real machine, gateway,
 import os
 import queue
 import threading
+import time
 import tkinter as tk
-import webbrowser
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 import lab
+import lab_broker
+import lab_setup
 import themes
 
 
@@ -16,8 +18,13 @@ class LabScreen(ttk.Frame):
         super().__init__(parent)
         self.app = app
         self.finder = finder or lab.find_tool
-        self.procs = lab.Processes(popen=popen or __import__("subprocess").Popen)
+        import protoprobe                                    # here, not at the top: protoprobe imports this module
+        self.procs = lab.Processes(popen=popen or __import__("subprocess").Popen, hidden_kwargs=protoprobe.hidden_subprocess_kwargs())   # no black console window
+        self.opener = lab.open_page
+        self.pending_open = {}                               # tool name -> when it was started: its page opens once the port answers
         self.sim = None
+        self.broker = None                                   # the built-in MQTT broker (used when Mosquitto is not installed)
+        self.setting_up = set()
         self.rows = {}
         self._q = queue.Queue()
         self._build()
@@ -52,9 +59,13 @@ class LabScreen(ttk.Frame):
             start.pack(side="left", padx=2)
             stop = ttk.Button(row, text="Stop", command=lambda n=name: self.stop(n))
             stop.pack(side="left", padx=2)
+            setup = None
+            if name in ("nodered", "grafana"):
+                setup = ttk.Button(row, text="Set up for me", command=lambda n=name: self.setup(n))
+                setup.pack(side="left", padx=2)
             if info["url"]:
-                ttk.Button(row, text="Open in browser", command=lambda u=info["url"]: webbrowser.open(u)).pack(side="left", padx=2)
-            self.rows[name] = {"dot": dot, "status": status, "start": start, "stop": stop}
+                ttk.Button(row, text="Open window", command=lambda u=info["url"]: self.opener(u)).pack(side="left", padx=2)
+            self.rows[name] = {"dot": dot, "status": status, "start": start, "stop": stop, "setup": setup}
         sim = ttk.LabelFrame(self, text="Simulated PLC (Modbus TCP, reads only)")
         sim.pack(fill="x", padx=20, pady=4)
         r = ttk.Frame(sim)
@@ -86,23 +97,45 @@ class LabScreen(ttk.Frame):
         self.log = tk.Text(self, height=9, wrap="word", state="disabled")
         self.log.pack(fill="both", expand=True, padx=20, pady=8)
 
+    def find(self, name):
+        """The program's path: the one the person installed, else the one 'Set up for me' put in the lab folder, else ''."""
+        p = self.finder(name)
+        if p:
+            return p
+        if name == "nodered":
+            return lab_setup.lab_red_js(self.base())
+        if name == "grafana":
+            return lab_setup.lab_grafana(self.base())
+        return ""
+
+    def node_path(self):
+        return lab_setup.lab_node(self.base()) or self.finder("node")
+
     # ---- tools --------------------------------------------------------------------------------------------------------------
     def refresh(self):
         for name, ui in self.rows.items():
-            st = lab.status_of(name, self.finder)
-            running = self.procs.running(name)
+            st = lab.status_of(name, self.find)
+            builtin = name == "mosquitto" and not st["installed"]
+            running = self.procs.running(name) or (builtin and self.broker is not None and self.broker.running())
             if running:
-                text, colour = "running (started by ProtoProbe)", "ok"
+                text, colour = ("running: built-in broker" if builtin else "running (started by ProtoProbe)"), "ok"
             elif st["port_open"]:
                 text, colour = f"something already answers on port {lab.TOOLS[name]['port']}", "ok"
+            elif name in self.setting_up:
+                text, colour = "setting up... (see the log below)", "warn"
+            elif builtin:
+                text, colour = "built-in broker ready (Mosquitto not installed: not needed)", "muted"
             elif st["installed"]:
                 text, colour = "installed, not running", "muted"
             else:
-                text, colour = "not found", "warn"
+                text, colour = "not found: press Set up for me", "warn"
             ui["dot"].configure(foreground=themes.colour(colour))
             ui["status"].configure(text=text, foreground=themes.colour(colour))
-            ui["start"].configure(state="normal" if st["installed"] and not running and not st["port_open"] else "disabled")
+            can_start = (st["installed"] or builtin) and not running and not st["port_open"]
+            ui["start"].configure(state="normal" if can_start else "disabled")
             ui["stop"].configure(state="normal" if running else "disabled")
+            if ui["setup"] is not None:
+                ui["setup"].configure(state="normal" if not st["installed"] and name not in self.setting_up else "disabled")
 
     def say(self, text):
         self.log.configure(state="normal")
@@ -111,26 +144,92 @@ class LabScreen(ttk.Frame):
         self.log.configure(state="disabled")
 
     def start(self, name):
-        path = self.finder(name)
+        path = self.find(name)
+        if name == "mosquitto" and not path:
+            return self.start_builtin_broker()
         if not path:
-            self.say(f"{lab.TOOLS[name]['title']}: not found. {lab.TOOLS[name]['hint']}")
+            self.say(f"{lab.TOOLS[name]['title']}: not found. Press 'Set up for me', or: {lab.TOOLS[name]['hint']}")
             return "not found"
-        if name == "nodered" and not self.finder("node"):
-            self.say("Node-RED needs Node.js, which was not found. Install Node.js first.")
+        node = None
+        if name == "nodered" and path.endswith(".js"):
+            node = self.node_path()
+        elif name == "nodered" and not self.finder("node"):
+            self.say("Node-RED needs Node.js, which was not found. Press 'Set up for me'.")
             return "no node"
-        cmd, cwd, env = lab.prepare(name, self.base(), path)
+        if name == "nodered" and path.endswith(".js") and not node:
+            self.say("The Node.js that 'Set up for me' installed is missing. Press 'Set up for me' again.")
+            return "no node"
+        cmd, cwd, env = lab.prepare(name, self.base(), path, node)
         err = self.procs.start(name, cmd, cwd, env, os.path.join(self.base(), "logs", name + ".log"))
-        self.say(f"{name}: " + (err or f"started ({' '.join(cmd[:1])}). It can take a few seconds to answer; press Refresh status below."))
+        self.say(f"{name}: " + (err or f"started ({' '.join(cmd[:1])}). It can take up to a minute to answer; its page opens by itself when it does."))
+        if not err and lab.TOOLS[name]["url"]:
+            self.pending_open[name] = time.time()
         self.refresh()
         return err or None
 
+    def start_builtin_broker(self):
+        if self.broker is not None and self.broker.running():
+            return None
+        b = lab_broker.LabBroker(lab.MQTT_PORT)
+        try:
+            b.start()
+        except OSError as exc:
+            self.say(f"The built-in MQTT broker could not start on port {lab.MQTT_PORT}: {exc}")
+            return "busy"
+        self.broker = b
+        self.say(f"Built-in MQTT broker running on 127.0.0.1:{b.port} (this laptop only, no password). Mosquitto is not needed.")
+        self.refresh()
+        return None
+
     def stop(self, name):
+        if name == "mosquitto" and self.broker is not None:
+            self.broker.stop()
+            self.broker = None
         self.procs.stop(name)
         self.say(f"{name}: stopped.")
         self.refresh()
 
+    # ---- "Set up for me" --------------------------------------------------------------------------------------------------------
+    SETUP_TEXT = {
+        "nodered": "Node-RED will be set up in ProtoProbe's lab folder (nothing is installed on Windows itself, no administrator rights):\n\n"
+                   " - Node.js (about 30 MB) from nodejs.org, unless you already have it\n - Node-RED (about 100 MB) from the npm registry\n\nIt needs the internet and takes a few minutes. Continue?",
+        "grafana": "Grafana will be downloaded into ProtoProbe's lab folder (nothing is installed on Windows itself, no administrator rights):\n\n"
+                   " - Grafana OSS (about 300 MB) from dl.grafana.com, checked against its published checksum\n\nIt needs the internet. Continue?",
+    }
+
+    def setup(self, name, ask=None, sync=False):
+        """Fetch Node-RED / Grafana into the lab folder after asking. Returns an error text, or None when started."""
+        ask = ask or (lambda text: messagebox.askyesno("Set up " + name, text, parent=self))
+        if name in self.setting_up or name not in self.SETUP_TEXT:
+            return "busy"
+        if not ask(self.SETUP_TEXT[name]):
+            return "declined"
+        self.setting_up.add(name)
+        self.refresh()
+
+        def work():
+            err = ""
+            try:
+                if name == "nodered":
+                    lab_setup.setup_nodered(self.base(), lambda t: self._q.put({"log": t}))
+                else:
+                    lab_setup.setup_grafana(self.base(), lambda t: self._q.put({"log": t}))
+            except lab_setup.SetupError as exc:
+                err = str(exc)
+            except Exception as exc:                        # never let the worker die silently
+                err = f"Unexpected problem: {exc}"
+            self._q.put({"setup_done": name, "error": err})
+        if sync:
+            work()
+        else:
+            threading.Thread(target=work, daemon=True).start()
+        return None
+
     def stop_all(self):
         self.procs.stop_all()
+        if self.broker is not None:
+            self.broker.stop()
+            self.broker = None
         self.stop_sim()
 
     # ---- simulated PLC --------------------------------------------------------------------------------------------------------
@@ -192,6 +291,8 @@ class LabScreen(ttk.Frame):
                 self.say(why)
                 return why
             publish = (test_topic, "protoprobe lab test message (simulation)")
+        if lab.is_loopback(host) and port == lab.MQTT_PORT and not lab.port_open("127.0.0.1", port) and not self.finder("mosquitto"):
+            self.start_builtin_broker()                                  # nothing is listening and Mosquitto is not installed: use the built-in one
         self.say(f"Listening on {host}:{port}, topic {topic} for 8 seconds...")
 
         def work():
@@ -203,6 +304,13 @@ class LabScreen(ttk.Frame):
         try:
             while True:
                 r = self._q.get_nowait()
+                if "log" in r:
+                    self.say(r["log"])
+                    continue
+                if "setup_done" in r:
+                    self.setting_up.discard(r["setup_done"])
+                    self.say(f"{r['setup_done']}: " + ("could not be set up. " + r["error"] if r["error"] else "set up. Press Start."))
+                    continue
                 if r["error"] and not r["connected"]:
                     self.say("MQTT: " + r["error"])
                 else:
@@ -213,6 +321,14 @@ class LabScreen(ttk.Frame):
             pass
         except tk.TclError:
             return
+        for name, t0 in list(self.pending_open.items()):             # open the page once, as soon as the program answers
+            if lab.port_open("127.0.0.1", lab.TOOLS[name]["port"]):
+                del self.pending_open[name]
+                self.opener(lab.TOOLS[name]["url"])
+                self.say(f"{name}: ready, page opened.")
+            elif time.time() - t0 > 120 or not self.procs.running(name):
+                del self.pending_open[name]
+                self.say(f"{name}: did not answer within 2 minutes. Look at its log: {os.path.join(self.base(), 'logs', name + '.log')}")
         try:
             self.refresh()
             self.after(1500, self._tick)

@@ -52,6 +52,12 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 - [ ] Closing ProtoProbe stops what it started (check Task Manager).
 - [ ] Dashboard address: type it once in Send diagnostics or Node-RED flow; it is prefilled next time and on the other screen.
 
+## Test lab, no installs (0.6.1)
+- [ ] With no Mosquitto: Start on the Mosquitto row (or just press "Send a test message and listen"): the log says the built-in broker runs and the test message is heard.
+- [ ] Node-RED row: Set up for me asks first, downloads, then Start: no black console window, and its page opens by itself in an app window.
+- [ ] Stop on Node-RED, then Task Manager: no node.exe left over.
+- [ ] Grafana row: Set up for me (the first real try of that download: if it says it could not download, the pinned version may need changing), then Start.
+- [ ] Connection doctor on the Siemens row: the message says Read a Value / Capture traffic / Find my PLC.
 
 ## Workflow screen (0.6.2)
 - [ ] Sidebar > Commission > **Workflow**: six steps, each ticks only after you really did it (read a value, values arriving, tags ticked for the JSON, run / count tags set, flow built). Step 6 is never ticked.

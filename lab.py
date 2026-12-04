@@ -94,15 +94,17 @@ def node_red_settings(port=NODE_RED_PORT):
 MOSQUITTO_CONF = "listener %d 127.0.0.1\nallow_anonymous true\npersistence false\n"
 
 
-def prepare(name, base, tool_path):
-    """Write the files a tool needs inside the lab folder and return (command list, working dir, extra environment)."""
+def prepare(name, base, tool_path, node_path=None):
+    """Write the files a tool needs inside the lab folder and return (command list, working dir, extra environment).
+    A Node-RED that ProtoProbe set up itself is red.js (tool_path) started by the node program node_path."""
     root = os.path.join(base, name)
     os.makedirs(root, exist_ok=True)
     if name == "nodered":
         settings = os.path.join(root, "settings.js")
         with open(settings, "w", encoding="utf-8") as f:
             f.write(node_red_settings())
-        return [tool_path, "-s", settings, "-u", root], root, {}
+        head = [node_path or "node", tool_path] if str(tool_path).endswith(".js") else [tool_path]
+        return head + ["-s", settings, "-u", root], root, {}
     if name == "mosquitto":
         conf = os.path.join(root, "mosquitto.conf")
         with open(conf, "w", encoding="utf-8") as f:
@@ -120,8 +122,9 @@ def prepare(name, base, tool_path):
 
 class Processes:
     """The programs ProtoProbe started (never one it did not start). popen is a parameter so tests start a stand-in program."""
-    def __init__(self, popen=subprocess.Popen, hidden_kwargs=None):
+    def __init__(self, popen=subprocess.Popen, hidden_kwargs=None, kill_tree=None):
         self.popen, self.hidden = popen, hidden_kwargs or {}
+        self.kill_tree = kill_tree or self._kill_tree
         self.procs, self.logs = {}, {}
 
     def start(self, name, cmd, cwd, extra_env=None, log_path=None):
@@ -153,11 +156,20 @@ class Processes:
         p = self.procs.pop(name, None)
         if p is None or p.poll() is not None:
             return
-        p.terminate()
+        if sys.platform.startswith("win"):
+            self.kill_tree(p.pid)                  # node-red is started through a .cmd: terminate() would end only the wrapper and leave node.exe holding the port
+        else:
+            p.terminate()
         try:
             p.wait(timeout=5)
         except Exception:
             p.kill()
+
+    def _kill_tree(self, pid):
+        try:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, **self.hidden)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     def stop_all(self):
         for n in list(self.procs):
@@ -397,3 +409,37 @@ def mqtt_probe(host, port, topic, seconds=5.0, publish=None, client_factory=None
     except Exception as exc:
         res["error"] = f"could not connect: {exc}"
     return res
+
+
+# ---- showing a lab page in its own window ----------------------------------------------------------------------------------------
+
+def app_window_command(url, platform=None, exists=os.path.exists, env=None):
+    """The command that opens `url` in a plain app window (no tabs, no address bar) using Edge or Chrome, which are already on the PC, or None.
+    The Node-RED editor needs a full browser engine, which Tk does not have, so this is the nearest thing to 'inside ProtoProbe' with no extra install."""
+    platform = platform or sys.platform
+    env = os.environ if env is None else env
+    if not platform.startswith("win"):
+        return None
+    roots = [env.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), env.get("ProgramFiles", r"C:\Program Files"), env.get("LOCALAPPDATA", "")]
+    for rel in (os.path.join("Microsoft", "Edge", "Application", "msedge.exe"), os.path.join("Google", "Chrome", "Application", "chrome.exe")):
+        for root in roots:
+            exe = os.path.join(root, rel) if root else ""
+            if exe and exists(exe):
+                return [exe, "--app=" + url, "--window-size=1280,860"]
+    return None
+
+
+def open_page(url, popen=subprocess.Popen, opener=None, **kw):
+    """Open `url` in an app window if Edge / Chrome is found, else in the default browser. Returns 'app' or 'browser'."""
+    cmd = app_window_command(url, **kw)
+    if cmd:
+        try:
+            popen(cmd)
+            return "app"
+        except OSError:
+            pass
+    if opener is None:
+        import webbrowser
+        opener = webbrowser.open
+    opener(url)
+    return "browser"
