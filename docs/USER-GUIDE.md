@@ -206,12 +206,14 @@ The JSON message built from your live values, and the settings for publishing it
 
 **Steps:**
 1. Edit the template or use the commissioning layout.
-2. Set the MQTT broker and options if you publish.
-3. Start All on Connections: the log shows each message built.
+2. Press Estimate data use to see how much mobile data this JSON will use per message, day and month (up and down).
+3. Set the MQTT broker and options if you publish.
+4. Start All on Connections: the log shows each message built.
 
 **Watch out:**
 - Use a separate MQTT client ID for tests. A test that reuses a production client ID can disconnect production.
 - Turn the certificate check off only for a test broker.
+- The data estimate is about plus or minus 20%: it counts the JSON, MQTT, TLS, TCP and (optionally) VPN overhead, not retransmissions. Type its monthly MB into the dashboard's Data usage page (Set plan) and compare it with the measured figure after a week.
 
 **Can I skip it?** Optional: skip it if you do not publish data from ProtoProbe.
 
