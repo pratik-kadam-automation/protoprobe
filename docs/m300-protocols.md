@@ -22,6 +22,9 @@ Same fields as the TCP form above (name, description, acquisition protocol, poll
 - **S7-400:** two more required fields, **Frame** (value shown `0`) and **CPU slot** (value shown `3`). "Frame" is almost certainly the rack number (Siemens calls the S7-400 rack a "frame" in some tools): a reading from the labels, not stated. A CPU in an S7-400 often sits in slot 3, which fits the value shown.
 - **S7_1200 and S7_1500** (seen 2026-12-04, two screenshots): the same as S7-300: name, description, protocol, polling interval, merge acquisition, slave switch, IP, port (102), and **no rack or slot field**. So of the four S7 entries only S7-400 asks for a frame and a CPU slot. ProtoProbe's S7 connection takes rack and slot (default 0 and 1); for an S7-400 the slot is usually not 1, so the field matters there.
 
+### The slave form for a serial device (reported by the owner, 2026-12-04, no screenshot)
+The owner reports that a serial slave's form holds **no serial settings** (no baud, parity, station number): the form is just the common fields. So the serial line itself (UART1 / UART2, baud, parity, stop bits) must be set on another gateway page, which has not been seen. Not verified from a screenshot.
+
 ## Protocol list in the gateway
 Virtual Slave, Modbus_TCP, Modbus_RTU, Modbus_ASC, DVP_RTU, FATEK_COM, FX1S_COM, FX2N(1N)_COM, FX3U_COM, FX5U_COM, FX5U_TCP, FX3U_ADP_TCP, Q_TCP, S7_200 Smart,
 S7_1200, S7_200 PPI, S7_1500, FINS_TCP, FINS_COM, S7-300, S7-400, DLT-645-2007, IEC_104, BACnet IP, IEC61850, h3_5u_tcp, DNP3, EtherNet/IP (Unconnected),
