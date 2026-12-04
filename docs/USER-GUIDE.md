@@ -42,7 +42,7 @@ Where you tell ProtoProbe how to reach each PLC (protocol, PLC type, address) an
 1. Add Connection: choose the PLC type (it fills in sensible defaults), type the IP, Save.
 2. Read a Value: read one address to prove the link works before anything else.
 3. Scan for Live Tags: read a range of addresses a few times and see which ones change (finds candidate tags).
-4. Manage Tags / Import tags from file: build the list of tags to poll.
+4. Manage Tags / Import tags from file: build the list of tags to poll. Reads Excel / CSV tag lists, text PDFs and GX Works3 CSV exports (label list, program listing; UTF-16 is fine).
 5. Start All: poll the tags on every enabled connection. Stop All stops it.
 6. If a read fails: Connection doctor (Mitsubishi) or Capture traffic (any connection with an IP) say why.
 

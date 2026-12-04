@@ -18,6 +18,9 @@ _S7_ABS = re.compile(r"^%?([IQM])([BWD]?)(\d+)(?:\.([0-7]))?$", re.I)
 _S7_DB = re.compile(r"^%?DB(\d+)\.DB([XBWD])(\d+)(?:\.([0-7]))?$", re.I)
 _MC = re.compile(r"^([DWRM])(\d{1,5})$")
 _MODBUS = re.compile(r"^([34])(\d{4})$")
+# Mitsubishi devices ProtoProbe can list but not read yet: X / Y are octal (X7, then X10), C / T are counters and timers.
+_MC_UNREAD = re.compile(r"^(X|Y|C|T|S|B|F|V|L)(\d{1,5})$")
+_OCTAL_DEVICES = ("X", "Y")
 _S7_TYPES = {"int": "int16", "uint": "uint16", "word": "uint16", "dint": "int32", "udint": "uint32", "dword": "uint32",
              "real": "float32_be"}
 _TYPE_WORDS = {"bool", "byte", "int", "uint", "word", "dint", "udint", "dword", "real", "lreal", "string", "char", "time", "sint", "usint"}
@@ -70,6 +73,13 @@ def parse_address(addr, name, type_text=""):
         rtype = "holding" if m.group(1) == "4" else "input"
         return "modbus_tcp", {"name": name, "address": int(m.group(2)) - 1, "register_type": rtype, "data_type": "int16",
                               "multiplier": 1.0, "offset": 0.0, "mqtt_key": name}, None
+    m = _MC_UNREAD.match(a.upper())
+    if m:
+        code, digits = m.group(1), m.group(2)
+        if code in _OCTAL_DEVICES and any(ch in "89" for ch in digits):
+            return "mc_protocol_3e", None, f"{code}{digits} is not valid: {code} numbers are octal (digits 0 to 7)"
+        what = {"X": "digital input", "Y": "digital output", "C": "counter", "T": "timer"}.get(code, "device")
+        return "mc_protocol_3e", None, f"{what} {code}{digits}: ProtoProbe cannot read {code} devices yet (only D, W, R, M)"
     if is_bool:
         return None, None, "not an address ProtoProbe understands"
     return None, None, "not an address ProtoProbe understands"
@@ -104,10 +114,11 @@ def _candidate(name, address, type_text, comment, source):
 
 
 _HEAD = {
-    "name": ("name", "symbol", "tag", "tag name", "variable", "signal", "designation", "symbolic name", "label"),
-    "address": ("address", "logical address", "absolute address", "operand", "addr", "device", "register", "io address"),
+    "name": ("name", "symbol", "tag", "tag name", "variable", "signal", "designation", "symbolic name", "label", "label name"),
+    "address": ("address", "logical address", "absolute address", "operand", "addr", "device", "register", "io address",
+                "assign (device/label)"),
     "type": ("data type", "datatype", "type", "format"),
-    "comment": ("comment", "description", "remark", "remarks", "note", "notes", "text", "meaning", "function"),
+    "comment": ("comment", "description", "remark", "remarks", "note", "notes", "text", "meaning", "function", "english"),
 }
 
 
@@ -118,11 +129,16 @@ def from_table(rows, source="table"):
         low = [c.lower() for c in r]
         col = {k: next((low.index(h) for h in hs if h in low), None) for k, hs in _HEAD.items()}
         if col["address"] is not None and (col["name"] is not None or col["comment"] is not None):
+            com_cols = [j for j, c in enumerate(low) if c in _HEAD["comment"]]
+            addr_cols = [j for j, c in enumerate(low) if c in _HEAD["address"]]
             out = []
             for n, row in enumerate(rows[i + 1:], start=i + 2):
                 get = lambda k: row[col[k]] if col[k] is not None and col[k] < len(row) else ""
-                if get("address"):
-                    out.append(_candidate(get("name") or get("comment"), get("address"), get("type"), get("comment"), f"{source} row {n}"))
+                addr = next((row[j] for j in addr_cols if j < len(row) and row[j].strip()), "")  # GX Works3 has an empty "Address" beside "Assign"
+                if addr:
+                    comment = next((row[j] for j in com_cols if j < len(row) and row[j].strip()), "")
+                    comment = re.sub(r"^" + re.escape(addr) + r"\s*=\s*", "", comment, flags=re.I)  # GX Works3: "X0=Feed_Ready"
+                    out.append(_candidate(get("name") or comment, addr, get("type"), comment, f"{source} row {n}"))
             return out
     return from_lines([" | ".join(r) for r in rows], source)
 
@@ -183,6 +199,81 @@ def pdf_lines(path):
     return lines, None
 
 
+def decode_text(data):
+    """Text from bytes. GX Works3 saves its CSV exports as UTF-16 (little endian, with a byte-order mark); Excel's CSV is often UTF-8 with a mark."""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16", "replace")
+    if data[:3] == b"\xef\xbb\xbf":
+        return data[3:].decode("utf-8", "replace")
+    sample = data[:200]
+    if len(sample) >= 4 and sample.count(b"\x00") >= len(sample) // 4:  # UTF-16 without a mark: about half the bytes are zero
+        return data.decode("utf-16-le" if data[1:2] == b"\x00" else "utf-16-be", "replace")
+    return data.decode("utf-8", "replace")
+
+
+def text_rows(text):
+    """Rows of a tab-, semicolon- or comma-separated export. The separator is the one used most over the first lines, so a title line
+    with a comma above a tab-separated table does not fool it."""
+    text = str(text)
+    lines = [l for l in text.splitlines() if l.strip()][:10]
+    delim = max(("\t", ";", ","), key=lambda d: sum(l.count(d) for l in lines))
+    return [[c.strip() for c in r] for r in csv.reader(io.StringIO(text), delimiter=delim)]
+
+
+# --- a program listing (GX Works3 "Step No. / Instruction / I/O (Device)") ----------------------------------------
+_PROG_DEVICE = re.compile(r"^(X|Y|M|D|C|T|S|B|W|R|F|V|L)(\d{1,5})$")
+_PROG_WORD = {"D", "W", "R"}
+
+
+def is_program_listing(rows):
+    for r in rows[:15]:
+        low = [c.strip().lower() for c in r]
+        if "instruction" in low and any(c.startswith("i/o") for c in low):
+            return True
+    return False
+
+
+def from_program_listing(rows, source="program"):
+    """One candidate per device the program uses, with the rung comments it sits under and how it is used. A program only says where a
+    device is used, never what it means: the section titles (e.g. 'AUTO CYCLE TIME') are the best hint it carries."""
+    head_i = next(i for i, r in enumerate(rows[:15]) if "instruction" in [c.strip().lower() for c in r])
+    low = [c.strip().lower() for c in rows[head_i]]
+    ci = low.index("instruction")
+    di = next(i for i, c in enumerate(low) if c.startswith("i/o"))
+    li = next((i for i, c in enumerate(low) if c.startswith("line statement")), None)
+    si = next((i for i, c in enumerate(low) if c.startswith("step")), None)
+    section, seen, labels = "", {}, set()
+    for row in rows[head_i + 1:]:
+        cell = lambda k: row[k].strip() if k is not None and k < len(row) else ""
+        if cell(li):
+            section = cell(li)
+        dev = cell(di).upper()
+        if not dev or re.fullmatch(r"[KHEPN]\d+|SM\d+|SD\d+|ST\d+|LC\d+|LT\d+|LS\d+|Z\d+|U\S*", dev):
+            continue
+        m = _PROG_DEVICE.match(dev)
+        if not m:
+            if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", cell(di)):
+                labels.add(cell(di))  # a label name: the program uses names, the addresses are in the label list
+            continue
+        e = seen.setdefault(dev, {"n": 0, "step": cell(si), "sections": [], "writes": False})
+        e["n"] += 1
+        if section and section not in e["sections"]:
+            e["sections"].append(section)
+        if cell(ci).upper() in ("OUT", "SET", "RST", "MOV", "DMOV", "INC", "DEC", "PLS", "PLF", "ADD", "SUB", "MUL", "DIV"):
+            e["writes"] = True
+    out = []
+    for dev, e in seen.items():
+        word = dev[0] in _PROG_WORD
+        where = "; ".join(e["sections"][:3]) or "no section title"
+        comment = f"used {e['n']} time(s), first at step {e['step'] or '?'}, {'written' if e['writes'] else 'only read'} by the program; under: {where}"
+        out.append(_candidate(dev, dev, "Int" if word else "Bool", comment, f"{source} step {e['step'] or '?'}"))
+    for name in sorted(labels):
+        c = _candidate(name, name, "", "a label name used in the program; the address is in the global label list", f"{source}")
+        c["tag"], c["protocol"], c["why_not"] = None, None, "a label name, not an address: import the global label list (X / Y / M / D) as well"
+        out.append(c)
+    return out
+
+
 def load(path):
     """-> {"candidates": [...], "error": str|None, "kind": "pdf"|"xlsx"|"csv"}"""
     import commissioning as cm
@@ -199,7 +290,9 @@ def load(path):
         if ext in (".xlsx", ".xlsm"):
             return {"candidates": dedupe(from_table(cm.read_xlsx_rows(data), "Excel")), "error": None, "kind": "xlsx"}
         if ext in (".csv", ".txt", ".tsv", ".asc", ".sdf"):
-            return {"candidates": dedupe(from_table(cm.rows_from_text(data.decode("utf-8-sig", "replace")), "text")), "error": None, "kind": "csv"}
+            rows = text_rows(decode_text(data))
+            cands = from_program_listing(rows) if is_program_listing(rows) else from_table(rows, "text")
+            return {"candidates": dedupe(cands), "error": None, "kind": "csv"}
         return {"candidates": [], "error": f"{base}: ProtoProbe reads .xlsx, .csv, .txt and .pdf here.", "kind": ext}
     except Exception as exc:
         return {"candidates": [], "error": f"{base} could not be read: {exc}", "kind": ext}
