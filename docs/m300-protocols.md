@@ -18,6 +18,8 @@ EtherNet/IP (Compactlogix).
 `plc_catalog.py` holds these lists as data (`CATALOG`: all 29 gateway PLC types; `connectable()`: the 9 ProtoProbe can connect to today; `readable_areas()`; `address_preview()`).
 `tests/test_plc_catalog.py` checks it, including that nothing is called readable unless the driver really reads it. No screen uses it yet.
 
+Order of the **Acquisition protocol** dropdown in the *Slave* form, seen in full on 2026-12-04 (four screenshots of the open list, scrolled top to bottom): Virtual Slave, Modbus_TCP, Modbus_RTU, DVP_RTU, FATEK_COM, FX1S_COM, FX2N(1N)_COM, FX3U_COM, FX5U_COM, FX5U_TCP, FX3U_ADP_TCP, Q_TCP, S7_200 Smart, S7_1200, S7_200 PPI, S7_1500, FINS_TCP, FINS_COM, S7-300, S7-400, DLT-645-2007, IEC_104, BACnet IP, IEC61850, h3_5u_tcp, DNP3, EtherNet/IP(Unconnected), EtherNet/IP(Compactlogix). That is 28 entries: **Modbus_ASC, listed above, did not appear between Modbus_RTU and DVP_RTU** in this form (it may belong to another firmware screen or version: unconfirmed). The list above is therefore the earlier reading; this order is the one on the Slave form.
+
 ## Seen so far
 
 ### Modbus_TCP, Modbus_RTU, Modbus_ASC (one list for all three)
