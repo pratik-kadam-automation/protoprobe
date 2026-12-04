@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 import flow_client as fc
+import gateway_nodes
 import prefs
 import themes
 
@@ -173,11 +174,13 @@ class NodeRedScreen(ttk.Frame):
                 self._busy = False
                 self.build_btn.configure(state="normal")
                 if kind == "ok":
-                    self.result = value
+                    ok, why = gateway_nodes.verdict(value["flow"])
+                    self.result = value if ok else None          # a flow with a node the gateway does not have is never offered
                     self._show(fc.describe(value))
-                    self._say("Done. Copy the flow or save it.", "ok")
-                    self.copy_btn.configure(state="normal")
-                    self.save_btn.configure(state="normal")
+                    self._say("Done. Copy the flow or save it." if ok else "The flow was rejected: it uses a node the M300 does not have, or one this tool never uses. Nothing can be copied.", "ok" if ok else "fail")
+                    st = "normal" if ok else "disabled"
+                    self.copy_btn.configure(state=st)
+                    self.save_btn.configure(state=st)
                     if self.app.prefs_path:                       # remember the address (never the code)
                         d = prefs.load(self.app.prefs_path)
                         d["support_url"] = self.address.get().strip()

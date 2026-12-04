@@ -89,6 +89,7 @@ class Request(unittest.TestCase):
         self.assertIn("3 tag(s)", text)
         self.assertIn("X: no", text)
         self.assertIn("function, tab", text)
+        self.assertIn("installed list", text)
         self.assertIn("NOT run against a gateway", text)
 
     def test_http_and_network_errors_become_words(self):
@@ -120,6 +121,30 @@ class Request(unittest.TestCase):
             src = f.read()
         self.assertNotRegex(src, r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
         self.assertNotIn("tag processor body", src)
+
+
+class Palette(unittest.TestCase):
+    def test_the_backend_flow_uses_only_installed_nodes(self):
+        import gateway_nodes
+        # the node types the backend's generator uses (read from industrial-backend/src/commissioning/nodeRedFlow.js)
+        flow = [{"type": t} for t in ("tab", "comment", "inject", "function", "tcp request", "delay", "file", "mqtt out", "mqtt-broker", "tls-config")]
+        ok, text = gateway_nodes.verdict(flow)
+        self.assertTrue(ok, text)
+
+    def test_missing_and_forbidden_nodes_reject_the_flow(self):
+        import gateway_nodes
+        ok, text = gateway_nodes.verdict([{"type": "tab"}, {"type": "modbus-flex-getter"}, {"type": "exec"}, {"type": "s7 out"}])
+        self.assertFalse(ok)
+        self.assertIn("modbus-flex-getter", text)
+        self.assertIn("runs a program", text)
+        self.assertIn("writes to a PLC", text)
+
+    def test_palette_matches_the_screenshots(self):
+        import gateway_nodes as g
+        self.assertEqual(len(g.PALETTE["m300"]), 12)
+        self.assertIn("edge get nodes", g.PALETTE["m300"])
+        self.assertNotIn("modbus", " ".join(sum(g.PALETTE.values(), [])))     # no Modbus node is installed: the direct TCP route is the only one
+        self.assertTrue(g.ALLOWED_TYPES <= set(sum(g.PALETTE.values(), [])) | {"file", "file in"})
 
 
 class Screen(unittest.TestCase):
@@ -187,6 +212,24 @@ class Screen(unittest.TestCase):
         self.assertIn("Flow ready", node.text.get("1.0", "end"))
         node.copy_flow()
         self.assertEqual(json.loads(self.app.clipboard_get())[0]["type"], "tab")
+
+    def test_a_flow_with_a_node_the_gateway_lacks_cannot_be_copied(self):
+        node = self.app.screens["nodered"]
+        self.add_conn(FakeConn())
+        node.refresh()
+        self.fill_ids()
+        node.address.set("host:3000")
+        node.sync = True
+        orig = fc.request_flow
+        bad = dict(Request.OK, flow=[{"id": "a", "type": "tab"}, {"id": "b", "type": "modbus-flex-getter"}])
+        fc.request_flow = lambda a, c, p, m: bad
+        try:
+            node.build()
+        finally:
+            fc.request_flow = orig
+        self.assertIsNone(node.result)
+        self.assertEqual(str(node.copy_btn.cget("state")), "disabled")
+        self.assertIn("REJECTED", node.text.get("1.0", "end"))
 
     def test_failure_is_shown_and_the_code_is_never_saved(self):
         node = self.app.screens["nodered"]

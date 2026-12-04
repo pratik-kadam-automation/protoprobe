@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 
 import commissioning as cm
+import gateway_nodes
 
 PATH = "/api/flow-draft"
 MAX_BYTES = 300 * 1024
@@ -165,7 +166,7 @@ def describe(data):
     flow = data["flow"]
     size = len(flow_text(flow).encode("utf-8"))
     lines = [f"Flow ready: {data.get('tags', 0)} tag(s) in {data.get('blocks', 0)} read block(s), {len(flow)} nodes, {size / 1024:.1f} KB.",
-             f"MQTT topic: {data.get('topic', '')}", "Node types used (check they exist on the gateway): " + ", ".join(node_types(flow))]
+             f"MQTT topic: {data.get('topic', '')}", "Node types used: " + ", ".join(node_types(flow)), gateway_nodes.verdict(flow)[1]]
     sk = data.get("skipped") or []
     if sk:
         lines += ["", f"{len(sk)} tag(s) are NOT read by this flow:"] + [f"  - {s.get('tag', '')}: {s.get('reason', '')}" for s in sk]

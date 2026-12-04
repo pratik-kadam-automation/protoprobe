@@ -40,5 +40,5 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 - Laptop on the VPN. Add a Modbus TCP connection to a real device, add tags, check the values against the machine's screen (no dummy values). Fill client, deployment, gateway and machine IDs on Commissioning.
 - Sidebar > **Node-RED flow**: the connection is picked for you; every tag shows "yes" or "NO: reason". Set counters and on/off tags. Type the dashboard address and the flow code, **Build flow**.
 - Wrong code must say so; no VPN must say so. A good answer shows tags, blocks, topic, node types and notes. **Copy flow**, paste into a TEST gateway's Node-RED (Import > Clipboard), set the broker and a unique client ID, keep the MQTT gate off first and compare one value.
-- Check on the gateway that every node type listed exists there (the M300's palette is not known to ProtoProbe).
+- The summary says whether every node type is on the M300's installed list (`docs/m300-nodes.md`, from your screenshots). If a flow is REJECTED, Copy and Save are disabled: tell me which type was named.
 - Not built: simulation on a local Node-RED, Node-RED inside the app, other protocols, safe deploy / rollback.
