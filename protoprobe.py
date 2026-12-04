@@ -52,6 +52,7 @@ from drivers.bacnet_driver import BACnetDriver
 from commissioning_screen import CommissioningScreen
 from plc_reader import build_range_tags
 import plc_catalog
+import gateway_guide_ui
 import s7_address
 import signal_hints
 import candidates
@@ -4824,12 +4825,18 @@ class App(tk.Tk):
         help_menu.add_command(label="Help for this screen\tF1", command=lambda: self.show_help(self.current_screen))
         help_menu.add_command(label="Help topics\tCtrl+H", command=lambda: self.show_help())
         help_menu.add_command(label="Troubleshooting", command=lambda: self.show_help("__troubleshooting__"))
+        help_menu.add_command(label="Gateway setup guide...", command=self.show_gateway_guide)
         help_menu.add_separator()
         help_menu.add_command(label="Export diagnostics...", command=self.export_diagnostics)
         help_menu.add_separator()
         help_menu.add_command(label="About ProtoProbe", command=self.show_about)
         menubar.add_cascade(label="Help", menu=help_menu)
         self.config(menu=menubar)
+
+    def show_gateway_guide(self):
+        """Help > Gateway setup guide: the steps for the PUSR M300 gateway, starting at the first connection that has a PLC type."""
+        initial = next((c.plc_type for c in self.connections.values() if getattr(c, "plc_type", None)), None)
+        gateway_guide_ui.GatewayGuideWindow(self, initial)
 
     def show_about(self):
         win = tk.Toplevel(self)
