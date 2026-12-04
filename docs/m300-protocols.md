@@ -221,6 +221,6 @@ System management > Remote management shows: a **Remote Management** switch (on)
 ## Still to collect
 Register lists: **all 29 protocols have now been seen at least once** (Virtual Slave has none; Modbus_ASC was not in the Slave form's dropdown). What is still missing, for every protocol:
 1. The **data-type dropdown** is now seen once (16/32-bit list above); still missing: the list for a bit register and for Modbus (which may add 64-bit or string), and what *Priority* and *Decimal Number* do.
-2. The **device settings page**: a TCP slave (FX3U_ADP_TCP) is seen; S7-300 and S7-400 are seen (S7-400 has Frame and CPU slot); still missing: a serial slave (baud, parity, station number) (the S7_1200 / S7_1500 slave is now seen: no rack/slot).
+2. The **device settings page**: a TCP slave (FX3U_ADP_TCP) is seen; S7-300 and S7-400 are seen (S7-400 has Frame and CPU slot); S7_1200 / S7_1500 are seen (no rack/slot). The serial slave form has no serial settings (owner's report), so still missing: the gateway page where UART1 / UART2 are set (baud, data bits, parity, stop bits).
 3. Small gaps in the lists: FX5U_TCP, Q_TCP and FX5U_COM after `F`; h3_5u_tcp, FX3U_COM and FX3U_ADP_TCP between `TS` and the next flag; DNP3 below `AO`; the DB number entry of the S7 `DBn` rows; how an EtherNet/IP tag name is typed.
 4. From the *Protocol* page: Modbus RTU and DNP3 pages; the Link, JSON and Reporting pages.
