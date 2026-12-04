@@ -64,7 +64,7 @@ Everything above is how the gateway **reads a PLC** (the *Add node* dialog). The
 other systems. A left-hand list (Modbus RTU, Modbus TCP, OPC UA, Json, BACnet, IEC104, IEC61850, HJ212, DNP3, SNMP; the list scrolls) selects a protocol; each has an on/off switch, a
 **Basic settings** block with an **apply** button, and (except Json) a **Node mapping table** with Add / Delete: the table says which collected value ("Source (slave)") appears under which
 name or address on this side. Source: screenshots of the pages, nothing else; defaults below are what the pages showed, not verified on a device. Only Modbus TCP, OPC UA, Json,
-BACnet, IEC104, IEC61850 and HJ212 were seen; Modbus RTU, DNP3 and SNMP were not.
+BACnet, IEC104, IEC61850, HJ212 and SNMP were seen; Modbus RTU and DNP3 were not.
 
 | Page | Basic settings seen (default value in brackets when one was shown) | Node mapping table columns |
 |---|---|---|
@@ -75,12 +75,28 @@ BACnet, IEC104, IEC61850 and HJ212 were seen; Modbus RTU, DNP3 and SNMP were not
 | **IEC104** | Server address (greyed); Local port (2404); COT size (2); K (12), W (8), T0 (30), T1 (15), T2 (10), T3 (20); Maximum connection (10) | ID, Position name, Source (slave), Data type, Read/Write status, Mapping address, **ASDU**, Operation |
 | **IEC61850** | Server address (greyed); Local port (102); IED name; Logic device name; Control mode (Direct / Select-before-operate, each with normal or enhanced security); Dataset enable; Control dataset (Din/Ain); Dataset content (DA); Report enable; Report period (1000); Report GI enable | ID, Position name, Logic device name, Logic node name, Source (slave), Data type, Read/Write status, **CDC type**, Operation |
 | **HJ212** | Protocol version (HJ 212-2005); MN code; password; pollutant (for example surface water quality monitoring); **plat config** (the platform it reports to): report enable, IP, port (8888), report cycle (10), timeout (10 s), retry count (10) | ID, Position name, Source (slave), Data type, Read/Write status, **factor code**, **suffix**, Operation |
+| **SNMP** | Local port (161, greyed out); user name; authentication type (**MD5** or **SHA**) and password; encryption type (**DES** or **AES**) and password (both passwords hidden on the page). This is SNMP version 3 style (user, authentication, privacy) | ID, Position name, Source (slave), Data type, **Public OID**, **Point OID**, Read/Write status, Operation |
 
 Notes for whoever uses this file:
 - **Direction.** On these pages the gateway is the *server* (Modbus TCP server, OPC UA server, IEC 104 server, IEC 61850 server, BACnet device) that a SCADA or another system polls, or, for HJ212 and Json, a *reporter*. A PLC is not involved.
 - **Read/Write status** exists on every table, and the Json template has a `w_data` (write) list. ProtoProbe is read-only (CLAUDE.md rule 5): nothing in ProtoProbe writes through these, and that stays so unless the owner changes the rule.
 - **Secrets.** The OPC UA page shows a login name and password and certificate paths. Those values (and the HJ212 password) are the owner's to set and change; they are not recorded here.
 - **HJ212** is the Chinese environmental-monitoring reporting standard (a "plat config" is the monitoring platform's address); it is only relevant for water or air monitoring sites.
+
+Notes on SNMP: the choice MD5 / SHA and DES / AES is the usual SNMPv3 "user-based security". MD5 and DES are old and weak; if SNMP is ever switched on, SHA and AES are the better choices. The page shows a default user name and masked passwords: those are the owner's to set and are not recorded here.
+
+## The gateway's overall picture (from the vendor's data-flow diagram, seen 2026-12-04)
+The diagram shows how the pieces fit, which helps to know what each gateway menu is for:
+- **Up to the cloud:** a *Communication* block sends to MQTT, AWS IoT, ONENET or Huawei Cloud. It is fed by **Link** (Link-1, Link-2: the connections), **JSON** (the message format) and **Reporting** (what is sent and when).
+- **The gateway itself:** a base unit with optional **Extension IO** and **IO modules** (each with a *Function* and a *Status* page).
+- **Down to the machines:** the gateway reads devices over **RJ45** (Ethernet PLCs, Slave-1), a **Virtual Slave** (an HMI or a made-up device), **IO** (its own inputs and outputs, "IO Slave") and **serial ports** UART1 / UART2 (RS-232 / RS-485, Slave-2). Each slave has a **list of points** (the *Data Point* nodes of the *Add node* dialog above).
+- **Linkage control:** data points can trigger a **DO control** (switch an output), a **cloud alarm** or an **SMS alarm**.
+- **Protocol** (the section above) is the other direction: Modbus RTU, Modbus TCP and OPC UA (and the rest of the list) let other systems read the collected points from the gateway.
+This matches how the Output screen's MQTT settings and the commissioning pack are used: the dashboard's gateway configuration is the *Link / JSON / Reporting* side, the PLC reading is the *Data Point* side.
+
+## System management: Remote Management page (firmware V1.1.90, seen 2026-12-04)
+System management > Remote management shows: a **Remote Management** switch (on), a **Private remote management service** switch (on) with a **server address** (the vendor's device-management host, `dm.usr.cn`) and a **port** (18003), a separate **Network manager** switch (off), and **Apply**. Read from the labels only: this is the vendor's cloud service for managing the gateway from outside, and the page showed it switched ON.
+**Open question for the owner (not decided here):** if the gateway should be reachable only through the VPN, decide whether this vendor service should stay on. This is a setting on the gateway; ProtoProbe and the dashboard do not change it, and nothing was changed.
 
 ### What it could mean for ProtoProbe (ideas, none built)
 1. **Read the gateway as a device.** A gateway with its Modbus TCP, OPC UA or BACnet server switched on can be read by ProtoProbe's existing Modbus, OPC UA and BACnet drivers: that is a way to check what the gateway really publishes (names, scaling, 32-bit byte order) against the PLC. The byte-order settings above (AB CD for integers and floats) are the same words ProtoProbe's Modbus test screen offers (ABCD, CDAB, BADC, DCBA); the gateway's own wording may differ ("AB CD" against "ABCD"), so test, do not assume.
