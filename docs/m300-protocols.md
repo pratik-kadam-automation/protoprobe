@@ -52,6 +52,29 @@ The **Json** protocol page was seen again (Protocol > Json: switch on, an empty 
 - **Reporting > Node Table:** the list of nodes that go into the report. The owner says it is simply the data tags chosen in Data Point. Columns: ID, Node name, Slave Name, Data Type, Read Write Status, Operation (Delete). A node is added with **Add**.
 - **Linkage Control > Add Linkage Event** (the page that triggers an action from a value): Event Name, Enable, **Minus Trigger Interval** (ms, `1000`), **Trigger condition** (dropdown with a help mark, not opened), **Trigger mode** (`All point match the conditions`; the other choices not seen), **Upper Threshold Limit** and **Lower Threshold Limit**, and an **Execution Action** list of four check boxes: **DO Action** (switch an output), **Write bit** (write to a device), **Reporting**, **SMS**. DO Action and Write bit are writes: ProtoProbe never uses them (rule 5); the owner's choice whether to use them on a gateway is not ProtoProbe's.
 
+### Links page (Edge Gateway > Links, firmware V1.1.90, seen 2026-12-04, Basic settings tab)
+The connection to the cloud. A list on the left has **Link-1** and **Link-2** (each with its own on/off switch); each link has three tabs, **Basic settings**, **Publish settings** and **Subscribe settings** (the last two were not seen). A banner says the changes take effect **only after the gateway is rebooted**. The broker address and the client ID on the screenshot are NOT recorded (public repo); the rest is:
+| Field | Seen |
+|---|---|
+| Communication Protocol | `MQTT` (other choices not opened; the vendor diagram lists AWS IoT, ONENET and Huawei Cloud as targets) |
+| Protocol Select | `MQTT-3.1.1` |
+| Remote Server Address | a broker host name (here an AWS IoT Core endpoint of the form `<id>-ats.iot.<region>.amazonaws.com`) |
+| Client ID | a text field; on the gateway seen it was the **gateway ID** (`GW_<client>_<site>_<number>` style) |
+| Remote Port | `8883` (MQTT over TLS) |
+| Heartbeat time | `60` s (this is the MQTT keep-alive) |
+| Reconnection Internal [sic] | `10` s |
+| Clean Session | on |
+| Connection verification | off (probably a user name / password check: not shown) |
+| Enable Last Will | off |
+| SSL Protocol | `TLS1.2` (dropdown) |
+| Authentication Mode | `Self signed certificate` (dropdown; other choices not opened) |
+| CA File, Client Certificate File, Client Key File | three files uploaded to the gateway, each shown with its stored path under a per-link folder on the gateway (`.../channel/link1/mqtt/`) and a green tick |
+| Enable Host Name | off |
+| Report Cache Data | off (so, presumably, readings are not kept and re-sent after a lost connection: not stated) |
+- **Client ID rule.** The ADR-010 / ADR-014 rule applies to anything done with a gateway's identity: **a test device must never use a production gateway's client ID** (a second client with the same ID kicks the first one off AWS). ProtoProbe's Output screen has its own Client ID field for this reason.
+- **For the data-use estimate.** This gateway uses **keep-alive 60 s, TLS 1.2, clean session on, reconnect wait 10 s**, MQTT 3.1.1, broker port 8883. ProtoProbe's estimate defaults to keep-alive 30 s: set it to 60 to match this gateway. The QoS and topics are on the **Publish settings** tab, which was not seen: the QoS is still unknown, and it changes the byte count (a QoS 1 PUBLISH has an acknowledgement).
+- The three certificate files are secrets of the owner's AWS IoT setup: never recorded or sent anywhere.
+
 ## Protocol list in the gateway
 Virtual Slave, Modbus_TCP, Modbus_RTU, Modbus_ASC, DVP_RTU, FATEK_COM, FX1S_COM, FX2N(1N)_COM, FX3U_COM, FX5U_COM, FX5U_TCP, FX3U_ADP_TCP, Q_TCP, S7_200 Smart,
 S7_1200, S7_200 PPI, S7_1500, FINS_TCP, FINS_COM, S7-300, S7-400, DLT-645-2007, IEC_104, BACnet IP, IEC61850, h3_5u_tcp, DNP3, EtherNet/IP (Unconnected),
@@ -250,4 +273,4 @@ Register lists: **all 29 protocols have now been seen at least once** (Virtual S
 1. The **data-type dropdown** is now seen once (16/32-bit list above); still missing: the list for a bit register and for Modbus (which may add 64-bit or string), and what *Priority* and *Decimal Number* do.
 2. The **device settings page**: a TCP slave (FX3U_ADP_TCP) is seen; S7-300 and S7-400 are seen (S7-400 has Frame and CPU slot); S7_1200 / S7_1500 are seen (no rack/slot). The serial slave form has no serial settings (owner's report), and the UART page is now seen (Serial Port: baud, data bits, stop bits, parity; the choices in each dropdown were not opened).
 3. Small gaps in the lists: FX5U_TCP, Q_TCP and FX5U_COM after `F`; h3_5u_tcp, FX3U_COM and FX3U_ADP_TCP between `TS` and the next flag; DNP3 below `AO`; the DB number entry of the S7 `DBn` rows; how an EtherNet/IP tag name is typed.
-4. From the *Protocol* page: Modbus RTU and DNP3 pages. Cloud side: the **Links** page (broker, QoS, keep-alive, TLS: not seen) and the **Reporting** page is seen (rule fields and template), and the Node Table, and Linkage Control (add-event form); the other data-format choices were not seen.
+4. From the *Protocol* page: Modbus RTU and DNP3 pages. Cloud side: the **Links** page: Basic settings seen; **Publish settings** (QoS, topic, retain) and **Subscribe settings** tabs not seen and the **Reporting** page is seen (rule fields and template), and the Node Table, and Linkage Control (add-event form); the other data-format choices were not seen.
