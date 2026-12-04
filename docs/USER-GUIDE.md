@@ -322,6 +322,14 @@ Usual causes:
 What to do:
 - Check the file's SHA-256 against the release's SHA256SUMS.txt, then choose More info > Run anyway if your IT allows it.
 
+### I want to update ProtoProbe, or the status bar says an update is available
+
+Usual causes:
+- A newer release exists on GitHub. ProtoProbe looks once a day when it starts (switch off with "update_check": false in prefs.json).
+
+What to do:
+- Help > Check for updates > Update now. It downloads the installer, checks it against the release's SHA256SUMS.txt and installs over the old version, then opens again: no second copy. Only the installed Windows app can do this; a copy run from source cannot.
+
 ### A window or a button is cut off
 
 Usual causes:

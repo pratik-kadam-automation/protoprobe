@@ -34,7 +34,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.5.4"
+APP_VERSION = "0.5.5"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -53,6 +53,8 @@ from commissioning_screen import CommissioningScreen
 from plc_reader import build_range_tags
 import plc_catalog
 import gateway_guide_ui
+import update_ui
+import updater
 import s7_address
 import signal_hints
 import candidates
@@ -4915,6 +4917,7 @@ class App(tk.Tk):
         help_menu.add_command(label="Troubleshooting", command=lambda: self.show_help("__troubleshooting__"))
         help_menu.add_command(label="Gateway setup guide...", command=self.show_gateway_guide)
         help_menu.add_separator()
+        help_menu.add_command(label="Check for updates...", command=self.check_for_updates)
         help_menu.add_command(label="Export diagnostics...", command=self.export_diagnostics)
         help_menu.add_separator()
         help_menu.add_command(label="About ProtoProbe", command=self.show_about)
@@ -4926,6 +4929,55 @@ class App(tk.Tk):
         """Help > Gateway setup guide: the steps for the PUSR M300 gateway, starting at the first connection that has a PLC type."""
         initial = next((c.plc_type for c in self.connections.values() if getattr(c, "plc_type", None)), None)
         gateway_guide_ui.GatewayGuideWindow(self, initial)
+
+    def check_for_updates(self):
+        """Help > Check for updates: asks GitHub only when the person opens this window (or once a day at start, see enable_update_check)."""
+        win = getattr(self, "_update_window", None)
+        if win is not None and win.winfo_exists():
+            win.lift()
+            return win
+        self._update_window = update_ui.UpdateWindow(self, APP_VERSION)
+        return self._update_window
+
+    def enable_update_check(self):
+        """Opt-in from main(): at most once a day, in the background, tell the person in the status bar when a newer version exists.
+        Switch off with "update_check": false in prefs.json. A plain App() in a test never calls the internet."""
+        if not self.prefs_path:
+            return
+        data = prefs.load(self.prefs_path)
+        if not data["update_check"]:
+            return
+        self._show_update_notice(data["update_available"])          # a newer version found earlier is shown at every start until it is installed
+        if time.time() - data["last_update_check"] < updater.CHECK_EVERY_S:
+            return
+        result = queue.Queue()
+
+        def work():
+            try:
+                result.put(updater.check(APP_VERSION))
+            except Exception:                              # no internet is normal: stay quiet
+                result.put(False)
+        threading.Thread(target=work, daemon=True).start()
+
+        def poll():
+            try:
+                info = result.get_nowait()
+            except queue.Empty:
+                self.after(1000, poll)
+                return
+            if info is False:
+                return                                      # not recorded: try again at the next start
+            d = prefs.load(self.prefs_path)
+            d["last_update_check"] = time.time()
+            d["update_available"] = info["tag"] if info else ""
+            prefs.save(self.prefs_path, d)
+            self._show_update_notice(d["update_available"])
+        self.after(3000, poll)
+
+    def _show_update_notice(self, tag):
+        newer = updater.parse_version(tag) and updater.parse_version(tag) > updater.parse_version(APP_VERSION)
+        self.status_labels["update"].configure(text=f"Update available: {tag} (Help > Check for updates)" if newer else "",
+                                               foreground=themes.colour("warn"))
 
     def show_about(self):
         win = tk.Toplevel(self)
@@ -4958,7 +5010,7 @@ class App(tk.Tk):
         self.read_only_badge = tk.Label(bar, text=" READ-ONLY ", background=themes.colour("ok"), foreground="#000000", font=("Segoe UI", 8, "bold"))
         self.read_only_badge.pack(side="left", padx=(10, 8), pady=3)
         self.status_labels = {}
-        for key in ("connections", "polling", "scan", "admin"):
+        for key in ("connections", "polling", "scan", "admin", "update"):
             lbl = ttk.Label(bar, text="", font=("Segoe UI", 8), foreground=themes.colour("muted"))
             lbl.pack(side="left", padx=8)
             self.status_labels[key] = lbl
@@ -5396,4 +5448,5 @@ if __name__ == "__main__":
     app = App()
     app.enable_workspace()
     app.after(900, app.maybe_start_tour)
+    app.enable_update_check()
     app.mainloop()

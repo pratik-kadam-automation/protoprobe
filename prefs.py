@@ -7,7 +7,7 @@ import json
 import os
 
 SCHEMA = 1
-DEFAULTS = {"tour_done": False, "palette": ""}
+DEFAULTS = {"tour_done": False, "palette": "", "update_check": True, "last_update_check": 0.0, "update_available": ""}
 
 
 def path_for(workspace_file):
