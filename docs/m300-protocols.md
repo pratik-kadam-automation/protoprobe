@@ -105,7 +105,7 @@ Seen 2026-12-04 in four screenshots of the register dropdown (device cards showe
 | M (Bit memory) | M | MB | MW | MD | yes | yes |
 | V (Variable memory) | V | VB | VW | VD | yes | no |
 | DB (Data block) | DBn.DBX | DBn.DBB | DBn.DBW | DBn.DBD | no | yes |
-So S7_200 Smart and S7_200 PPI have the same four areas (I, Q, M, V: the 200 family has V memory, no data blocks), and S7_1200 and S7_1500 have the same four (I, Q, M, DB). In the data-block row the `n` stands for the DB number and the column text is cut off on the page (`DBn.DBW...`); how the DB number is entered was not shown. Not seen: S7-300, S7-400 (probably the 1200 list, unconfirmed), the data-type list, and the settings fields (rack and slot).
+So S7_200 Smart and S7_200 PPI have the same four areas (I, Q, M, V: the 200 family has V memory, no data blocks), and S7_1200 and S7_1500 have the same four (I, Q, M, DB). In the data-block row the `n` stands for the DB number and the column text is cut off on the page (`DBn.DBW...`); how the DB number is entered was not shown. Not seen here: the data-type list, and the settings fields (rack and slot).
 ProtoProbe's own S7 reading already uses the same names (`MW10`, `Q0.5`, `DB1.DBW4`), but its driver reads only the 1200/1500/300/400 style (no V memory, no single bytes): S7_200 types stay "no driver".
 
 ### FINS_TCP and FINS_COM (Omron)
@@ -117,6 +117,18 @@ Seen 2026-12-04 in two screenshots: the two protocols show the same four areas.
 | `HR` | Holding bit area |
 | `DM` | DM area |
 The Register box again takes two numbers, a word and a bit (preview `CIO0.0(bit)`). On these two protocols the form showed the **Read/Write** choice selected (on the other protocols it was greyed out). No auxiliary (`AR`) or timer/counter areas were in the list. FINS_TCP uses a TCP address and port, FINS_COM a serial port (the cards showed both: not recorded). No driver for FINS in ProtoProbe.
+
+### S7-300 and S7-400 (seen 2026-12-04, two screenshots)
+Both show the **same five areas** with bit / byte / word / dword forms: `I`, `Q`, `M`, `V` (variable memory) and `DB` (`DBn.DBX/DBB/DBW/DBD`). So unlike S7_1200 / S7_1500 (no `V`) and S7_200 (no `DB`), the 300 and 400 entries list both. A real S7-300 or S7-400 has no V memory: the gateway's list shows what it offers, not what the CPU has. Preview `I0.0(bit)`, two numbers (byte, bit). Rack/slot field and data types: not seen.
+
+### DLT-645-2007 (electricity meter, serial)
+One flag only: `code` (Data code). The register box takes a long number (the preview showed nine digits, `000000000`; the meter's data identifier, written as the standard defines it). Read/Write greyed out. Which identifiers a meter offers must come from the DL/T 645-2007 standard and the meter's manual.
+
+### IEC_104 (as a slave the gateway reads)
+Register flags are IEC 60870-5-104 type names, each with a long description; the descriptions were cut off on the page. The number is the information object address (preview `M_SP_NA_10001(bit)` for type `M_SP_NA_1`, number 1: the preview text looked stale on later screenshots). Seen, in order: `M_SP_NA_1` single-point information, `M_DP_NA_1` double-point, `M_ST_NA_1` step position, `M_BO_NA_1` bitstring 32 bit, `M_ME_NA_1` measured value normalized, `M_ME_NB_1` measured value scaled, `M_ME_NC_1` measured value short float, `M_IT_NA_1` integrated totals, `P_ME_NA_1` parameter, then the **command** types `C_SC_NA_1` single command, `C_DC_NA_1` double command, `C_RC_NA_1` regulating step command, `C_SE_NA_1` / `C_SE_NB_1` / `C_SE_NC_1` set-point command (normalized / scaled / short float) and `C_BO_NA_1` bitstring command. The last screenshot ended at `C_BO_NA_1` with the scrollbar at the bottom. The command types write to the remote device: ProtoProbe would never use them (rule 5).
+
+### BACnet IP (as a slave the gateway reads)
+Nine object types: `BI`, `BO`, `BV` (binary input / output / value), `AI`, `AO`, `AV` (analog) and `MSI`, `MSO`, `MSV` (multi-state). The number is the object instance. Read/Write was selected on this protocol. The device card showed an address and port: not recorded. ProtoProbe's BACnet driver reads objects by name, so these flags map to its object types.
 
 ## The gateway's "Protocol" page: what it serves or sends upward (seen 2026-12-04)
 Everything above is how the gateway **reads a PLC** (the *Add node* dialog). The gateway also has a **Protocol** page where it turns the values it collected into a server or a report for
@@ -163,6 +175,6 @@ System management > Remote management shows: a **Remote Management** switch (on)
 3. **Later.** IEC 104, IEC 61850 and HJ212 have no driver; they matter only if a customer's SCADA needs them.
 
 ## Still to collect (priority order)
-FX3U_COM and FX5U_COM (probably the same list as FX2N, but check), the gaps after `F` in FX5U_TCP and Q_TCP, S7-300 / S7-400 (S7_1200/1500 and S7_200 seen: the register list only, not data types or rack/slot), FINS (register areas seen; data types and settings not), EtherNet/IP (Compactlogix), the Modbus_TCP device page (settings, not addresses), then S7_200 Smart,
+FX3U_COM and FX5U_COM (probably the same list as FX2N, but check), the gaps after `F` in FX5U_TCP and Q_TCP, (register lists of the S7 family are now all seen; still missing: data types and rack/slot), FINS (register areas seen; data types and settings not), EtherNet/IP (Compactlogix), the Modbus_TCP device page (settings, not addresses), then S7_200 Smart,
 FX3U_ADP_TCP, FX3U_COM, FX5U_COM, FINS_COM, DLT-645-2007, h3_5u_tcp. For each: the full register dropdown, the data-type list, any byte/word-order setting, the device
 settings page (IP and port, or the serial settings and station number). Low priority: IEC_104, DNP3, IEC61850, BACnet IP, Virtual Slave.
