@@ -64,7 +64,7 @@ class Labels(unittest.TestCase):
     def setUp(self):
         res = ti.load(write16(LABELS))
         self.assertIsNone(res["error"])
-        self.by = {c["address"]: c for c in res["candidates"]}
+        self.by = {(c["address"] or c["name"]): c for c in res["candidates"]}
 
     def test_every_row_with_an_assigned_device_is_found(self):
         self.assertEqual(sorted(self.by), ["D100", "X0", "X1", "X8", "Y10"])
@@ -98,7 +98,7 @@ class Program(unittest.TestCase):
     def setUp(self):
         res = ti.load(write16(PROGRAM, "prog.csv"))
         self.assertIsNone(res["error"])
-        self.by = {c["address"]: c for c in res["candidates"]}
+        self.by = {(c["address"] or c["name"]): c for c in res["candidates"]}
 
     def test_devices_are_listed_once_and_constants_are_skipped(self):
         self.assertEqual(sorted(a for a in self.by if a[0] in "XYMDCT"), ["C0", "D550", "M10", "X1"])
@@ -122,6 +122,11 @@ class Program(unittest.TestCase):
         c = self.by["EM_Stop"]
         self.assertIsNone(c["tag"])
         self.assertIn("label list", c["why_not"])
+        self.assertEqual(c["address"], "")  # a label has no device address: do not show its name in the Address column
+
+    def test_labels_only_file_says_there_is_no_address(self):
+        text = ti.explain("mc_protocol_3e", [self.by["EM_Stop"]])
+        self.assertIn("no device address", text)
 
 
 if __name__ == "__main__":

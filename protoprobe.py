@@ -34,7 +34,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.5.3"
+APP_VERSION = "0.5.4"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -2227,7 +2227,7 @@ class ConnectionsScreen(ttk.Frame):
         cands = tag_import.sort_best_first(res["candidates"])
         for i, c in enumerate(cands):
             ok = tag_import.fits(conn.protocol, c)
-            tree.insert("", "end", iid=str(i), values=(c["name"], c["address"], c["type"], c["why"].split(":")[0] if c["why"] else "",
+            tree.insert("", "end", iid=str(i), values=(c["name"], c["address"] or "(no address)", c["type"], c["why"].split(":")[0] if c["why"] else "",
                                                        "yes" if ok else "no", c["comment"], c["why_not"] or c["source"]))
         win.import_tree, win.import_cands, win.import_conn = tree, cands, conn
 
