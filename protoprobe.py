@@ -52,6 +52,7 @@ from drivers.bacnet_driver import BACnetDriver
 from commissioning_screen import CommissioningScreen
 from guided_screen import GuidedScreen
 from node_red_screen import NodeRedScreen
+from lab_screen import LabScreen
 from plc_reader import build_range_tags
 import plc_catalog
 import gateway_guide_ui
@@ -89,6 +90,7 @@ NAV_ITEMS = [
     ("guided", "Guided checklist"),
     ("commission", "Commissioning"),
     ("nodered", "Node-RED flow"),
+    ("lab", "Test lab"),
     ("evidence", "Evidence"),
     ("oee", "OEE config"),
     ("output", "Output"),
@@ -5368,6 +5370,7 @@ class App(tk.Tk):
         self.screens["guided"] = GuidedScreen(content, self)
         self.screens["commission"] = CommissioningScreen(content, self, DRIVER_FACTORY, build_range_tags)
         self.screens["nodered"] = NodeRedScreen(content, self)
+        self.screens["lab"] = LabScreen(content, self)
         self.screens["oee"] = OEEScreen(content, self)
         self.screens["evidence"] = EvidenceScreen(content, self)
         self.screens["output"] = OutputScreen(content, self)
@@ -5589,6 +5592,10 @@ class App(tk.Tk):
         self.after(5000, self._autosave_tick)
 
     def _on_close(self):
+        try:
+            self.screens["lab"].stop_all()                 # nothing test-related is left running when the app closes
+        except Exception:
+            pass
         self._save_workspace_now()
         self.destroy()
 

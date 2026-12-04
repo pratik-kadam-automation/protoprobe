@@ -42,3 +42,12 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 - Wrong code must say so; no VPN must say so. A good answer shows tags, blocks, topic, node types and notes. **Copy flow**, paste into a TEST gateway's Node-RED (Import > Clipboard), set the broker and a unique client ID, keep the MQTT gate off first and compare one value.
 - The summary says whether every node type is on the M300's installed list (`docs/m300-nodes.md`, from your screenshots). If a flow is REJECTED, Copy and Save are disabled: tell me which type was named.
 - Not built: simulation on a local Node-RED, Node-RED inside the app, other protocols, safe deploy / rollback.
+
+
+## Test lab (0.6.0)
+- [ ] Test lab tab shows the yellow SIMULATION banner; programs not installed say "not found" with how to install.
+- [ ] Start simulated PLC, Add it as a connection, Read a Value on `Sim_Speed`: a number that changes.
+- [ ] With Node-RED installed: Start, Open in browser, import the Copy lab flow text; it reads the simulated PLC.
+- [ ] With Mosquitto installed: Start, then MQTT check "Send a test message and listen" hears it.
+- [ ] Closing ProtoProbe stops what it started (check Task Manager).
+- [ ] Dashboard address: type it once in Send diagnostics or Node-RED flow; it is prefilled next time and on the other screen.

@@ -208,6 +208,29 @@ Turns a Modbus TCP connection you have proved into the Node-RED import file for 
 
 **Can I skip it?** Skip it if you configure the gateway by hand or use the dashboard's Commissioning page.
 
+### Test lab
+
+A practice area on THIS laptop only: start a full Node-RED (any node, dashboards), a local MQTT broker and Grafana if you have installed them, run a simulated PLC, and check MQTT.
+
+**Use it:** To explore Node-RED, rehearse a flow before it goes to a gateway, or practise without a machine.
+
+**You need:**
+- Optional: Node.js and Node-RED, Mosquitto, Grafana installed on this laptop (ProtoProbe installs nothing).
+
+**Steps:**
+1. Start the simulated PLC and press Add it as a connection, then read it like a real PLC.
+2. Build a flow on the Node-RED flow tab and press Copy lab flow: it points at the simulated PLC and the local broker only.
+3. Start Mosquitto and Node-RED here, open Node-RED in the browser, Import > Clipboard, paste, Deploy.
+4. Use MQTT check to listen on protoprobe-lab/# and see the flow's messages arrive.
+
+**Watch out:**
+- Everything here is SIMULATION: the values are made up and must never be mistaken for a real reading.
+- The lab Node-RED and broker only answer on this laptop (127.0.0.1).
+- A test message is only sent to a broker on this laptop, on a protoprobe-lab/ topic. Against any other broker MQTT check only listens.
+- Use a client ID that no real gateway uses: lab client IDs are random and start with protoprobe-lab-.
+
+**Can I skip it?** Optional. Skip it when you are on site with the real machine.
+
 ### Evidence
 
 Builds the file that the dashboard's AI review reads, from the Commissioning answers and the candidate tags of your scan, with names, IPs and similar details removed.

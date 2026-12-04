@@ -8,6 +8,7 @@ from tkinter import filedialog, ttk
 
 import flow_client as fc
 import gateway_nodes
+import lab
 import prefs
 import themes
 
@@ -78,12 +79,14 @@ class NodeRedScreen(ttk.Frame):
         self.copy_btn.pack(side="left")
         self.save_btn = ttk.Button(btns, text="Save as .json...", command=self.save_flow, state="disabled")
         self.save_btn.pack(side="left", padx=6)
+        self.lab_btn = ttk.Button(btns, text="Copy lab flow (this laptop only)", command=self.copy_lab_flow, state="disabled")
+        self.lab_btn.pack(side="left")
         ttk.Label(btns, foreground=themes.colour("muted"),
                   text="On the gateway's Node-RED: menu > Import > Clipboard > paste > Import. Then set the MQTT broker and a unique client ID. Try a TEST gateway first.").pack(side="left", padx=10)
 
     # ---- data --------------------------------------------------------------------------------------------------------------
     def _saved_address(self):
-        return prefs.load(self.app.prefs_path)["support_url"] if getattr(self.app, "prefs_path", None) else ""
+        return prefs.dashboard_default(getattr(self.app, "prefs_path", None))
 
     def modbus_connections(self):
         return [c for c in self.app.connections.values() if c.protocol == "modbus_tcp"]
@@ -146,6 +149,7 @@ class NodeRedScreen(ttk.Frame):
             fc.endpoint(self.address.get())
         except ValueError as exc:
             return self._say(str(exc), "warn")
+        prefs.remember_dashboard(getattr(self.app, "prefs_path", None), self.address.get())     # typed once
         if self._busy:
             return None
         self._busy = True
@@ -181,16 +185,14 @@ class NodeRedScreen(ttk.Frame):
                     st = "normal" if ok else "disabled"
                     self.copy_btn.configure(state=st)
                     self.save_btn.configure(state=st)
-                    if self.app.prefs_path:                       # remember the address (never the code)
-                        d = prefs.load(self.app.prefs_path)
-                        d["support_url"] = self.address.get().strip()
-                        prefs.save(self.app.prefs_path, d)
+                    self.lab_btn.configure(state=st)
                 else:
                     self.result = None
                     self._show("")
                     self._say(value, "fail")
                     self.copy_btn.configure(state="disabled")
                     self.save_btn.configure(state="disabled")
+                    self.lab_btn.configure(state="disabled")
         except queue.Empty:
             pass
         except tk.TclError:
@@ -216,6 +218,30 @@ class NodeRedScreen(ttk.Frame):
             self.clipboard_clear()
             self.clipboard_append(self.flow_json())
             self._say("Flow copied. Paste it with Import > Clipboard in the gateway's Node-RED.", "ok")
+
+    def lab_flow_json(self):
+        """The flow pointed at the simulated PLC and the local broker only (lab.lab_copy); raises lab.NotLocal if that cannot be guaranteed."""
+        port = lab.SIM_PORT
+        scr = self.app.screens.get("lab")
+        if scr is not None:
+            try:
+                port = int(scr.sim_port.get())
+            except ValueError:
+                pass
+        return fc.flow_text(lab.lab_copy(self.result["flow"], port))
+
+    def copy_lab_flow(self):
+        if not self.result:
+            return None
+        try:
+            text = self.lab_flow_json()
+        except lab.NotLocal as exc:
+            self._say(f"Not copied: {exc}.", "fail")
+            return str(exc)
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self._say("LAB flow copied (simulated PLC 127.0.0.1, local broker 127.0.0.1:1883, SIMULATION). Paste it into the lab Node-RED on the Test lab tab. Do NOT paste it on a gateway.", "ok")
+        return None
 
     def save_flow(self):
         if not self.result:

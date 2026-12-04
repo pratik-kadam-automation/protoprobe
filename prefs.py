@@ -39,3 +39,19 @@ def save(path, data):
         return True
     except OSError:
         return False
+
+
+def dashboard_default(path):
+    """The dashboard address to prefill: the one remembered in prefs.json, else the PROTOPROBE_DASHBOARD environment variable (set per laptop, never in the repository), else ''."""
+    saved = load(path)["support_url"] if path else ""
+    return saved or os.environ.get("PROTOPROBE_DASHBOARD", "").strip()
+
+
+def remember_dashboard(path, address):
+    """Remember the typed dashboard address (never the code). Called when the person presses Send / Build, even if the request then fails, so it is typed once."""
+    address = (address or "").strip()
+    if path and address:
+        d = load(path)
+        if d.get("support_url") != address:
+            d["support_url"] = address
+            save(path, d)

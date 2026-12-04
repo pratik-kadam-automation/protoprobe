@@ -13,7 +13,7 @@ GROUPS = [
     ("Overview", ["dashboard"]),
     ("Connect", ["connections", "live_values"]),
     ("Discover", ["scan_results", "network", "modbus_test"]),
-    ("Commission", ["guided", "commission", "nodered", "evidence", "oee", "output"]),
+    ("Commission", ["guided", "commission", "nodered", "lab", "evidence", "oee", "output"]),
     ("System", ["settings"]),
 ]
 
@@ -122,6 +122,18 @@ SCREENS = {
                   "Nothing is written to a PLC or a gateway from here, and the flow holds no test or dummy value.", "Not run on a real gateway by ProtoProbe: use a test gateway first and compare one value with the machine's screen.",
                   "The flow code is never remembered. Never reuse a production MQTT client ID on a test gateway."],
         "skip": "Skip it if you configure the gateway by hand or use the dashboard's Commissioning page.",
+    },
+    "lab": {
+        "title": "Test lab",
+        "summary": "A practice area on THIS laptop only: start a full Node-RED (any node, dashboards), a local MQTT broker and Grafana if you have installed them, run a simulated PLC, and check MQTT.",
+        "use_when": "To explore Node-RED, rehearse a flow before it goes to a gateway, or practise without a machine.",
+        "needs": ["Optional: Node.js and Node-RED, Mosquitto, Grafana installed on this laptop (ProtoProbe installs nothing)."],
+        "steps": ["Start the simulated PLC and press Add it as a connection, then read it like a real PLC.", "Build a flow on the Node-RED flow tab and press Copy lab flow: it points at the simulated PLC and the local broker only.",
+                  "Start Mosquitto and Node-RED here, open Node-RED in the browser, Import > Clipboard, paste, Deploy.", "Use MQTT check to listen on protoprobe-lab/# and see the flow's messages arrive."],
+        "watch": ["Everything here is SIMULATION: the values are made up and must never be mistaken for a real reading.", "The lab Node-RED and broker only answer on this laptop (127.0.0.1).",
+                  "A test message is only sent to a broker on this laptop, on a protoprobe-lab/ topic. Against any other broker MQTT check only listens.",
+                  "Use a client ID that no real gateway uses: lab client IDs are random and start with protoprobe-lab-."],
+        "skip": "Optional. Skip it when you are on site with the real machine.",
     },
     "evidence": {
         "title": "Evidence",

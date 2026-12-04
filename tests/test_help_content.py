@@ -40,7 +40,7 @@ class Coverage(unittest.TestCase):
     def test_public_repo_rule_no_real_addresses_or_names(self):
         text = hc.user_guide_markdown()
         for ip in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", text):
-            self.assertIn(ip, ("192.168.1.50", "192.168.1.70", "0.0.0.0", "255.255.255.0"), f"unexpected address {ip} in the help text")
+            self.assertIn(ip, ("192.168.1.50", "192.168.1.70", "0.0.0.0", "127.0.0.1", "255.255.255.0"), f"unexpected address {ip} in the help text")
 
     def test_tour_has_a_card_per_screen(self):
         cards = hc.tour_cards()
