@@ -69,7 +69,7 @@ def check_mitsubishi(ip, probe=slmp_probe.probe, ports=MC_PORTS):
     return slmp_probe.best(probe(ip, ports=ports, timeout=0.8))
 
 
-def scan(prefix, start, end, ping, tcp_open, read_arp, oui=None, probe=slmp_probe.probe, progress=None, stop=None):
+def scan(prefix, start, end, ping, tcp_open, read_arp, oui=None, probe=slmp_probe.probe, progress=None, stop=None, resolve=None):
     """-> {"devices": [ {ip, mac, vendor, status, open_ports, slmp, suggestions} ], "skipped": n}.
     ping(ip)->bool, tcp_open(ip, port)->bool, read_arp()->[{ip, mac}], progress(text) optional, stop() -> True to give up early."""
     say = progress or (lambda text: None)
@@ -83,6 +83,15 @@ def scan(prefix, start, end, ping, tcp_open, read_arp, oui=None, probe=slmp_prob
     rows = arpscan.merge(pinged, read_arp(), oui or {}, prefix + ".")
     skipped = max(0, len(rows) - MAX_HOSTS)
     rows = rows[:MAX_HOSTS]
+    names = {}
+    if resolve and rows:                  # the name this device announces (like a scanner's Name column); '' when it has none
+        say("Reading the names of the devices...")
+        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+            for r_, f in [(r_, pool.submit(resolve, r_["ip"])) for r_ in rows]:
+                try:
+                    names[r_["ip"]] = f.result(timeout=3) or ""
+                except Exception:
+                    names[r_["ip"]] = ""
     devices = []
     for i, row in enumerate(rows, 1):
         if stopped():
@@ -95,6 +104,6 @@ def scan(prefix, start, end, ping, tcp_open, read_arp, oui=None, probe=slmp_prob
         if "mitsubishi" in (row["vendor"] + row["hint"]).lower() or any(p in opened for p in MC_PORTS):
             say(f"Step 3 of 3: asking {row['ip']} for one Mitsubishi value...")
             slmp = slmp_probe.best(probe(row["ip"], ports=MC_PORTS, timeout=0.8))
-        devices.append({"ip": row["ip"], "mac": row["mac"], "vendor": row["vendor"], "status": row["status"], "open_ports": opened, "slmp": slmp,
+        devices.append({"ip": row["ip"], "name": names.get(row["ip"], ""), "mac": row["mac"], "vendor": row["vendor"], "status": row["status"], "open_ports": opened, "slmp": slmp,
                         "suggestions": suggest(row["ip"], opened, slmp, row["hint"])})
     return {"devices": devices, "skipped": skipped}

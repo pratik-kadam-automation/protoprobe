@@ -1,0 +1,25 @@
+# Test checklist (on a laptop with a real PLC, no dummy data)
+
+Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tests exist; nothing here has been looked at on Windows or with a real PLC until you tick it.
+
+| # | What to try | Status in 0.5.8 |
+|---|---|---|
+| 1 | Import a tag list as PDF, image and TXT (CSV was tested) | not changed; image / scanned PDF are refused with a message (no OCR) |
+| 2 | Select rows in Scan results, then Add selected: no "zero is selected" | fixed in 0.5.3 |
+| 3 | Scan results: type `I0.1`, `M0.2`, `DB1.DBW60` or `DW60` in **Find / add an address**: the table narrows; **Add this address** adds it even if no scan found it | built 0.5.8 (Siemens addresses only) |
+| 4 | A connection is auto-selected; the second of three stays selected | fixed in 0.5.3 |
+| 5 | Switch the colour scheme: no freeze | NOT measured, not changed |
+| 6 | Humanise the wording | not done as a whole: list what still looks rough, with a screenshot |
+| 7 | Wrong PLC family hint | built 0.5.3 (Siemens, Mitsubishi, Modbus only) |
+| 8 | Guided step-by-step flow | not built |
+| 9 | Tag search inline, no pop-up | built 0.5.8 (same box as 3) |
+| 10 | Live values: type the number you see on the HMI, **Find tags with this value**, change it on the machine, Find again: the tags that keep matching show "seen 2x" | built 0.5.8 (also tries x10, /10, x100, /100) |
+| 11 | Node-RED inside ProtoProbe | not built (see the Node-RED note in CLAUDE.md) |
+| 12 | This list | this file |
+
+## Capture and Find my PLC (0.5.8)
+- Connections > **Capture traffic**: pick the adapter (Wi-Fi, Ethernet ...) from the list, choose "only the PLC" or "everything this adapter delivers", Start, do a read, Stop. Run ProtoProbe as administrator.
+- Click a packet line to see its bytes. The filter box narrows lines by words (`S7`, an IP, `port 502`, `reset`, `error`).
+- The text under the list says: why a read failed, retransmissions / resets / zero windows, connection set-up time, and the PLC's average and worst reply time. In "everything" mode it lists who talked to whom.
+- Check on a real laptop: does the Wi-Fi adapter show packets? Are your own outgoing packets listed? Does a PLC read show "The PLC took N ms"?
+- Connections > **Find my PLC**: columns Name, IP, Manufacturer, MAC. Press **Get vendor names** once (needs internet) so every maker is named; three Siemens / Intel prefixes are built in.

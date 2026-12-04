@@ -34,7 +34,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.5.7"
+APP_VERSION = "0.5.8"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -59,6 +59,7 @@ import find_plc_ui
 import support_ui
 import updater
 import s7_address
+import value_compare
 import signal_hints
 import candidates
 import output_json
@@ -1548,16 +1549,27 @@ class ConnectionsScreen(ttk.Frame):
             finally:
                 sock.close()
 
-        oui = {}
-        for path in arpscan.default_oui_paths(os.path.dirname(workspace.default_path())):
-            if os.path.exists(path):
-                oui = arpscan.load_oui(path)
-                break
+        ws_dir = os.path.dirname(workspace.default_path())
+
+        def load_vendors():
+            for path in arpscan.default_oui_paths(ws_dir):
+                if os.path.exists(path):
+                    return arpscan.load_oui(path)
+            return {}
+
+        def resolve(ip):
+            try:
+                return socket_mod.gethostbyaddr(ip)[0]
+            except OSError:
+                return ""
 
         def scan_fn(prefix, start, end, progress, stop):
             return find_plc.scan(prefix, start, end, ping_once, tcp_open, lambda: arpscan.read_arp_table(hidden_kwargs=hidden),
-                                 oui, progress=progress, stop=stop)
-        return find_plc_ui.FindPlcWindow(self, netcheck.local_adapters(hidden_kwargs=hidden), scan_fn, self.add_found_connection)
+                                 load_vendors(), progress=progress, stop=stop, resolve=resolve)
+
+        def get_vendors():
+            return arpscan.download_oui(os.path.join(ws_dir, "oui.csv"))
+        return find_plc_ui.FindPlcWindow(self, netcheck.local_adapters(hidden_kwargs=hidden), scan_fn, self.add_found_connection, vendor_fn=get_vendors)
 
     def add_found_connection(self, ip, suggestion):
         """Create the connection a Find my PLC suggestion describes. Returns its name."""
@@ -2300,30 +2312,86 @@ class ConnectionsScreen(ttk.Frame):
         return win
 
     def open_capture(self):
-        """A small Wireshark for the selected connection's PLC: records the packets to and from its IP (needs administrator on Windows),
-        decodes MC / S7 / Modbus, says why a read failed, saves a .pcap for Wireshark. Passive: it sends nothing itself."""
-        sel = self._conn_selection()
-        if not sel:
-            messagebox.showinfo("No connection yet", "Add a connection first: press Add Connection, choose the PLC type and type its IP address.")
-            return
-        conn = self.app.connections[sel[0]]
-        ip = conn.interface.get("ip") or conn.interface.get("device_ip")
-        if not ip:
-            messagebox.showinfo("Capture traffic", "This connection has no IP address (a serial connection cannot be captured here).")
-            return
+        """A small Wireshark: pick the network adapter from a list (Wi-Fi, Ethernet ...), then record either only the packets to and from the selected
+        connection's PLC, or every IPv4 packet that adapter hands to this PC. Decodes MC / S7 / Modbus and the common ports, says why a read failed
+        (PLC mode) or who talked to whom (all mode), saves a .pcap for Wireshark. Passive: it sends nothing itself. Needs administrator on Windows."""
         import capture
+        sel = self._conn_selection()
+        conn = self.app.connections[sel[0]] if sel else (next(iter(self.app.connections.values()), None))
+        ip = (conn.interface.get("ip") or conn.interface.get("device_ip")) if conn else None
+        adapters = netcheck.named_adapters(hidden_kwargs=hidden_subprocess_kwargs())
         win = tk.Toplevel(self)
-        win.title(f"Capture traffic -- {conn.name} ({ip})")
-        win.geometry("900x620")
-        ttk.Label(win, text="1) Start  2) do the read (Send a test read, or Read a Value / Scan in ProtoProbe)  3) Stop. Needs administrator on Windows. "
-                  "Nothing is sent by the capture itself.", wraplength=860, foreground=themes.colour("muted")).pack(anchor="w", padx=8, pady=(8, 0))
-        packets_box = tk.Text(win, wrap="none", font=("Consolas", 9), height=18)
+        win.title("Capture traffic" + (f" -- {conn.name} ({ip})" if ip else ""))
+        win.geometry("980x720")
+        ttk.Label(win, text="1) Pick the network adapter  2) Start  3) do the read, or use the network  4) Stop. Needs administrator on Windows (right-click ProtoProbe, "
+                  "Run as administrator). Nothing is sent by the capture itself.", wraplength=940, foreground=themes.colour("muted")).pack(anchor="w", padx=8, pady=(8, 2))
+        lst = ttk.Treeview(win, columns=("name", "kind", "ip"), show="headings", height=5, selectmode="browse")
+        for c, t, w in (("name", "Adapter", 360), ("kind", "Type", 90), ("ip", "IP address", 140)):
+            lst.heading(c, text=t)
+            lst.column(c, width=w)
+        lst.pack(fill="x", padx=8, pady=4)
+        lst.tag_configure("wifi", foreground=themes.colour("accent"))
+        for i, a in enumerate(adapters):
+            lst.insert("", "end", iid=str(i), values=(a["name"], a["kind"], a["ip"]), tags=(("wifi",) if a["kind"] == "Wi-Fi" else ()))
+        if not adapters:
+            ttk.Label(win, text="This PC's adapters could not be read. The adapter that routes to the PLC is used.", foreground=themes.colour("warn")).pack(anchor="w", padx=8)
+        mode = tk.StringVar(value="plc" if ip else "all")
+        mrow = ttk.Frame(win)
+        mrow.pack(fill="x", padx=8)
+        ttk.Radiobutton(mrow, text=f"Only traffic with the PLC {ip}" if ip else "Only traffic with the PLC (no connection with an IP yet)", variable=mode, value="plc",
+                        state="normal" if ip else "disabled").pack(side="left")
+        ttk.Radiobutton(mrow, text="Everything this adapter delivers to this PC (IPv4)", variable=mode, value="all").pack(side="left", padx=14)
+        if ip:                                                    # choose the adapter that is on the PLC's network, like Wireshark's busy interface
+            for i, a in enumerate(adapters):
+                if netcheck.same_network(a["ip"], ip, a["mask"]):
+                    lst.selection_set(str(i))
+                    break
+        if not lst.selection() and adapters:
+            pref = next((i for i, a in enumerate(adapters) if a["kind"] in ("Wi-Fi", "Ethernet")), 0)
+            lst.selection_set(str(pref))
+        frow = ttk.Frame(win)
+        frow.pack(fill="x", padx=8)
+        ttk.Label(frow, text="Show only (words, for example S7, 192.168.0.31, port 502, reset, error):").pack(side="left")
+        filt = tk.StringVar()
+        ttk.Entry(frow, textvariable=filt, width=28).pack(side="left", padx=6)
+        packets_box = tk.Text(win, wrap="none", font=("Consolas", 9), height=14)
         packets_box.pack(fill="both", expand=True, padx=8, pady=6)
-        ttk.Label(win, text="What the packets say").pack(anchor="w", padx=8)
+        counter = ttk.Label(win, text="", foreground=themes.colour("muted"))
+        counter.pack(anchor="w", padx=8)
+        ttk.Label(win, text="What the packets say (click a packet line above to see its bytes)").pack(anchor="w", padx=8)
         analysis_box = tk.Text(win, wrap="word", font=("Segoe UI", 10), height=9)
         analysis_box.pack(fill="x", padx=8, pady=(0, 6))
-        state = {"cap": None, "lines": [], "t0": None}
+        state = {"cap": None, "lines": [], "t0": None, "mode": "all", "shown": []}
         incoming = queue.Queue()
+
+        def show_line(pkt, text):
+            if len(state["lines"]) <= 5000 and capture.matches_filter(pkt, filt.get()):          # a busy adapter must not freeze the window
+                packets_box.insert("end", text + "\n")
+                state["shown"].append(len(state["lines"]) - 1)
+                packets_box.see("end")
+
+        def redraw(*_):
+            cap = state["cap"] or state.get("done")
+            packets_box.delete("1.0", "end")
+            state["shown"] = []
+            if cap:
+                for i, pkt in enumerate(cap.packets[:5000]):
+                    if capture.matches_filter(pkt, filt.get()):
+                        packets_box.insert("end", capture.line(pkt, cap.local_ip, state["t0"]) + "\n")
+                        state["shown"].append(i)
+
+        filt.trace_add("write", redraw)
+
+        def show_bytes(_event=None):
+            cap = state["cap"] or state.get("done")
+            row = int(packets_box.index("insert").split(".")[0]) - 1
+            if cap and 0 <= row < len(state["shown"]):
+                pkt = cap.packets[state["shown"][row]]
+                name, text = capture.annotate(pkt)
+                analysis_box.delete("1.0", "end")
+                analysis_box.insert("end", f"Packet {state['shown'][row] + 1}: {pkt['src']} -> {pkt['dst']}  {name}: {text}\n\n{capture.hexdump(pkt['raw'])}")
+
+        packets_box.bind("<ButtonRelease-1>", show_bytes)
 
         def drain():
             try:
@@ -2331,26 +2399,29 @@ class ConnectionsScreen(ttk.Frame):
                     pkt = incoming.get_nowait()
                     text = capture.line(pkt, state["cap"].local_ip, state["t0"])
                     state["lines"].append(text)
-                    packets_box.insert("end", text + "\n")
-                    packets_box.see("end")
+                    show_line(pkt, text)
             except queue.Empty:
                 pass
             if state["cap"] is not None and win.winfo_exists():
+                counter.configure(text=f"{len(state['cap'].packets)} packet(s) captured" + (" (only the first 5000 are shown, all are kept for the .pcap)" if len(state["lines"]) > 5000 else ""))
                 win.after(200, drain)
 
         def start():
             if state["cap"] is not None:
                 return
-            cap = capture.Capture(ip, on_packet=incoming.put)
+            chosen = lst.selection()
+            local = adapters[int(chosen[0])]["ip"] if chosen and adapters else None
+            only_plc = mode.get() == "plc" and ip
+            cap = capture.Capture(ip if only_plc else None, on_packet=incoming.put, local_ip=local, any_host=not only_plc)
             error = cap.start()
             if error:
                 analysis_box.delete("1.0", "end")
                 analysis_box.insert("end", error)
                 return
-            state.update(cap=cap, lines=[], t0=cap.t0)
+            state.update(cap=cap, lines=[], t0=cap.t0, mode="plc" if only_plc else "all", done=None, shown=[])
             packets_box.delete("1.0", "end")
             analysis_box.delete("1.0", "end")
-            analysis_box.insert("end", f"Capturing on {cap.local_ip} ... press Stop when the read is done.")
+            analysis_box.insert("end", f"Capturing on {cap.local_ip} ... press Stop when you are done.")
             drain()
 
         def stop():
@@ -2361,16 +2432,19 @@ class ConnectionsScreen(ttk.Frame):
             time.sleep(0.3)
             state["cap"] = None
             while not incoming.empty():                      # packets that arrived after the last refresh
-                text = capture.line(incoming.get_nowait(), cap.local_ip, state["t0"])
+                pkt = incoming.get_nowait()
+                text = capture.line(pkt, cap.local_ip, state["t0"])
                 state["lines"].append(text)
-                packets_box.insert("end", text + "\n")
+                show_line(pkt, text)
             analysis_box.delete("1.0", "end")
-            analysis_box.insert("end", "\n".join(capture.analyze(cap.packets, cap.local_ip, ip)))
+            lines = capture.analyze(cap.packets, cap.local_ip, ip) if state["mode"] == "plc" else capture.conversations(cap.packets, cap.local_ip) + [""] + capture.tcp_health(cap.packets)
+            analysis_box.insert("end", "\n".join(lines))
+            counter.configure(text=f"{len(cap.packets)} packet(s) captured")
             state["done"] = cap
 
         def test_read():
-            if conn.protocol != "mc_protocol_3e":
-                messagebox.showinfo("Capture traffic", "Do the read in ProtoProbe now (Read a Value, or a scan), while the capture runs.")
+            if not conn or conn.protocol != "mc_protocol_3e":
+                messagebox.showinfo("Capture traffic", "Do the read in ProtoProbe now (Read a Value, or a scan), while the capture runs.", parent=win)
                 return
             tag = {"name": "t", "device_code": "D", "device_number": 0, "data_type": "int16"}
             threading.Thread(target=lambda: read_tag_once(conn, tag), daemon=True).start()
@@ -2378,9 +2452,9 @@ class ConnectionsScreen(ttk.Frame):
         def save_pcap():
             cap = state.get("done") or state["cap"]
             if not cap or not cap.packets:
-                messagebox.showinfo("Capture traffic", "Nothing captured yet.")
+                messagebox.showinfo("Capture traffic", "Nothing captured yet.", parent=win)
                 return
-            path = filedialog.asksaveasfilename(parent=win, defaultextension=".pcap", initialfile="plc-capture.pcap")
+            path = filedialog.asksaveasfilename(parent=win, defaultextension=".pcap", initialfile="capture.pcap")
             if path:
                 capture.write_pcap(path, cap.packets)
 
@@ -2397,6 +2471,10 @@ class ConnectionsScreen(ttk.Frame):
         ttk.Button(row, text="Copy text", command=copy_text).pack(side="left", padx=2)
         ttk.Button(row, text="Close", command=lambda: (stop(), win.destroy())).pack(side="right", padx=2)
         win.protocol("WM_DELETE_WINDOW", lambda: (stop(), win.destroy()))
+        win.capture_state = state
+        win.capture_start = start
+        win.capture_stop = stop
+        return win
 
     def open_doctor(self):
         """Why does this connection not read? Runs doctor.run for the selected Mitsubishi connection and shows the report (copy / save)."""
@@ -3146,18 +3224,38 @@ class LiveValuesScreen(ttk.Frame):
         self.health_frame = ttk.Frame(self)
         self.health_frame.pack(fill="x", padx=20, pady=(0, 6))
 
-        columns = ("output", "connection", "tag", "address", "data_type", "value", "quality", "updated", "error")
+        # Which tags hold the number I can see on the HMI? Inline (no pop-up): type it, press Find, change the value on the machine, press Find again.
+        self.compare = value_compare.Tracker()
+        self._cmp_result = {}
+        cmp_row = ttk.Frame(self)
+        cmp_row.pack(fill="x", padx=20, pady=(0, 4))
+        ttk.Label(cmp_row, text="Value on the HMI / machine:").pack(side="left")
+        self.cmp_value = tk.StringVar()
+        cmp_entry = ttk.Entry(cmp_row, textvariable=self.cmp_value, width=10)
+        cmp_entry.pack(side="left", padx=(6, 10))
+        cmp_entry.bind("<Return>", lambda e: self.find_value())
+        ttk.Label(cmp_row, text="+/-").pack(side="left")
+        self.cmp_tol = tk.StringVar(value="0.5")
+        ttk.Entry(cmp_row, textvariable=self.cmp_tol, width=6).pack(side="left", padx=(4, 10))
+        ttk.Button(cmp_row, text="Find tags with this value", command=self.find_value).pack(side="left")
+        ttk.Button(cmp_row, text="Start over", command=self.reset_compare).pack(side="left", padx=6)
+        self.cmp_note = ttk.Label(cmp_row, text="Several tags can match at once: change the value on the machine and press Find again. A tag that keeps matching is the right one.",
+                                  foreground=themes.colour("muted"))
+        self.cmp_note.pack(side="left", padx=8)
+
+        columns = ("output", "connection", "tag", "address", "data_type", "value", "match", "quality", "updated", "error")
         self.live_tree = ttk.Treeview(self, columns=columns, show="headings", height=10)
         headings = [
             ("output", "In output JSON", 130), ("connection", "Connection", 110), ("tag", "Tag", 140), ("address", "Address", 110),
-            ("data_type", "Data type", 80), ("value", "Live value", 100), ("quality", "Quality", 70),
+            ("data_type", "Data type", 80), ("value", "Live value", 100), ("match", "Matches the typed value?", 190), ("quality", "Quality", 70),
             ("updated", "Last updated", 90), ("error", "Error", 300),
         ]
         for col, label, w in headings:
             self.live_tree.heading(col, text=label)
-            self.live_tree.column(col, width=w, anchor="w" if col in ("error", "output") else "center")
+            self.live_tree.column(col, width=w, anchor="w" if col in ("error", "output", "match") else "center")
         for colour, hex_colour in HEALTH_COLOURS.items():
             self.live_tree.tag_configure(colour, foreground=hex_colour)
+        self.live_tree.tag_configure("hit", foreground=themes.colour("accent"))
         self.live_tree.pack(fill="both", expand=True, padx=20, pady=8)
         self.live_tree.bind("<Double-1>", lambda e: self.edit_selected_tag())
 
@@ -3187,6 +3285,37 @@ class LiveValuesScreen(ttk.Frame):
         self.out_warn.pack(anchor="w", padx=20)
         ttk.Label(self, text="Double-click a row to change that tag's register, address, data type, scale or unit (reading only: nothing is written to the PLC).",
                   foreground=themes.colour("muted")).pack(anchor="w", padx=20, pady=(0, 8))
+
+    def find_value(self):
+        try:
+            target = float(self.cmp_value.get().strip().replace(",", "."))
+            tol = abs(float(self.cmp_tol.get().strip().replace(",", ".")))
+        except ValueError:
+            messagebox.showinfo("Type a number", "Type the number you see on the HMI or the machine (for example 42.5), and a small tolerance (for example 0.5).")
+            return
+        items = {}
+        for conn in self.app.connections.values():
+            health = getattr(conn, "health", None) or {}
+            bad = health.get("bad", {})
+            for tag in conn.tags:
+                if tag["name"] in conn.latest_values and tag["name"] not in bad:
+                    items[f"{conn.name}::{tag['name']}"] = conn.latest_values[tag["name"]]
+        if not items:
+            messagebox.showinfo("No live values", "No tag has a value yet. Add tags, press Start All and wait for values first.")
+            return
+        self._cmp_result = self.compare.check(items, target, tol)
+        n = len(self._cmp_result)
+        seen = len(self.compare.targets)
+        self.cmp_note.configure(text=(f"{n} tag(s) match {target:g} now (this is check {seen}). Change the value on the machine and press Find again: the tags that keep matching are the likely ones."
+                                      if n else f"No tag matches {target:g} +/- {tol:g} (also tried x10, /10, x100, /100). Check the number, or the tag may not be added yet (Scan for Live Tags)."),
+                                foreground=themes.colour("ok" if n else "warn"))
+        self.refresh()
+
+    def reset_compare(self):
+        self.compare.reset()
+        self._cmp_result = {}
+        self.cmp_note.configure(text="Start again: type the value you see and press Find.", foreground=themes.colour("muted"))
+        self.refresh()
 
     def _selected_tags(self):
         found = []
@@ -3328,11 +3457,13 @@ class LiveValuesScreen(ttk.Frame):
                 tag_name = tag_fields["name"]
                 has_value = tag_name in conn.latest_values and tag_name not in bad
                 quality = "Good" if has_value else ("Bad" if (tag_name in bad or health.get("polls")) else "--")
+                hit = self._cmp_result.get(f"{conn.name}::{tag_name}")
+                hit_text = f"{hit[0]}  (seen {hit[1]}x with different values)" if hit and hit[1] > 1 else (hit[0] if hit else "")
                 self.live_tree.insert("", "end", iid=f"{conn.name}::{tag_name}",
-                                      tags=(("green" if has_value else "red" if quality == "Bad" else "grey"),), values=(
+                                      tags=(("hit",) if hit else (("green" if has_value else "red" if quality == "Bad" else "grey"),)), values=(
                     ("\u2713 " + tag_fields["output"]) if tag_fields.get("output") else "",
                     conn.name, tag_name, format_address(conn.protocol, tag_fields), tag_fields.get("data_type", ""),
-                    show_value(conn.latest_values.get(tag_name, "")) if has_value else "", quality,
+                    show_value(conn.latest_values.get(tag_name, "")) if has_value else "", hit_text, quality,
                     conn.last_updated.get(tag_name, ""), bad.get(tag_name, "")))
         still = [i for i in kept if self.live_tree.exists(i)]
         if still:
@@ -3793,6 +3924,18 @@ class ScanResultsScreen(ttk.Frame):
         self.search_target = None
         self.search_tolerance = 0.5
 
+        # Know the address already (I0.1, M0.2, DB1.DBW60)? Type it here: the table narrows to it, and "Add this address" adds it even when no scan found it.
+        addr_row = ttk.Frame(self)
+        addr_row.pack(fill="x", padx=20, pady=(2, 2))
+        ttk.Label(addr_row, text="Find / add an address:").pack(side="left")
+        self.addr_var = tk.StringVar()
+        self.addr_var.trace_add("write", lambda *_: self.refresh())
+        addr_entry = ttk.Entry(addr_row, textvariable=self.addr_var, width=18)
+        addr_entry.pack(side="left", padx=(6, 8))
+        addr_entry.bind("<Return>", lambda e: self.add_typed_address())
+        ttk.Button(addr_row, text="Add this address", command=self.add_typed_address).pack(side="left")
+        ttk.Label(addr_row, text="Siemens examples: I0.1  Q0.5  M0.2  MW10  DB1.DBW60  (DW60 means DB1.DBW60)", foreground=themes.colour("muted")).pack(side="left", padx=10)
+
         self.filter_frame = ttk.Frame(self)
         self.filter_frame.pack(fill="x", padx=20, pady=(4, 4))
 
@@ -3918,6 +4061,9 @@ class ScanResultsScreen(ttk.Frame):
             if not signal_hints.matches(hint, wanted):
                 continue
 
+            typed = self.addr_var.get().strip().upper().replace(" ", "").replace("%", "")
+            if typed and typed not in str(r["name"]).upper().replace(" ", ""):
+                continue
             self._shown_rows.append(r)
             iid = f"{r['conn_name']}::{r['job_label']}::{r['name']}::{i}"
             if iid.rsplit("::", 1)[0] in keep_keys:
@@ -3946,6 +4092,38 @@ class ScanResultsScreen(ttk.Frame):
             )
         else:
             self.update_status()
+
+    def add_typed_address(self, output=False):
+        """Add the Siemens address typed in the finder as a tag, whether or not a scan found it (read only: it is only READ later)."""
+        text = self.addr_var.get().strip()
+        if not text:
+            messagebox.showinfo("Type an address", "Type the address first, for example I0.1, M0.2 or DB1.DBW60.")
+            return None
+        try:
+            area, width, db, byte, bit = s7_address.parse(text)
+            name = s7_address.address_text(area, width, db, byte, bit)
+            tag = s7_address.build_tag(name, area, width, db, byte, bit)
+        except ValueError as exc:
+            messagebox.showinfo("Cannot add this address", str(exc))
+            return None
+        sel = self.tree.selection()
+        conn = self.app.connections.get(sel[0].split("::")[0]) if sel else None
+        if conn is None or conn.protocol != "s7comm":
+            conn = next((c for c in self.app.connections.values() if c.protocol == "s7comm"), None)
+        if conn is None:
+            messagebox.showinfo("No Siemens connection", "Add a Siemens S7 connection first (Connections > Add Connection, or Find my PLC).")
+            return None
+        if any(t["name"] == name for t in conn.tags):
+            messagebox.showinfo("Already there", f"{name} is already a tag of {conn.name}.")
+            return None
+        conn.tags.append(tag)
+        self.app.restart_poller(conn)
+        self.app.refresh_dashboard()
+        for key in ("connections", "live_values"):
+            if key in self.app.screens:
+                self.app.screens[key].refresh()
+        messagebox.showinfo("Added", f"{name} added to {conn.name}. Its value shows on Live values once the connection is polling (press Start All).")
+        return name
 
     def export_suggestions(self):
         """Write the suggested OEE / predictive candidates of the rows now shown to a CSV or JSON file (guesses: see the confidence column)."""
@@ -4214,9 +4392,9 @@ class NetworkToolsScreen(ttk.Frame):
         for r in rows:
             self.ip_tree.insert("", "end", values=(r["ip"], r["status"], r["mac"], r["vendor"], r["hint"]))
         self._arp_extra = sum(1 for r in rows if r["status"].startswith("ARP only"))
-        if not oui:
-            self.ip_note.configure(text="Vendor names are missing: put the IEEE list (oui.csv, from the IEEE Registration Authority) in "
-                                   f"{os.path.dirname(workspace.default_path())} . Until then the vendor column says '(no vendor list)'.")
+        if not arpscan.oui_is_full(oui):
+            self.ip_note.configure(text="Only a few vendor names are built in. Connections > Find my PLC > Get vendor names downloads the full IEEE list (or put "
+                                   f"oui.csv in {os.path.dirname(workspace.default_path())} ).")
 
     def start_port_scan(self):
         if self._port_scanning:

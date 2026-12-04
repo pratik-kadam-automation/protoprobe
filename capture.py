@@ -25,12 +25,14 @@ def parse_ipv4(data, ts=None):
     proto = data[9]
     pkt = {"ts": ts if ts is not None else time.time(), "src": socket.inet_ntoa(data[12:16]), "dst": socket.inet_ntoa(data[16:20]),
            "proto": proto, "raw": bytes(data[:total] if 0 < total <= len(data) else data), "payload": b"", "sport": None, "dport": None,
-           "flags": "", "icmp": None}
+           "flags": "", "icmp": None, "seq": None, "ack": None, "win": None}
     body = data[ihl:total if 0 < total <= len(data) else len(data)]
     if proto == PROTO_TCP and len(body) >= 20:
         pkt["sport"], pkt["dport"] = struct.unpack("!HH", body[:4])
         off = (body[12] >> 4) * 4
         pkt["flags"] = "+".join(name for bit, name in TCP_FLAGS if body[13] & bit)
+        pkt["seq"], pkt["ack"] = struct.unpack("!II", body[4:12])
+        pkt["win"] = struct.unpack("!H", body[14:16])[0]
         pkt["payload"] = bytes(body[off:])
     elif proto == PROTO_UDP and len(body) >= 8:
         pkt["sport"], pkt["dport"] = struct.unpack("!HH", body[:4])
@@ -100,8 +102,113 @@ def annotate(pkt):
     return ("TCP" if pkt["proto"] == PROTO_TCP else "UDP" if pkt["proto"] == PROTO_UDP else str(pkt["proto"])), f"{len(pl)} bytes"
 
 
+PORT_NAMES = {53: "DNS", 67: "DHCP", 68: "DHCP", 123: "NTP", 137: "NetBIOS", 138: "NetBIOS", 1900: "SSDP", 5353: "mDNS", 80: "HTTP", 443: "TLS", 8883: "MQTT/TLS",
+              1883: "MQTT", 22: "SSH", 3389: "RDP", 445: "SMB", 4840: "OPC UA", 44818: "EtherNet/IP", 47808: "BACnet", 1194: "OpenVPN"}
+
+
+def label_for(pkt):
+    """A short protocol label for the Protocol column: an industrial decoder first, else the well-known port, else TCP/UDP."""
+    name, _text = annotate(pkt)
+    if name in ("MC", "S7", "Modbus", "ICMP"):
+        return name
+    for port in (pkt.get("dport"), pkt.get("sport")):
+        if port in PORT_NAMES:
+            return PORT_NAMES[port]
+    return name
+
+
+def conversations(packets, local_ip, limit=12):
+    """Who talked to whom: lines like '192.168.0.31  <->  this PC   S7   42 packets, 3.1 KB'. Wireshark's Statistics > Conversations, in words."""
+    stats = {}
+    for p in packets:
+        other = p["dst"] if p["src"] == local_ip else p["src"]
+        key = (other, label_for(p))
+        n, b = stats.get(key, (0, 0))
+        stats[key] = (n + 1, b + len(p["raw"]))
+    rows = sorted(stats.items(), key=lambda kv: -kv[1][0])[:limit]
+    if not rows:
+        return ["No packet was seen. Start the capture, then use the network (open a page, read a PLC value). If nothing shows on a Wi-Fi adapter, run ProtoProbe as administrator."]
+    return [f"{ip:<16} {lab:<12} {n} packet(s), {b / 1024:.1f} KB" for (ip, lab), (n, b) in rows] + \
+           ["", "Only IPv4 to and from this PC is listed. Other devices' traffic, ARP and IPv6 are not shown (a normal Wi-Fi card does not hand those to a program: use Wireshark with Npcap for that)."]
+
+
+def hexdump(raw, width=16):
+    """A classic hex + text dump of the bytes of one packet (Wireshark's bottom pane), whole IP packet."""
+    out = []
+    for i in range(0, len(raw), width):
+        chunk = raw[i:i + width]
+        out.append(f"{i:04x}  {' '.join(f'{b:02x}' for b in chunk):<{width * 3}} {''.join(chr(b) if 32 <= b < 127 else '.' for b in chunk)}")
+    return "\n".join(out)
+
+
+def matches_filter(pkt, text, local_ip=None):
+    """A simple display filter: words separated by spaces, ALL must hit. A word hits the IP address, a port number, the protocol label or the decoded text.
+    Examples: '192.168.0.31', 'S7', 'port 102', 'reset', 'error'. (Not Wireshark's filter language.)"""
+    words = [w for w in (text or "").lower().replace("port ", "").split() if w]
+    if not words:
+        return True
+    name, detail = annotate(pkt)
+    hay = " ".join([pkt["src"], pkt["dst"], str(pkt["sport"] or ""), str(pkt["dport"] or ""), label_for(pkt), name, detail, pkt["flags"]]).lower()
+    return all(w in hay for w in words)
+
+
+def tcp_health(packets):
+    """-> lines about the TCP connections: retransmissions (the same data sent again = a packet was lost or the other side was too slow), resets,
+    zero-window (the receiver says 'stop sending') and how long the connection setup took. Counts only what the bytes show."""
+    seen, retrans, resets, zero = set(), 0, 0, 0
+    syn_at, setup = {}, []
+    for p in packets:
+        if p["proto"] != PROTO_TCP or p["seq"] is None:
+            continue
+        key = (p["src"], p["sport"], p["dst"], p["dport"])
+        if p["payload"] or "SYN" in p["flags"] or "FIN" in p["flags"]:
+            sig = (key, p["seq"], len(p["payload"]), p["flags"])
+            if sig in seen:
+                retrans += 1
+            seen.add(sig)
+        if "RST" in p["flags"]:
+            resets += 1
+        if p["win"] == 0 and "RST" not in p["flags"] and "SYN" not in p["flags"]:
+            zero += 1
+        if p["flags"] == "SYN":
+            syn_at[key] = p["ts"]
+        elif "SYN" in p["flags"] and "ACK" in p["flags"]:
+            t0 = syn_at.get((p["dst"], p["dport"], p["src"], p["sport"]))
+            if t0 is not None:
+                setup.append((p["ts"] - t0) * 1000)
+    out = []
+    if retrans:
+        out.append(f"TCP: {retrans} packet(s) were sent again (retransmission): the network is losing packets, or the other side answers too slowly. A wired cable and a short path usually fix this; on Wi-Fi check the signal.")
+    if resets:
+        out.append(f"TCP: {resets} reset(s): a side closed or refused the connection abruptly (wrong port, the PLC has no free connection, or a firewall).")
+    if zero:
+        out.append(f"TCP: {zero} 'window 0' packet(s): a receiver told the sender to wait (it is overloaded).")
+    if setup:
+        out.append(f"TCP connection set-up took {min(setup):.0f} to {max(setup):.0f} ms ({len(setup)} connection(s)).")
+    return out
+
+
+def reply_times(packets, local_ip):
+    """Milliseconds from a request this PC sent (a packet with data) to the next packet WITH data coming back from the same address and port.
+    -> (count, average_ms, worst_ms) or None. Pairing by order, not by protocol id, so it is a fair estimate, not an exact figure."""
+    pending, times = {}, []
+    for p in packets:
+        if not p["payload"]:
+            continue
+        if p["src"] == local_ip:
+            pending[(p["dst"], p["dport"])] = p["ts"]
+        else:
+            t0 = pending.pop((p["src"], p["sport"]), None)
+            if t0 is not None:
+                times.append((p["ts"] - t0) * 1000)
+    if not times:
+        return None
+    return len(times), sum(times) / len(times), max(times)
+
+
 def line(pkt, local_ip, t0):
     name, text = annotate(pkt)
+    name = label_for(pkt)
     arrow = "->" if pkt["src"] == local_ip else "<-"
     ports = f"{pkt['sport']}>{pkt['dport']}" if pkt["sport"] is not None else ""
     flags = f" [{pkt['flags']}]" if pkt["flags"] and name not in ("TCP",) else ""
@@ -155,6 +262,12 @@ def analyze(packets, local_ip, plc_ip):
         out.append("S7: a connection request was sent but the PLC did not confirm it (wrong rack/slot, or the connection is blocked).")
     if any(annotate(p)[1].startswith("MC reply, OK") or annotate(p)[1] == "S7 ack, OK" or annotate(p)[1].startswith("Modbus, function") for p in theirs):
         out.append("The PLC answered a request correctly, so the network and the PLC settings are fine for that request.")
+    out += tcp_health(packets)
+    rt = reply_times(packets, local_ip)
+    if rt:
+        n, avg, worst = rt
+        out.append(f"The PLC took {avg:.0f} ms on average (worst {worst:.0f} ms) to answer {n} request(s)."
+                   + (" That is slow: a poll interval below this will pile up requests." if worst > 500 else ""))
     return out or ["Packets were seen, but nothing that points to a cause: send the saved capture."]
 
 
@@ -194,8 +307,10 @@ def local_ip_for(plc_ip):
 class Capture:
     """start() -> None or an error text in words; packets to/from plc_ip are appended to self.packets (and passed to on_packet)."""
 
-    def __init__(self, plc_ip, on_packet=None):
-        self.plc_ip, self.on_packet = plc_ip, on_packet
+    def __init__(self, plc_ip=None, on_packet=None, local_ip=None, any_host=False):
+        """plc_ip: keep only packets to / from it. any_host=True keeps every IPv4 packet the adapter delivers (local_ip chooses the adapter, as in
+        Wireshark's interface list; without it the adapter that routes to plc_ip is used)."""
+        self.plc_ip, self.on_packet, self.any_host, self._chosen_ip = plc_ip, on_packet, any_host, local_ip
         self.packets, self.local_ip, self.t0 = [], None, time.time()
         self._sock, self._stop, self._thread = None, threading.Event(), None
 
@@ -204,7 +319,7 @@ class Capture:
             return ("Capture needs the program to run as administrator (right-click ProtoProbe.exe > Run as administrator). "
                     "Without that, use the Connection doctor.")
         try:
-            self.local_ip = local_ip_for(self.plc_ip)
+            self.local_ip = self._chosen_ip or local_ip_for(self.plc_ip)
             if sys.platform.startswith("win"):
                 s = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_IP)
                 s.bind((self.local_ip, 0))
@@ -235,7 +350,7 @@ class Capture:
                     continue
                 data = data[14:]
             pkt = parse_ipv4(data)
-            if pkt and self.plc_ip in (pkt["src"], pkt["dst"]):
+            if pkt and (self.any_host or self.plc_ip in (pkt["src"], pkt["dst"])):
                 self.packets.append(pkt)
                 if self.on_packet:
                     self.on_packet(pkt)

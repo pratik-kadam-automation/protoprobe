@@ -82,7 +82,7 @@ class Merge(unittest.TestCase):
 
     def test_without_a_vendor_list_it_says_so(self):
         rows = ar.merge({}, ar.parse_arp_table(WINDOWS), {}, "192.0.2.")
-        self.assertEqual(rows[0]["vendor"], "(no vendor list)")
+        self.assertEqual(rows[0]["vendor"], "(unknown: get the vendor list)")
 
     def test_rows_are_in_numeric_order_and_stay_in_the_swept_range(self):
         arp = [{"ip": "192.0.2.100", "mac": "00:11:22:00:00:01"}, {"ip": "192.0.2.9", "mac": "00:11:22:00:00:02"}, {"ip": "10.9.9.9", "mac": "00:11:22:00:00:03"}]
