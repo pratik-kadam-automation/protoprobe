@@ -34,7 +34,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.5.6"
+APP_VERSION = "0.5.7"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -54,6 +54,8 @@ from plc_reader import build_range_tags
 import plc_catalog
 import gateway_guide_ui
 import update_ui
+import find_plc
+import find_plc_ui
 import support_ui
 import updater
 import s7_address
@@ -64,6 +66,7 @@ import data_estimate
 import tag_import
 import workspace
 import arpscan
+import netcheck
 import modbus_scan
 import evidence
 import help_content
@@ -1473,6 +1476,7 @@ class ConnectionsScreen(ttk.Frame):
         ttk.Button(btn_row, text="Scan for Live Tags", command=self.open_scan_dialog).pack(side="left", padx=2)
         btn_row2 = ttk.Frame(self)                      # a second row: one row of nine buttons ran off the right edge of a normal window
         btn_row2.pack(fill="x", padx=20, pady=(0, 4))
+        ttk.Button(btn_row2, text="Find my PLC", command=self.open_find_plc, style="Accent.TButton").pack(side="left", padx=2)
         ttk.Button(btn_row2, text="Connection doctor", command=self.open_doctor).pack(side="left", padx=2)
         ttk.Button(btn_row2, text="Capture traffic", command=self.open_capture).pack(side="left", padx=2)
         ttk.Button(btn_row2, text="Import tags from file...", command=self.open_import_dialog).pack(side="left", padx=2)
@@ -1528,6 +1532,43 @@ class ConnectionsScreen(ttk.Frame):
 
     def open_add_connection(self):
         self._connection_dialog(existing=None)
+
+    def open_find_plc(self):
+        """Connections > Find my PLC: look at this PC's network, list what answers and add the suggested connection in one click."""
+        import socket as socket_mod
+        hidden = hidden_subprocess_kwargs()
+
+        def tcp_open(ip, port):
+            sock = socket_mod.socket(socket_mod.AF_INET, socket_mod.SOCK_STREAM)
+            sock.settimeout(0.5)
+            try:
+                return sock.connect_ex((ip, port)) == 0
+            except OSError:
+                return False
+            finally:
+                sock.close()
+
+        oui = {}
+        for path in arpscan.default_oui_paths(os.path.dirname(workspace.default_path())):
+            if os.path.exists(path):
+                oui = arpscan.load_oui(path)
+                break
+
+        def scan_fn(prefix, start, end, progress, stop):
+            return find_plc.scan(prefix, start, end, ping_once, tcp_open, lambda: arpscan.read_arp_table(hidden_kwargs=hidden),
+                                 oui, progress=progress, stop=stop)
+        return find_plc_ui.FindPlcWindow(self, netcheck.local_adapters(hidden_kwargs=hidden), scan_fn, self.add_found_connection)
+
+    def add_found_connection(self, ip, suggestion):
+        """Create the connection a Find my PLC suggestion describes. Returns its name."""
+        base = "plc_" + ip.split(".")[-1]
+        name, n = base, 2
+        while name in self.app.connections:
+            name, n = f"{base}_{n}", n + 1
+        self.app.connections[name] = Connection(name, suggestion["protocol"], dict(suggestion["interface"]), suggestion["key"])
+        self.refresh()
+        self.app.refresh_dashboard()
+        return name
 
     def open_edit_connection(self):
         sel = self._conn_selection()
