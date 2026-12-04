@@ -34,7 +34,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.5.2"
+APP_VERSION = "0.5.3"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -1513,13 +1513,23 @@ class ConnectionsScreen(ttk.Frame):
         if keep:
             self.conn_tree.selection_set(keep)
 
+    def _conn_selection(self):
+        """The selected connection row; with none selected, the first connection is picked (and shown selected) so the user is never asked to
+        click a row first. An empty tuple only when there is no connection at all."""
+        sel = self.conn_tree.selection()
+        if not sel and self.app.connections:
+            first = next(iter(self.app.connections))
+            self.conn_tree.selection_set(first)
+            sel = (first,)
+        return sel
+
     def open_add_connection(self):
         self._connection_dialog(existing=None)
 
     def open_edit_connection(self):
-        sel = self.conn_tree.selection()
+        sel = self._conn_selection()
         if not sel:
-            messagebox.showinfo("Select a connection", "Select a connection to edit first")
+            messagebox.showinfo("No connection yet", "Add a connection first: press Add Connection, choose the PLC type and type its IP address.")
             return
         self._connection_dialog(existing=self.app.connections[sel[0]])
 
@@ -1669,6 +1679,12 @@ class ConnectionsScreen(ttk.Frame):
 
     def remove_connection(self):
         sel = self.conn_tree.selection()
+        if not sel:
+            messagebox.showinfo("Remove connection", "Click the connection you want to remove first.")
+            return
+        tags = sum(len(self.app.connections[n].tags) for n in sel if n in self.app.connections)
+        if not messagebox.askyesno("Remove connection", f"Remove {', '.join(sel)} and its {tags} tag(s)?\nThis only removes it from ProtoProbe; the PLC is not touched."):
+            return
         for name in sel:
             self.app.connections.pop(name, None)
         self.refresh()
@@ -2003,9 +2019,9 @@ class ConnectionsScreen(ttk.Frame):
         return win
 
     def open_tag_manager(self):
-        sel = self.conn_tree.selection()
+        sel = self._conn_selection()
         if not sel:
-            messagebox.showinfo("Select a connection", "Click a connection's row above first, then click Manage Tags")
+            messagebox.showinfo("No connection yet", "Add a connection first: press Add Connection, choose the PLC type and type its IP address.")
             return
         conn = self.app.connections[sel[0]]
 
@@ -2177,9 +2193,9 @@ class ConnectionsScreen(ttk.Frame):
 
     def open_import_dialog(self, path=None):
         """Find tag candidates in an Excel/CSV list or a text PDF and add the ticked ones to the selected connection (reads text only)."""
-        sel = self.conn_tree.selection()
+        sel = self._conn_selection()
         if not sel:
-            messagebox.showinfo("Select a connection", "Click a connection's row above first: the tags are added to it.")
+            messagebox.showinfo("No connection yet", "Add a connection first: press Add Connection, choose the PLC type and type its IP address.")
             return None
         conn = self.app.connections[sel[0]]
         if path is None:
@@ -2187,7 +2203,7 @@ class ConnectionsScreen(ttk.Frame):
                 ("Tag lists", "*.xlsx *.xlsm *.csv *.txt *.tsv *.pdf"), ("All files", "*.*")])
             if not path:
                 return None
-        res = tag_import.load(path)
+        res = tag_import.load(path, hint=conn.protocol)
         win = tk.Toplevel(self)
         win.title(f"Import tags -- {conn.name}")
         win.geometry("1000x560")
@@ -2196,8 +2212,11 @@ class ConnectionsScreen(ttk.Frame):
                        "a PDF cannot be turned back into ladder logic, and a scanned PDF has no text. Rows that do not fit this connection's "
                        "protocol cannot be added.").pack(anchor="w", padx=12, pady=(10, 4))
         msg = ttk.Label(win, text=res["error"] or f"{len(res['candidates'])} candidate(s) in {os.path.basename(path)}",
-                        foreground=themes.colour("fail") if res["error"] else "gray")
+                        foreground=themes.colour("fail") if res["error"] else themes.colour("muted"))
         msg.pack(anchor="w", padx=12)
+        if not res["error"]:
+            ttk.Label(win, wraplength=960, justify="left", text=tag_import.explain(conn.protocol, res["candidates"], self.app.connections)
+                      ).pack(anchor="w", padx=12, pady=(2, 0))
         cols = ("name", "address", "type", "role", "fits", "comment", "note")
         tree = ttk.Treeview(win, columns=cols, show="headings", selectmode="extended")
         for col, label, w in (("name", "Name", 150), ("address", "Address", 100), ("type", "Type", 60), ("role", "Suggested use", 190),
@@ -2239,9 +2258,9 @@ class ConnectionsScreen(ttk.Frame):
     def open_capture(self):
         """A small Wireshark for the selected connection's PLC: records the packets to and from its IP (needs administrator on Windows),
         decodes MC / S7 / Modbus, says why a read failed, saves a .pcap for Wireshark. Passive: it sends nothing itself."""
-        sel = self.conn_tree.selection()
+        sel = self._conn_selection()
         if not sel:
-            messagebox.showinfo("Select a connection", "Click a connection's row above first")
+            messagebox.showinfo("No connection yet", "Add a connection first: press Add Connection, choose the PLC type and type its IP address.")
             return
         conn = self.app.connections[sel[0]]
         ip = conn.interface.get("ip") or conn.interface.get("device_ip")
@@ -2337,9 +2356,9 @@ class ConnectionsScreen(ttk.Frame):
 
     def open_doctor(self):
         """Why does this connection not read? Runs doctor.run for the selected Mitsubishi connection and shows the report (copy / save)."""
-        sel = self.conn_tree.selection()
+        sel = self._conn_selection()
         if not sel:
-            messagebox.showinfo("Select a connection", "Click a connection's row above first")
+            messagebox.showinfo("No connection yet", "Add a connection first: press Add Connection, choose the PLC type and type its IP address.")
             return
         conn = self.app.connections[sel[0]]
         ip = conn.interface.get("ip")
@@ -2389,9 +2408,9 @@ class ConnectionsScreen(ttk.Frame):
     def open_quick_read(self, parent=None):
         """Read ONE value of the selected connection, the way the gateway's own interface lets you: pick the register type, enter the address,
         see the value (and keep it updating) without making a tag first."""
-        sel = self.conn_tree.selection()
+        sel = self._conn_selection()
         if not sel:
-            messagebox.showinfo("Select a connection", "Click a connection's row above first")
+            messagebox.showinfo("No connection yet", "Add a connection first: press Add Connection, choose the PLC type and type its IP address.")
             return
         conn = self.app.connections[sel[0]]
         if conn.protocol == "s7comm":
@@ -2469,9 +2488,9 @@ class ConnectionsScreen(ttk.Frame):
         return win
 
     def open_scan_dialog(self):
-        sel = self.conn_tree.selection()
+        sel = self._conn_selection()
         if not sel:
-            messagebox.showinfo("Select a connection", "Click a connection's row above first")
+            messagebox.showinfo("No connection yet", "Add a connection first: press Add Connection, choose the PLC type and type its IP address.")
             return
         conn = self.app.connections[sel[0]]
 
@@ -3833,6 +3852,11 @@ class ScanResultsScreen(ttk.Frame):
 
         active_types = {t for t, v in self.filter_vars.items() if v.get()}
 
+        # The table is rebuilt every time new scan results arrive. Remember what the user had selected (by name, not by position: the rows
+        # move) and where the table was scrolled, and put both back, or "Add selected" finds nothing selected.
+        keep_keys = {i.rsplit("::", 1)[0] for i in self.tree.selection()}
+        keep_top = self.tree.yview()[0]
+        reselect = []
         self.tree.delete(*self.tree.get_children())
         rows = sorted(self.app.scan_results, key=lambda r: not r["changed"])
         shown = 0
@@ -3852,6 +3876,8 @@ class ScanResultsScreen(ttk.Frame):
 
             self._shown_rows.append(r)
             iid = f"{r['conn_name']}::{r['job_label']}::{r['name']}::{i}"
+            if iid.rsplit("::", 1)[0] in keep_keys:
+                reselect.append(iid)
             float_guess = r.get("float32_guess")
             float_text = f"{float_guess} (with {r.get('float32_pair_with')})" if float_guess is not None else "--"
             if r.get("bit_area"):
@@ -3867,6 +3893,9 @@ class ScanResultsScreen(ttk.Frame):
             ))
             shown += 1
 
+        if reselect:
+            self.tree.selection_set(reselect)
+        self.tree.yview_moveto(keep_top)
         if self.search_target is not None:
             self.status_label.configure(
                 text=f"{shown} address(es) match {self.search_target} +/- {self.search_tolerance}"

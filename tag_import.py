@@ -48,8 +48,9 @@ def rank(text):
 
 
 # --- one address -> a tag --------------------------------------------------------------------------------------
-def parse_address(addr, name, type_text=""):
-    """(protocol, tag dict, None) or (protocol or None, None, why_not)."""
+def parse_address(addr, name, type_text="", hint=None):
+    """(protocol, tag dict, None) or (protocol or None, None, why_not). hint = the protocol of the connection the tags go to: a bare M10 is
+    a Siemens flag in one PLC and a Mitsubishi relay in another, the connection decides."""
     a = (addr or "").strip().replace(" ", "")
     dtype = _S7_TYPES.get((type_text or "").strip().lower())
     is_bool = (type_text or "").strip().lower() == "bool"
@@ -58,7 +59,8 @@ def parse_address(addr, name, type_text=""):
         db, w, byte, bit = int(m.group(1)), m.group(2).upper(), int(m.group(3)), m.group(4)
         return _s7(name, "DB", db, w, byte, bit, dtype)
     m = _S7_ABS.match(a)
-    if m:
+    bare_m = bool(m) and m.group(1).upper() == "M" and not m.group(2) and m.group(4) is None
+    if m and not (bare_m and hint == "mc_protocol_3e"):
         area, w, byte, bit = m.group(1).upper(), m.group(2).upper() or ("X" if m.group(4) is not None else ""), int(m.group(3)), m.group(4)
         if not w:
             return "s7comm", None, "an address like I0 / M10 without B, W, D or a bit cannot say how wide it is"
@@ -105,9 +107,9 @@ def _is_address(tok):
 
 
 # --- candidates -------------------------------------------------------------------------------------------------
-def _candidate(name, address, type_text, comment, source):
+def _candidate(name, address, type_text, comment, source, hint=None):
     name = _clean_name(name) or _clean_name(address)
-    proto, tag, why_not = parse_address(address, name, type_text)
+    proto, tag, why_not = parse_address(address, name, type_text, hint)
     role, why, score = rank(f"{name} {comment}")
     return {"name": name, "address": address.strip(), "type": (type_text or "").strip(), "comment": (comment or "").strip()[:200],
             "protocol": proto, "tag": tag, "why_not": why_not, "role": role, "why": why, "score": score, "source": source}
@@ -122,7 +124,7 @@ _HEAD = {
 }
 
 
-def from_table(rows, source="table"):
+def from_table(rows, source="table", hint=None):
     """Candidates from rows of text. The header row is found by its column names (any order); without one the rows are read as text lines."""
     rows = [[str(c).strip() for c in r] for r in rows if any(str(c).strip() for c in r)]
     for i, r in enumerate(rows[:15]):
@@ -138,12 +140,12 @@ def from_table(rows, source="table"):
                 if addr:
                     comment = next((row[j] for j in com_cols if j < len(row) and row[j].strip()), "")
                     comment = re.sub(r"^" + re.escape(addr) + r"\s*=\s*", "", comment, flags=re.I)  # GX Works3: "X0=Feed_Ready"
-                    out.append(_candidate(get("name") or comment, addr, get("type"), comment, f"{source} row {n}"))
+                    out.append(_candidate(get("name") or comment, addr, get("type"), comment, f"{source} row {n}", hint))
             return out
-    return from_lines([" | ".join(r) for r in rows], source)
+    return from_lines([" | ".join(r) for r in rows], source, hint)
 
 
-def from_lines(lines, source="text"):
+def from_lines(lines, source="text", hint=None):
     out = []
     for n, line in enumerate(lines, start=1):
         line = line.strip()
@@ -161,7 +163,7 @@ def from_lines(lines, source="text"):
         before = [t for t in toks[:a_i] if t.lower() not in _TYPE_WORDS]
         name = before[0] if before else (rest[0] if rest else toks[a_i])
         comment = " ".join(t for t in rest if t != name)
-        out.append(_candidate(name, toks[a_i], type_text, comment, f"{source} line {n}"))
+        out.append(_candidate(name, toks[a_i], type_text, comment, f"{source} line {n}", hint))
     return out
 
 
@@ -233,7 +235,7 @@ def is_program_listing(rows):
     return False
 
 
-def from_program_listing(rows, source="program"):
+def from_program_listing(rows, source="program", hint=None):
     """One candidate per device the program uses, with the rung comments it sits under and how it is used. A program only says where a
     device is used, never what it means: the section titles (e.g. 'AUTO CYCLE TIME') are the best hint it carries."""
     head_i = next(i for i, r in enumerate(rows[:15]) if "instruction" in [c.strip().lower() for c in r])
@@ -266,7 +268,7 @@ def from_program_listing(rows, source="program"):
         word = dev[0] in _PROG_WORD
         where = "; ".join(e["sections"][:3]) or "no section title"
         comment = f"used {e['n']} time(s), first at step {e['step'] or '?'}, {'written' if e['writes'] else 'only read'} by the program; under: {where}"
-        out.append(_candidate(dev, dev, "Int" if word else "Bool", comment, f"{source} step {e['step'] or '?'}"))
+        out.append(_candidate(dev, dev, "Int" if word else "Bool", comment, f"{source} step {e['step'] or '?'}", hint))
     for name in sorted(labels):
         c = _candidate(name, name, "", "a label name used in the program; the address is in the global label list", f"{source}")
         c["tag"], c["protocol"], c["why_not"] = None, None, "a label name, not an address: import the global label list (X / Y / M / D) as well"
@@ -274,7 +276,7 @@ def from_program_listing(rows, source="program"):
     return out
 
 
-def load(path):
+def load(path, hint=None):
     """-> {"candidates": [...], "error": str|None, "kind": "pdf"|"xlsx"|"csv"}"""
     import commissioning as cm
     ext = os.path.splitext(path)[1].lower()
@@ -284,18 +286,78 @@ def load(path):
             lines, err = pdf_lines(path)
             if err:
                 return {"candidates": [], "error": err, "kind": "pdf"}
-            return {"candidates": dedupe(from_lines(lines, "PDF")), "error": None, "kind": "pdf"}
+            return {"candidates": dedupe(from_lines(lines, "PDF", hint)), "error": None, "kind": "pdf"}
         with open(path, "rb") as fh:
             data = fh.read()
         if ext in (".xlsx", ".xlsm"):
-            return {"candidates": dedupe(from_table(cm.read_xlsx_rows(data), "Excel")), "error": None, "kind": "xlsx"}
+            return {"candidates": dedupe(from_table(cm.read_xlsx_rows(data), "Excel", hint)), "error": None, "kind": "xlsx"}
         if ext in (".csv", ".txt", ".tsv", ".asc", ".sdf"):
             rows = text_rows(decode_text(data))
-            cands = from_program_listing(rows) if is_program_listing(rows) else from_table(rows, "text")
+            cands = from_program_listing(rows, hint=hint) if is_program_listing(rows) else from_table(rows, "text", hint)
             return {"candidates": dedupe(cands), "error": None, "kind": "csv"}
         return {"candidates": [], "error": f"{base}: ProtoProbe reads .xlsx, .csv, .txt and .pdf here.", "kind": ext}
     except Exception as exc:
         return {"candidates": [], "error": f"{base} could not be read: {exc}", "kind": ext}
+
+
+# --- plain words: what the file looks like, and does that match the connection --------------------------------------
+FAMILIES = {  # protocol -> (name for people, the letters it uses)
+    "s7comm": ("Siemens S7", "I, Q, M and DB"),
+    "mc_protocol_3e": ("Mitsubishi", "X, Y, M, D, W and R"),
+    "modbus_tcp": ("Modbus", "numbers like 40001"),
+}
+_FAMILY_OF = {"modbus_rtu": "modbus_tcp"}
+
+
+def _letters(cands, proto):
+    seen = []
+    for c in cands:
+        if c["protocol"] != proto:
+            continue
+        m = re.match(r"^%?(DB|[A-Za-z]+)", c["address"].strip())
+        t = m.group(1).upper() if m else ""
+        if proto == "modbus_tcp":
+            t = "4xxxx"
+        if t and t not in seen:
+            seen.append(t)
+    return seen
+
+
+def _join(words):
+    return " and ".join([", ".join(words[:-1]), words[-1]]) if len(words) > 1 else (words[0] if words else "")
+
+
+def explain(conn_protocol, cands, connections=None):
+    """One short, plain paragraph for the import window: what was found, and whether it matches the selected connection.
+    connections = {name: connection} lets it point at a connection of the right family that already exists."""
+    mine = _FAMILY_OF.get(conn_protocol, conn_protocol)
+    my_name = FAMILIES.get(mine, (conn_protocol, ""))[0]
+    if not cands:
+        return ("No address found. ProtoProbe looks for a column or lines with addresses such as Siemens %I0.0 / %MW10 / DB1.DBW4, "
+                "Mitsubishi D100 / X0 / Y10 / M10 or Modbus 40001. Check that the file has them.")
+    counts = {}
+    for c in cands:
+        if c["protocol"]:
+            counts[c["protocol"]] = counts.get(c["protocol"], 0) + 1
+    if not counts:
+        return "Names were found but none of them is an address ProtoProbe knows, so nothing can be added."
+    top = max(counts, key=counts.get)
+    top_name, top_letters = FAMILIES[top]
+    fit = sum(1 for c in cands if fits(conn_protocol, c))
+    if top != mine and counts[top] * 2 >= sum(counts.values()):
+        text = (f"Detected {_join(_letters(cands, top))} addresses ({top_name} style, {counts[top]} of {len(cands)} rows). "
+                f"The selected connection is {my_name}"
+                + (f" (it uses {FAMILIES[mine][1]})" if mine in FAMILIES else "") + ". You may have the wrong PLC type or the wrong connection selected.")
+        same = [n for n, c in (connections or {}).items() if _FAMILY_OF.get(c.protocol, c.protocol) == top]
+        if same:
+            text += f" Your connection \"{same[0]}\" is {top_name}: select it and import again."
+        else:
+            text += f" Add a {top_name} connection (Add Connection, choose the PLC type) and import again."
+        return text
+    text = f"{fit} of {len(cands)} rows can be added to this {my_name} connection."
+    if fit < len(cands):
+        text += " The others are listed with the reason in the last column (for example X and Y inputs and outputs, counters and timers cannot be read yet, or the address belongs to another PLC family)."
+    return text
 
 
 def sort_best_first(cands):
