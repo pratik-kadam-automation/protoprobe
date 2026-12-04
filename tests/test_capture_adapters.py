@@ -122,3 +122,41 @@ class Health(unittest.TestCase):
         self.assertTrue(capture.matches_filter(p, ""))
         d = capture.hexdump(b"ABC\x00")
         self.assertTrue(d.startswith("0000  41 42 43 00") and d.endswith("ABC."))
+
+
+class Files(unittest.TestCase):
+    def packets(self):
+        return [capture.parse_ipv4(pkt("10.0.0.2", "10.0.0.9", 17, 5000, 5006, b"req"), ts=100.0),
+                capture.parse_ipv4(pkt("10.0.0.9", "10.0.0.2", 17, 5006, 5000, b"rep"), ts=100.25)]
+
+    def test_own_pcap_round_trip(self):
+        import tempfile
+        path = os.path.join(tempfile.mkdtemp(), "c.pcap")
+        capture.write_pcap(path, self.packets())
+        got, skipped, err = capture.load_capture(path)
+        self.assertEqual((len(got), skipped, err), (2, 0, ""))
+        self.assertAlmostEqual(got[1]["ts"], 100.25, places=3)
+        self.assertEqual(capture.guess_local_ip(got, "10.0.0.9"), "10.0.0.2")
+        self.assertIsNone(capture.guess_local_ip(got, "10.9.9.9"))
+
+    def test_pcapng_ethernet_with_arp_skipped(self):
+        def block(btype, body):
+            body += b"\x00" * (-len(body) % 4)
+            return struct.pack("<II", btype, len(body) + 12) + body + struct.pack("<I", len(body) + 12)
+        eth = b"\xaa" * 6 + b"\xbb" * 6 + b"\x08\x00"
+        arp = b"\xaa" * 6 + b"\xbb" * 6 + b"\x08\x06" + b"\x00" * 28
+        shb = block(0x0A0D0D0A, struct.pack("<IHHq", 0x1A2B3C4D, 1, 0, -1))
+        idb = block(1, struct.pack("<HHI", 1, 0, 65535))                     # Ethernet, default microseconds
+        ts = 100_250_000                                                     # microseconds
+        def epb(frame):
+            return block(6, struct.pack("<IIIII", 0, ts >> 32, ts & 0xFFFFFFFF, len(frame), len(frame)) + frame)
+        data = shb + idb + epb(eth + pkt("10.0.0.2", "10.0.0.9", 17, 5000, 5006, b"x")) + epb(arp)
+        got, skipped, err = capture.read_pcap_bytes(data)
+        self.assertEqual((len(got), skipped, err), (1, 1, ""))
+        self.assertAlmostEqual(got[0]["ts"], 100.25, places=3)
+        self.assertEqual(got[0]["dst"], "10.0.0.9")
+
+    def test_unknown_files_say_so(self):
+        self.assertIn("not a pcap", capture.read_pcap_bytes(b"x" * 40)[2])
+        self.assertIn("too short", capture.read_pcap_bytes(b"x")[2])
+        self.assertIn("link type", capture.read_pcap_bytes(b"\xd4\xc3\xb2\xa1" + b"\x00" * 16 + struct.pack("<I", 105))[2])

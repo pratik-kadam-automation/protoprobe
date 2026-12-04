@@ -23,3 +23,4 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 - The text under the list says: why a read failed, retransmissions / resets / zero windows, connection set-up time, and the PLC's average and worst reply time. In "everything" mode it lists who talked to whom.
 - Check on a real laptop: does the Wi-Fi adapter show packets? Are your own outgoing packets listed? Does a PLC read show "The PLC took N ms"?
 - Connections > **Find my PLC**: columns Name, IP, Manufacturer, MAC. Press **Get vendor names** once (needs internet) so every maker is named; three Siemens / Intel prefixes are built in.
+- **Open a capture file...**: save a short capture from Wireshark (default pcapng), open it here: the same verdict appears. Not yet tried with a real Wireshark file.

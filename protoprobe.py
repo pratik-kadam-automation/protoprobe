@@ -2462,12 +2462,43 @@ class ConnectionsScreen(ttk.Frame):
             win.clipboard_clear()
             win.clipboard_append("\n".join(state["lines"]) + "\n\n" + analysis_box.get("1.0", "end"))
 
+        def open_file(path=None):
+            """Analyse a capture made elsewhere (Wireshark pcap / pcapng): same lines, filter, bytes and verdict as a live capture."""
+            if state["cap"] is not None:
+                stop()
+            path = path or filedialog.askopenfilename(parent=win, filetypes=[("Captures", "*.pcap *.pcapng *.cap"), ("All files", "*.*")])
+            if not path:
+                return None
+            packets, skipped, error = capture.load_capture(path)
+            if error:
+                analysis_box.delete("1.0", "end")
+                analysis_box.insert("end", error)
+                return None
+            local = capture.guess_local_ip(packets, ip) if ip else None
+            if ip and not local:
+                analysis_box.delete("1.0", "end")
+                analysis_box.insert("end", f"The file has {len(packets)} IPv4 packet(s) but none to or from {ip}. Check the connection's IP, or use 'Everything' mode.")
+                mode.set("all")
+            cap = capture.Capture(ip, local_ip=local, any_host=not (ip and local))
+            cap.packets, cap.local_ip = packets, local or (packets[0]["src"] if packets else "")
+            t0 = packets[0]["ts"] if packets else 0
+            state.update(cap=None, done=cap, t0=t0, lines=[capture.line(p, cap.local_ip, t0) for p in packets], mode="plc" if (ip and local) else "all", shown=[])
+            redraw()
+            lines = capture.analyze(packets, cap.local_ip, ip) if state["mode"] == "plc" else capture.conversations(packets, cap.local_ip) + [""] + capture.tcp_health(packets)
+            note = f"File: {os.path.basename(path)}: {len(packets)} IPv4 packet(s)" + (f", {skipped} other frame(s) not shown (ARP, IPv6 ...)" if skipped else "")
+            analysis_box.delete("1.0", "end")
+            analysis_box.insert("end", note + "\n\n" + "\n".join(lines))
+            counter.configure(text=note)
+            return cap
+        win.capture_open = open_file
+
         row = ttk.Frame(win)
         row.pack(fill="x", padx=8, pady=(0, 8))
         ttk.Button(row, text="Start", command=start).pack(side="left", padx=2)
         ttk.Button(row, text="Stop", command=stop).pack(side="left", padx=2)
         ttk.Button(row, text="Send a test read", command=test_read).pack(side="left", padx=2)
         ttk.Button(row, text="Save .pcap (for Wireshark)", command=save_pcap).pack(side="left", padx=2)
+        ttk.Button(row, text="Open a capture file...", command=open_file).pack(side="left", padx=2)
         ttk.Button(row, text="Copy text", command=copy_text).pack(side="left", padx=2)
         ttk.Button(row, text="Close", command=lambda: (stop(), win.destroy())).pack(side="right", padx=2)
         win.protocol("WM_DELETE_WINDOW", lambda: (stop(), win.destroy()))

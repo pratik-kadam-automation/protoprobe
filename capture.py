@@ -281,6 +281,109 @@ def write_pcap(path, packets):
             f.write(struct.pack("<IIII", sec, int((p["ts"] - sec) * 1e6), len(p["raw"]), len(p["raw"])) + p["raw"])
 
 
+# ---- reading a capture file (Wireshark saves pcapng by default; ProtoProbe's own Save writes classic pcap) -------------------------------------------
+
+def _ether_to_ip(frame, linktype):
+    """The IPv4 bytes of one frame, or None (not IPv4: ARP, IPv6, ...). linktype 1 = Ethernet (an 802.1Q VLAN tag is skipped), 101 / 228 = raw IPv4."""
+    if linktype in (101, 228):
+        return frame
+    if linktype == 1 and len(frame) >= 14:
+        et, off = frame[12:14], 14
+        if et == b"\x81\x00" and len(frame) >= 18:
+            et, off = frame[16:18], 18
+        return frame[off:] if et == b"\x08\x00" else None
+    return None
+
+
+def read_pcap_bytes(data):
+    """-> (packets, skipped, error). Understands classic pcap (either byte order, micro / nanosecond) and pcapng (Section Header, Interface Description with
+    if_tsresol, Enhanced and Simple Packet blocks), link types Ethernet and raw IP. Anything that is not IPv4 is counted in `skipped`, never guessed."""
+    packets, skipped = [], 0
+    if len(data) < 24:
+        return [], 0, "The file is too short to be a capture."
+    magic = data[:4]
+    if magic in (b"\xd4\xc3\xb2\xa1", b"\xa1\xb2\xc3\xd4", b"\x4d\x3c\xb2\xa1", b"\xa1\xb2\x3c\x4d"):
+        endian = "<" if magic in (b"\xd4\xc3\xb2\xa1", b"\x4d\x3c\xb2\xa1") else ">"
+        nano = magic in (b"\x4d\x3c\xb2\xa1", b"\xa1\xb2\x3c\x4d")
+        linktype = struct.unpack(endian + "I", data[20:24])[0]
+        if linktype not in (1, 101, 228):
+            return [], 0, f"This capture uses link type {linktype}, which ProtoProbe cannot read (it reads Ethernet and raw IP). Wi-Fi monitor-mode captures need Wireshark."
+        pos = 24
+        while pos + 16 <= len(data):
+            sec, frac, incl, _orig = struct.unpack(endian + "IIII", data[pos:pos + 16])
+            frame = data[pos + 16:pos + 16 + incl]
+            pos += 16 + incl
+            ip = _ether_to_ip(frame, linktype)
+            pkt = parse_ipv4(ip, ts=sec + frac / (1e9 if nano else 1e6)) if ip else None
+            if pkt:
+                packets.append(pkt)
+            else:
+                skipped += 1
+        return packets, skipped, ""
+    if magic == b"\x0a\x0d\x0d\x0a":
+        endian, pos, ifaces = "<", 0, []
+        while pos + 12 <= len(data):
+            btype = struct.unpack("<I", data[pos:pos + 4])[0]
+            if btype == 0x0A0D0D0A:                                   # section header: the byte-order magic decides how to read the rest
+                endian = "<" if data[pos + 8:pos + 12] == b"\x4d\x3c\x2b\x1a" else ">"
+            btype, blen = struct.unpack(endian + "II", data[pos:pos + 8])
+            if blen < 12 or pos + blen > len(data):
+                break
+            body = data[pos + 8:pos + blen - 4]
+            if btype == 1 and len(body) >= 8:                         # interface description
+                link = struct.unpack(endian + "H", body[:2])[0]
+                resol, opts = 6, body[8:]
+                while len(opts) >= 4:
+                    code, olen = struct.unpack(endian + "HH", opts[:4])
+                    if code == 0:
+                        break
+                    if code == 9 and olen >= 1:
+                        r = opts[4]
+                        resol = (r & 0x7F) if not r & 0x80 else None  # a power-of-two resolution is not supported: leave the time at 0
+                    opts = opts[4 + ((olen + 3) & ~3):]
+                ifaces.append((link, resol))
+            elif btype == 6 and len(body) >= 20:                      # enhanced packet block
+                iface, hi, lo, cap, _orig = struct.unpack(endian + "IIIII", body[:20])
+                link, resol = ifaces[iface] if iface < len(ifaces) else (1, 6)
+                ts = ((hi << 32) | lo) / (10 ** resol) if resol is not None else 0.0
+                ip = _ether_to_ip(body[20:20 + cap], link)
+                pkt = parse_ipv4(ip, ts=ts) if ip else None
+                if pkt:
+                    packets.append(pkt)
+                else:
+                    skipped += 1
+            elif btype == 3 and ifaces:                               # simple packet block (no timestamp)
+                ip = _ether_to_ip(body[4:], ifaces[0][0])
+                pkt = parse_ipv4(ip, ts=0.0) if ip else None
+                if pkt:
+                    packets.append(pkt)
+                else:
+                    skipped += 1
+            pos += blen
+        return packets, skipped, ""
+    return [], 0, "This is not a pcap or pcapng file."
+
+
+def load_capture(path):
+    try:
+        with open(path, "rb") as f:
+            data = f.read(300_000_000)
+    except OSError as exc:
+        return [], 0, f"Could not open the file: {exc}"
+    return read_pcap_bytes(data)
+
+
+def guess_local_ip(packets, plc_ip):
+    """Which address is 'this PC' in a file captured elsewhere: the most frequent peer of the PLC. None when the PLC is not in the file."""
+    peers = {}
+    for p in packets:
+        if p["src"] == plc_ip:
+            peers[p["dst"]] = peers.get(p["dst"], 0) + 1
+        elif p["dst"] == plc_ip:
+            peers[p["src"]] = peers.get(p["src"], 0) + 1
+    return max(peers, key=peers.get) if peers else None
+
+
 # ---- the live capture (the only part that touches a socket) --------------------------------------------------------------------
 
 def is_admin():
