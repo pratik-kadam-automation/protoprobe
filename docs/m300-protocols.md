@@ -16,6 +16,12 @@ The **Data Type list** for a 16-bit register had five entries: **16 Bit Unsigned
 ### The slave form for a TCP device (Edit window, seen 2026-12-04, FX3U_ADP_TCP)
 Fields, all required: **Slave Name**, **Slave Description** (optional), **Acquisition protocol** (greyed out in Edit: the protocol cannot be changed after the slave is created), **Polling interval** (ms; the unset value showed `0`), **Merge acquisition** (Open / Close: Open was selected; presumably it reads neighbouring registers in one request, the page does not say), **Slave switch** (on/off), **IP** and **Port** (unset values showed `-` and `0`). No rack/slot, station or byte-order field appears for this protocol. The serial slave form was not seen; the S7 slave form (rack/slot) was not seen.
 
+### The slave form for S7-300 and S7-400 (Add window, seen 2026-12-04)
+Same fields as the TCP form above (name, description, acquisition protocol, polling interval, merge acquisition, slave switch, IP, port; the port field showed **102**, the standard S7 port) with a difference between the two:
+- **S7-300:** no more fields. There is **no rack or slot field**, so the gateway presumably uses fixed values for this protocol (not stated on the page).
+- **S7-400:** two more required fields, **Frame** (value shown `0`) and **CPU slot** (value shown `3`). "Frame" is almost certainly the rack number (Siemens calls the S7-400 rack a "frame" in some tools): a reading from the labels, not stated. A CPU in an S7-400 often sits in slot 3, which fits the value shown.
+- S7_1200 and S7_1500: not seen (probably like S7-300, no rack/slot, but unconfirmed). ProtoProbe's S7 connection takes rack and slot (default 0 and 1); for an S7-400 the slot is usually not 1, so the field matters there.
+
 ## Protocol list in the gateway
 Virtual Slave, Modbus_TCP, Modbus_RTU, Modbus_ASC, DVP_RTU, FATEK_COM, FX1S_COM, FX2N(1N)_COM, FX3U_COM, FX5U_COM, FX5U_TCP, FX3U_ADP_TCP, Q_TCP, S7_200 Smart,
 S7_1200, S7_200 PPI, S7_1500, FINS_TCP, FINS_COM, S7-300, S7-400, DLT-645-2007, IEC_104, BACnet IP, IEC61850, h3_5u_tcp, DNP3, EtherNet/IP (Unconnected),
@@ -212,6 +218,6 @@ System management > Remote management shows: a **Remote Management** switch (on)
 ## Still to collect
 Register lists: **all 29 protocols have now been seen at least once** (Virtual Slave has none; Modbus_ASC was not in the Slave form's dropdown). What is still missing, for every protocol:
 1. The **data-type dropdown** is now seen once (16/32-bit list above); still missing: the list for a bit register and for Modbus (which may add 64-bit or string), and what *Priority* and *Decimal Number* do.
-2. The **device settings page**: a TCP slave (FX3U_ADP_TCP) is seen; still missing: a serial slave (baud, parity, station number) and an S7 slave (rack and slot).
+2. The **device settings page**: a TCP slave (FX3U_ADP_TCP) is seen; S7-300 and S7-400 are seen (S7-400 has Frame and CPU slot); still missing: a serial slave (baud, parity, station number) and the S7_1200 / S7_1500 slave.
 3. Small gaps in the lists: FX5U_TCP, Q_TCP and FX5U_COM after `F`; h3_5u_tcp, FX3U_COM and FX3U_ADP_TCP between `TS` and the next flag; DNP3 below `AO`; the DB number entry of the S7 `DBn` rows; how an EtherNet/IP tag name is typed.
 4. From the *Protocol* page: Modbus RTU and DNP3 pages; the Link, JSON and Reporting pages.
