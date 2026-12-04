@@ -147,6 +147,9 @@ The register is chosen by **object group**, not by area letter: a table of "Regi
 | AO (analog output) | G40 | G41 | none |
 The list scrolls and the scrollbar was not at the bottom, so more rows may exist below `AO`. Read/Write greyed out. The groups are standard DNP3 object groups (binary input 1/2, binary output 10/12, counter 20/21/22, analog input 30/32, analog output 40/41); the meaning of the two numbers must come from the gateway manual.
 
+### EtherNet/IP (Unconnected) and EtherNet/IP (Compactlogix) (seen 2026-12-04, two screenshots)
+Both show the same single register flag: `TAG` (TAG area), i.e. the point is addressed by a **tag name** (the Rockwell way), not by an area letter and number. The number box next to it showed `0`, the preview just `0`; a "Decimal" field was visible below, and Read/Write was selected. How the tag name is typed in was not shown (the box looked like a number): to be checked on the gateway. The device cards showed an address and port: not recorded. ProtoProbe has no EtherNet/IP driver.
+
 ## The gateway's "Protocol" page: what it serves or sends upward (seen 2026-12-04)
 Everything above is how the gateway **reads a PLC** (the *Add node* dialog). The gateway also has a **Protocol** page where it turns the values it collected into a server or a report for
 other systems. A left-hand list (Modbus RTU, Modbus TCP, OPC UA, Json, BACnet, IEC104, IEC61850, HJ212, DNP3, SNMP; the list scrolls) selects a protocol; each has an on/off switch, a
@@ -192,6 +195,6 @@ System management > Remote management shows: a **Remote Management** switch (on)
 3. **Later.** IEC 104, IEC 61850 and HJ212 have no driver; they matter only if a customer's SCADA needs them.
 
 ## Still to collect (priority order)
-FX3U_COM and FX5U_COM (probably the same list as FX2N, but check), the gaps after `F` in FX5U_TCP and Q_TCP, (register lists of the S7 family are now all seen; still missing: data types and rack/slot; IEC61850, h3_5u_tcp and DNP3 seen once: see their sections for gaps), FINS (register areas seen; data types and settings not), EtherNet/IP (Compactlogix), the Modbus_TCP device page (settings, not addresses), then S7_200 Smart,
+EtherNet/IP is now seen (one flag, `TAG`); FX3U_COM and FX5U_COM (probably the same list as FX2N, but check), the gaps after `F` in FX5U_TCP and Q_TCP, (register lists of the S7 family are now all seen; still missing: data types and rack/slot; IEC61850, h3_5u_tcp and DNP3 seen once: see their sections for gaps), FINS (register areas seen; data types and settings not), EtherNet/IP (Compactlogix), the Modbus_TCP device page (settings, not addresses), then S7_200 Smart,
 FX3U_ADP_TCP, FX3U_COM, FX5U_COM, FINS_COM, DLT-645-2007, h3_5u_tcp. For each: the full register dropdown, the data-type list, any byte/word-order setting, the device
 settings page (IP and port, or the serial settings and station number). Low priority: IEC_104, DNP3, IEC61850, BACnet IP, Virtual Slave.
