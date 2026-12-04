@@ -330,6 +330,14 @@ Usual causes:
 What to do:
 - Help > Check for updates > Update now. It downloads the installer, checks it against the release's SHA256SUMS.txt and installs over the old version, then opens again: no second copy. Only the installed Windows app can do this; a copy run from source cannot.
 
+### Someone needs my diagnostics report
+
+Usual causes:
+- The report holds the version, this PC's network settings, the connections' settings and the last log lines (no tag values, no passwords).
+
+What to do:
+- Help > Send diagnostics to the dashboard: type the dashboard address, read the text shown, tick that you read it, and press Send (the laptop must be on the VPN). Or use Help > Export diagnostics to save a file.
+
 ### A window or a button is cut off
 
 Usual causes:

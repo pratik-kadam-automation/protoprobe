@@ -34,7 +34,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.5.5"
+APP_VERSION = "0.5.6"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -54,6 +54,7 @@ from plc_reader import build_range_tags
 import plc_catalog
 import gateway_guide_ui
 import update_ui
+import support_ui
 import updater
 import s7_address
 import signal_hints
@@ -4919,6 +4920,7 @@ class App(tk.Tk):
         help_menu.add_separator()
         help_menu.add_command(label="Check for updates...", command=self.check_for_updates)
         help_menu.add_command(label="Export diagnostics...", command=self.export_diagnostics)
+        help_menu.add_command(label="Send diagnostics to the dashboard...", command=self.send_diagnostics)
         help_menu.add_separator()
         help_menu.add_command(label="About ProtoProbe", command=self.show_about)
         menubar.add_cascade(label="Help", menu=help_menu)
@@ -5208,6 +5210,15 @@ class App(tk.Tk):
             messagebox.showerror("Export diagnostics", f"Could not write the file:\n{exc}")
             return
         messagebox.showinfo("Export diagnostics", f"Saved to:\n{path}")
+
+    def send_diagnostics(self):
+        """Help > Send diagnostics: shows the exact text, and sends it to the dashboard only after the person ticks that they read it."""
+        win = getattr(self, "_support_window", None)
+        if win is not None and win.winfo_exists():
+            win.lift()
+            return win
+        self._support_window = support_ui.SendDiagnosticsWindow(self, APP_NAME, APP_VERSION, self.diagnostics_text)
+        return self._support_window
 
     def report_callback_exception(self, exc, val, tb):
         """An error inside a screen must not close the app silently: write a report next to the workspace and say where it is."""
