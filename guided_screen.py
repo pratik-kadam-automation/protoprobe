@@ -36,6 +36,7 @@ class GuidedScreen(ttk.Frame):
         self.customer_var.set(self.state.get("customer", ""))
         self.machine_var.set(self.state.get("machine", ""))
         self.folder_label.configure(text=self.state.get("folder", ""))
+        self._show_files()
         for (sk, ik), (var, nvar) in self.item_vars.items():
             it = guided.item_state(self.state, sk, ik)
             var.set(it["done"])
@@ -51,12 +52,13 @@ class GuidedScreen(ttk.Frame):
         self.progress = ttk.Label(head, text="")
         self.progress.pack(side="right")
         autowrap(ttk.Label(self, foreground=themes.colour("muted"), justify="left",
-                  text="Work down the list. Open a step to see what to do, why, and how. You decide when a step is done: the app only shows what it noticed. "
+                  text="Work down the list. Open a step: one line says what to do, press How? for the details. You decide when a step is done: the app only shows what it noticed. "
                        "Skipping a step needs a short reason."), self, 40).pack(anchor="w", padx=20)
-        box = ttk.LabelFrame(self, text="Safety and rules that apply to every step")
-        box.pack(fill="x", padx=20, pady=8)
+        self.rules_btn = ttk.Button(self, text="Show the safety rules and the no-dummy-values rule", command=self.toggle_rules)
+        self.rules_btn.pack(anchor="w", padx=20, pady=6)
+        self.rules = ttk.LabelFrame(self, text="Safety and rules that apply to every step")
         for line in guided.SAFETY_LINES + ["No dummy values: " + guided.NO_DUMMY]:
-            autowrap(ttk.Label(box, text="- " + line, justify="left"), box, 30).pack(anchor="w", padx=8, pady=1)
+            autowrap(ttk.Label(self.rules, text="- " + line, justify="left"), self.rules, 30).pack(anchor="w", padx=8, pady=1)
         bar = ttk.Frame(self)
         bar.pack(fill="x", padx=20)
         self.next_btn = ttk.Button(bar, text="Go to the next step", command=self.open_next)
@@ -99,23 +101,23 @@ class GuidedScreen(ttk.Frame):
         sec = {"frame": frame, "button": btn, "body": body, "status": status, "open": False}
         self.sections[key] = sec
         autowrap(ttk.Label(body, text=s["what"], font=("Segoe UI", 10, "bold"), justify="left"), body, 40).pack(anchor="w")
-        autowrap(ttk.Label(body, text="Why: " + s["why"], justify="left", foreground=themes.colour("muted")), body, 40).pack(anchor="w", pady=(2, 4))
+        detail = ttk.Frame(body)
+        autowrap(ttk.Label(detail, text="Why: " + s["why"], justify="left", foreground=themes.colour("muted")), detail, 40).pack(anchor="w", pady=(2, 4))
         for line in s["how"]:
-            autowrap(ttk.Label(body, text="- " + line, justify="left"), body, 40).pack(anchor="w")
-        if s.get("fallback"):
-            ttk.Label(body, text="If you have not found it within the first hour:", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(6, 0))
-            for line in s["fallback"]:
-                autowrap(ttk.Label(body, text="- " + line, justify="left"), body, 40).pack(anchor="w")
+            autowrap(ttk.Label(detail, text="- " + line, justify="left"), detail, 40).pack(anchor="w")
+        sec["detail"], sec["detail_open"] = detail, False
+        sec["how_btn"] = ttk.Button(body, text="How? (show details)", command=lambda k=key: self.toggle_detail(k))
+        sec["how_btn"].pack(anchor="w", pady=(4, 0))
         hint = autowrap(ttk.Label(body, text="", foreground=themes.colour("accent"), justify="left"), body, 40)
         hint.pack(anchor="w", pady=(6, 0))
         self.hint_labels[key] = hint
         kind = s.get("kind")
-        if kind == "clock":
+        if kind == "evidence":
             self._clock_widget(body)
+            self._folders_widget(body)
+            self._files_widget(body)
         elif kind == "events":
             self._events_widget(body)
-        elif kind == "folders":
-            self._folders_widget(body)
         elif kind == "items":
             self._items_widget(body, s["items_key"])
         if s.get("open"):
@@ -189,6 +191,62 @@ class GuidedScreen(ttk.Frame):
         title = guided.step(key)["title"]
         sec["button"].configure(text=("-  " if want else "+  ") + title)
 
+    def toggle_rules(self):
+        if self.rules.winfo_manager():
+            self.rules.pack_forget()
+            self.rules_btn.configure(text="Show the safety rules and the no-dummy-values rule")
+        else:
+            self.rules.pack(fill="x", padx=20, pady=4, after=self.rules_btn)
+            self.rules_btn.configure(text="Hide the safety rules")
+
+    def toggle_detail(self, key):
+        sec = self.sections[key]
+        sec["detail_open"] = not sec["detail_open"]
+        if sec["detail_open"]:
+            sec["detail"].pack(anchor="w", fill="x", after=sec["how_btn"])
+        else:
+            sec["detail"].pack_forget()
+        sec["how_btn"].configure(text="Hide details" if sec["detail_open"] else "How? (show details)")
+
+    def _files_widget(self, body):
+        row = ttk.Frame(body)
+        row.pack(anchor="w", pady=(8, 0))
+        ttk.Button(row, text="Add photos / clips / audio...", command=self.add_files).pack(side="left")
+        self.files_label = ttk.Label(row, text="", foreground=themes.colour("muted"))
+        self.files_label.pack(side="left", padx=10)
+        autowrap(ttk.Label(body, text="The files are copied into this visit's folder on THIS PC (photos, clips, audio, logs). Nothing is uploaded to the dashboard from here.",
+                           foreground=themes.colour("muted"), justify="left"), body, 40).pack(anchor="w")
+        self._show_files()
+
+    def _show_files(self):
+        counts = {}
+        for f in self.state.get("files", []):
+            counts[f["kind"]] = counts.get(f["kind"], 0) + 1
+        self.files_label.configure(text=(", ".join(f"{n} {k}" for k, n in sorted(counts.items())) + " added") if counts else "no files added yet")
+
+    def visit_folder(self):
+        """The folder of this visit: the one made by Create folders, or a default one made now."""
+        if self.state.get("folder") and os.path.isdir(self.state["folder"]):
+            return self.state["folder"]
+        err = self.create_folders(default=True)
+        return self.state.get("folder") if not err else ""
+
+    def add_files(self, paths=None):
+        from tkinter import filedialog
+        if paths is None:
+            paths = filedialog.askopenfilenames(title="Add photos, clips or audio", filetypes=[("Photos, video, audio", "*.jpg *.jpeg *.png *.heic *.mp4 *.mov *.avi *.mkv *.3gp *.m4a *.mp3 *.wav *.aac"), ("All files", "*.*")])
+        if not paths:
+            return None
+        root = self.visit_folder()
+        if not root:
+            return "no folder"
+        copied, problems, warnings = guided.import_files(self.state, root, list(paths))
+        self._save()
+        self._show_files()
+        text = f"{len(copied)} file(s) copied to {root}." + ("".join(" " + w for w in warnings)) + ("".join(" Could not copy " + p + "." for p in problems))
+        self.msg.configure(text=text, foreground=themes.colour("warn" if problems or warnings else "ok"))
+        return copied
+
     def open_next(self):
         k = guided.next_step(self.state)
         if k is None:
@@ -234,13 +292,16 @@ class GuidedScreen(ttk.Frame):
             self.event_list.insert("end", f"{e['clock']}  {e['what']}" + (f"  - {e['note']}" if e.get("note") else ""))
         self.event_list.see("end")
 
-    def create_folders(self):
+    def create_folders(self, default=False):
         base = os.path.join(os.path.dirname(self.app.workspace_file), "evidence") if getattr(self.app, "workspace_file", None) else os.path.join(os.path.expanduser("~"), "ProtoProbe-evidence")
-        path, err = guided.make_folders(base, self.customer_var.get(), self.machine_var.get())
+        cust, mach = self.customer_var.get(), self.machine_var.get()
+        if default and not (cust.strip() and mach.strip()):
+            cust, mach = cust.strip() or "visit", mach.strip() or "machine"
+        path, err = guided.make_folders(base, cust, mach)
         if err:
             self.msg.configure(text=err, foreground=themes.colour("warn"))
             return err
-        self.state["customer"], self.state["machine"], self.state["folder"] = self.customer_var.get(), self.machine_var.get(), path
+        self.state["customer"], self.state["machine"], self.state["folder"] = cust, mach, path
         self.folder_label.configure(text="Created: " + path)
         self._save()
         return None

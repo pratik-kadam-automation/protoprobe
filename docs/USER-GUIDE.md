@@ -158,7 +158,7 @@ The path from the first connection to the finished Node-RED flow, in order: prov
 
 ### Guided checklist
 
-A step-by-step list for a visit to a machine: safety and permission, find the PLC, confirm communication, machine questions, photos and notes as evidence, a good-enough check and a final check before you leave.
+A short list (7 steps) for a visit to a machine: safety and permission, find the PLC and confirm it answers, machine questions, photos / clips / voice notes, an event log, a good-enough check (with a button to the AI review) and a final check before you leave.
 
 **Use it:** At the start of a commissioning visit, and again before you leave site.
 
@@ -166,12 +166,12 @@ A step-by-step list for a visit to a machine: safety and permission, find the PL
 - Nothing to start. Some steps open other screens (Connections, Commissioning).
 
 **Steps:**
-1. Read the safety lines at the top and confirm permission (step 0).
-2. Open a step: it says what to do, why and how. Press Go to the next step to jump to the first one still pending.
+1. Read the safety lines at the top and confirm permission (step 1).
+2. Open a step: one line says what to do; press How? for the details. Press Go to the next step to jump to the first one still pending.
 3. Mark each step Done or Skip it with a reason in the notes.
-4. Use the big clock in the evidence step so photos and clips can be matched to PLC time.
+4. In the photos step use the big clock in the first photo, then Add photos / clips / audio to copy the files into the visit folder on this PC (nothing is uploaded).
 5. Use the phone-log buttons to stamp stops, restarts, product and tool changes with the laptop time.
-6. Before you leave, tick or explain every good-enough and final-check line, then Copy or Save the site report.
+6. Before you leave, tick or explain every good-enough and final-check line (Open Evidence prepares the AI review), then Copy or Save the site report.
 
 **Watch out:**
 - Nothing is ticked for you: the line 'The app noticed' only shows what ProtoProbe saw.
