@@ -77,6 +77,7 @@ import diagnostics
 import ui_style
 import themes
 import capture
+import tshark_tools
 
 NAV_ITEMS = [
     ("dashboard", "Dashboard"),
@@ -2492,9 +2493,51 @@ class ConnectionsScreen(ttk.Frame):
             return cap
         win.capture_open = open_file
 
+        def wireshark_analysis():
+            """Run Wireshark's own tshark (if installed) over what was captured or opened, and show its Expert Information and conversations."""
+            cap = state.get("done") or state["cap"]
+            if not cap or not cap.packets:
+                messagebox.showinfo("Capture traffic", "Capture something first (or open a capture file).", parent=win)
+                return
+            import tempfile
+            tmp = os.path.join(tempfile.mkdtemp(prefix="protoprobe-"), "capture.pcap")
+            capture.write_pcap(tmp, list(cap.packets))
+            analysis_box.delete("1.0", "end")
+            analysis_box.insert("end", "Asking Wireshark (tshark) to read the capture... this can take a few seconds.")
+            hidden = hidden_subprocess_kwargs()
+
+            def work():
+                text, error = tshark_tools.analyse(tmp, decode_as=decode_var.get(), hidden_kwargs=hidden)
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                done.put((text, error))
+            done = queue.Queue()
+            threading.Thread(target=work, daemon=True).start()
+
+            def poll():
+                try:
+                    text, error = done.get_nowait()
+                except queue.Empty:
+                    if win.winfo_exists():
+                        win.after(200, poll)
+                    return
+                if win.winfo_exists():
+                    analysis_box.delete("1.0", "end")
+                    analysis_box.insert("end", error or ("Wireshark's own analysis (tshark):\n\n" + text))
+            poll()
+        win.capture_wireshark = wireshark_analysis
+
+        row = ttk.Frame(win)
+        row.pack(fill="x", padx=8, pady=(0, 4))
+        ttk.Label(row, text="Decode As (optional, for a PLC on a non-standard port), for example tcp.port==5006,mbtcp:").pack(side="left")
+        decode_var = tk.StringVar()
+        ttk.Entry(row, textvariable=decode_var, width=24).pack(side="left", padx=6)
         row = ttk.Frame(win)
         row.pack(fill="x", padx=8, pady=(0, 8))
         ttk.Button(row, text="Start", command=start).pack(side="left", padx=2)
+        ttk.Button(row, text="Analyse with Wireshark (tshark)", command=wireshark_analysis).pack(side="left", padx=2)
         ttk.Button(row, text="Stop", command=stop).pack(side="left", padx=2)
         ttk.Button(row, text="Send a test read", command=test_read).pack(side="left", padx=2)
         ttk.Button(row, text="Save .pcap (for Wireshark)", command=save_pcap).pack(side="left", padx=2)

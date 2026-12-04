@@ -24,3 +24,4 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 - Check on a real laptop: does the Wi-Fi adapter show packets? Are your own outgoing packets listed? Does a PLC read show "The PLC took N ms"?
 - Connections > **Find my PLC**: columns Name, IP, Manufacturer, MAC. Press **Get vendor names** once (needs internet) so every maker is named; three Siemens / Intel prefixes are built in.
 - **Open a capture file...**: save a short capture from Wireshark (default pcapng), open it here: the same verdict appears. Not yet tried with a real Wireshark file.
+- **Analyse with Wireshark (tshark)**: needs Wireshark installed. After a capture press it: you should see Expert Information and conversations. Try Decode As with a PLC port (for example `tcp.port==5006,mbtcp`: use the protocol name Wireshark's own Protocol column shows). Not yet tried with real tshark output.
