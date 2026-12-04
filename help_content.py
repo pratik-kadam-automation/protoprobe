@@ -36,7 +36,7 @@ SCREENS = {
             "Add Connection: choose the PLC type (it fills in sensible defaults), type the IP, Save.",
             "Read a Value: read one address to prove the link works before anything else.",
             "Scan for Live Tags: read a range of addresses a few times and see which ones change (finds candidate tags).",
-            "Manage Tags / Import tags from file: build the list of tags to poll.",
+            "Manage Tags / Import tags from file: build the list of tags to poll. Reads Excel / CSV tag lists, text PDFs and GX Works3 CSV exports (label list, program listing; UTF-16 is fine).",
             "Start All: poll the tags on every enabled connection. Stop All stops it.",
             "If a read fails: Connection doctor (Mitsubishi) or Capture traffic (any connection with an IP) say why.",
         ],
