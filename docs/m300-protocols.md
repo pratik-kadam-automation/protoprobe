@@ -77,6 +77,23 @@ Seen 2026-12-04 in four screenshots of the register dropdown (the device card sh
 | `SS` | Retentive timer contact | | |
 Gaps: the first screenshot ends at `F` and the second starts at `S`, so one or more entries between them (possibly none) were not seen. The scrollbar was at the bottom at `R`, so `R` looks like the last entry. Timers, counters and retentive timers are split into contact / coil / value flags (`TS`/`TC`/`TN`), unlike the FX2N list. Preview style `X0(bit)`. The numbering base of each flag (octal X/Y on FX, hex for link areas B/W) must come from the Mitsubishi manual, not from this list.
 
+### Q_TCP (Mitsubishi MELSEC Q series, Ethernet)
+Seen 2026-12-04 in four screenshots of the register dropdown (the device card shows no usable address: not recorded). The list is shorter than FX5U_TCP: no retentive timers (`SS`/`SC`/`SN`) and `M` is named **Internal relay**, not auxiliary relay.
+| Flag | Area | Flag | Area |
+|---|---|---|---|
+| `X` | Input relay | `CS` | Counter contact |
+| `Y` | Output relay | `CC` | Counter coil |
+| `M` | Internal relay | `D` | Data register |
+| `SM` | Special auxiliary relay | `SD` | Special data register |
+| `L` | Latch relay | `TN` | Timer value |
+| `F` | Annunciator | `CN` | Counter value |
+| `B` | Link relay | `W` | Link register |
+| `SB` | Special link relay | `SW` | Special link register |
+| `TS` | Timer contact | `R` | File register |
+| `TC` | Timer coil | | |
+Gap: the first screenshot ends at `F` and the third starts at `B`, so entries between them (a step relay `S`, or `V`, possibly none) were not seen. The scrollbar was at the bottom at `R`, so `R` looks like the last entry. Preview style `X0(bit)`. The same names as FX5U_TCP mean the same kind of area, but the number base and range differ per CPU: take them from the Mitsubishi manual. Remember the ProtoProbe hint for this PLC: a name like Q64PN is a power supply, the MC port is the one set in GX Works2 "Open settings".
+The same session also showed the **Slave** form (Slave name, Slave description, **Acquisition protocol** dropdown, Polling interval, Merge acquisition, Slave switch; the address fields appear after a protocol is chosen). The dropdown order was confirmed: ... FX2N(1N)_COM, FX3U_COM, FX5U_COM, FX5U_TCP, FX3U_ADP_TCP, Q_TCP, S7_200 Smart, S7_1200 ...
+
 ## The gateway's "Protocol" page: what it serves or sends upward (seen 2026-12-04)
 Everything above is how the gateway **reads a PLC** (the *Add node* dialog). The gateway also has a **Protocol** page where it turns the values it collected into a server or a report for
 other systems. A left-hand list (Modbus RTU, Modbus TCP, OPC UA, Json, BACnet, IEC104, IEC61850, HJ212, DNP3, SNMP; the list scrolls) selects a protocol; each has an on/off switch, a
@@ -122,6 +139,6 @@ System management > Remote management shows: a **Remote Management** switch (on)
 3. **Later.** IEC 104, IEC 61850 and HJ212 have no driver; they matter only if a customer's SCADA needs them.
 
 ## Still to collect (priority order)
-FX3U_COM and FX5U_COM (probably the same list as FX2N, but check), Q_TCP, the gap between `F` and `S` in FX5U_TCP, S7_1200 / S7_1500 / S7-300 / S7-400, FINS_TCP, EtherNet/IP (Compactlogix), the Modbus_TCP device page (settings, not addresses), then S7_200 Smart,
+FX3U_COM and FX5U_COM (probably the same list as FX2N, but check), the gaps after `F` in FX5U_TCP and Q_TCP, S7_1200 / S7_1500 / S7-300 / S7-400, FINS_TCP, EtherNet/IP (Compactlogix), the Modbus_TCP device page (settings, not addresses), then S7_200 Smart,
 FX3U_ADP_TCP, FX3U_COM, FX5U_COM, FINS_COM, DLT-645-2007, h3_5u_tcp. For each: the full register dropdown, the data-type list, any byte/word-order setting, the device
 settings page (IP and port, or the serial settings and station number). Low priority: IEC_104, DNP3, IEC61850, BACnet IP, Virtual Slave.
