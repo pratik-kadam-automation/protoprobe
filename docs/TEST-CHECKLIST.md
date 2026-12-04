@@ -58,3 +58,9 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 - [ ] Stop on Node-RED, then Task Manager: no node.exe left over.
 - [ ] Grafana row: Set up for me (the first real try of that download: if it says it could not download, the pinned version may need changing), then Start.
 - [ ] Connection doctor on the Siemens row: the message says Read a Value / Capture traffic / Find my PLC.
+
+## Workflow screen (0.6.2)
+- [ ] Sidebar > Commission > **Workflow**: six steps, each ticks only after you really did it (read a value, values arriving, tags ticked for the JSON, run / count tags set, flow built). Step 6 is never ticked.
+- [ ] **Copy JSON to test** pastes the JSON with live values; **Copy template for the M300 report** pastes only `deployment_id`, `gateway_id` and `data` with each name as its own value: paste it into the M300's report page and compare with a flow you know works.
+- [ ] Node-RED flow tab: **Suggest from names** fills run / count guesses (check each); the tick box "Keep data while the internet is down" asks the dashboard for the queue + drain nodes. **Needs the backend branch `flow-store-forward` merged and tagged**: before that the dashboard ignores the option.
+- [ ] Not tried on Windows or a real gateway.

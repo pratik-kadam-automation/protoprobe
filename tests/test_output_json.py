@@ -29,6 +29,13 @@ class Build(unittest.TestCase):
         payload, _ = oj.build_output(IDS, {"plc": c}, "names", now=1)
         self.assertEqual(payload["data"], {"machine status": "machine status"})
 
+    def test_gateway_template_has_only_ids_and_data(self):
+        c = conn([{"name": "tag1", "output": "Sim_Speed"}], {})
+        payload, warnings = oj.build_output(IDS, {"plc": c}, "gateway", now=1)
+        self.assertEqual(list(payload), ["deployment_id", "gateway_id", "data"])
+        self.assertEqual(payload["data"], {"Sim_Speed": "Sim_Speed"})
+        self.assertEqual(warnings, [])
+
     def test_warnings_say_what_is_missing(self):
         c = conn([{"name": "a", "output": "x"}, {"name": "b", "output": "x"}], {"a": 1})
         payload, warnings = oj.build_output({}, {"plc": c}, "values", now=1)

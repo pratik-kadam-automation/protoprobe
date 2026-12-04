@@ -13,7 +13,7 @@ GROUPS = [
     ("Overview", ["dashboard"]),
     ("Connect", ["connections", "live_values"]),
     ("Discover", ["scan_results", "network", "modbus_test"]),
-    ("Commission", ["guided", "commission", "nodered", "lab", "evidence", "oee", "output"]),
+    ("Commission", ["workflow", "guided", "commission", "nodered", "lab", "evidence", "oee", "output"]),
     ("System", ["settings"]),
 ]
 
@@ -99,12 +99,12 @@ SCREENS = {
     },
     "guided": {
         "title": "Guided checklist",
-        "summary": "A step-by-step list for a visit to a machine: safety and permission, find the PLC, confirm communication, machine questions, photos and notes as evidence, a good-enough check and a final check before you leave.",
+        "summary": "A short list (7 steps) for a visit to a machine: safety and permission, find the PLC and confirm it answers, machine questions, photos / clips / voice notes, an event log, a good-enough check (with a button to the AI review) and a final check before you leave.",
         "use_when": "At the start of a commissioning visit, and again before you leave site.",
         "needs": ["Nothing to start. Some steps open other screens (Connections, Commissioning)."],
-        "steps": ["Read the safety lines at the top and confirm permission (step 0).", "Open a step: it says what to do, why and how. Press Go to the next step to jump to the first one still pending.",
-                  "Mark each step Done or Skip it with a reason in the notes.", "Use the big clock in the evidence step so photos and clips can be matched to PLC time.",
-                  "Use the phone-log buttons to stamp stops, restarts, product and tool changes with the laptop time.", "Before you leave, tick or explain every good-enough and final-check line, then Copy or Save the site report."],
+        "steps": ["Read the safety lines at the top and confirm permission (step 1).", "Open a step: one line says what to do; press How? for the details. Press Go to the next step to jump to the first one still pending.",
+                  "Mark each step Done or Skip it with a reason in the notes.", "In the photos step use the big clock in the first photo, then Add photos / clips / audio to copy the files into the visit folder on this PC (nothing is uploaded).",
+                  "Use the phone-log buttons to stamp stops, restarts, product and tool changes with the laptop time.", "Before you leave, tick or explain every good-enough and final-check line (Open Evidence prepares the AI review), then Copy or Save the site report."],
         "watch": ["Nothing is ticked for you: the line 'The app noticed' only shows what ProtoProbe saw.", "Never use dummy, test or guessed values: an unknown tag stays Unknown.",
                   "Your notes and the customer / machine names stay on this PC (guided.json next to the workspace) unless you send the site report."],
         "skip": "Optional: the other screens work without it. It is the recommended order for a new machine.",
@@ -122,6 +122,16 @@ SCREENS = {
                   "Nothing is written to a PLC or a gateway from here, and the flow holds no test or dummy value.", "Not run on a real gateway by ProtoProbe: use a test gateway first and compare one value with the machine's screen.",
                   "The flow code is never remembered. Never reuse a production MQTT client ID on a test gateway."],
         "skip": "Skip it if you configure the gateway by hand or use the dashboard's Commissioning page.",
+    },
+    "workflow": {
+        "title": "Workflow",
+        "summary": "The path from the first connection to the finished Node-RED flow, in order: prove the connection, fetch the live values, choose what goes into the JSON, say what the flow needs to know (run status, product count), get the flow, and later the raw samples and analysis. Each step turns green only when ProtoProbe can see it was done.",
+        "use_when": "At the start of a commissioning, and whenever you are not sure what comes next.",
+        "needs": ["A PLC you can reach; the dashboard (VPN) for step 5."],
+        "steps": ["Follow the steps from the top; the first one that is not green is the one to do.", "Step 3 has two copy buttons: the JSON with live values to test here, and the names-only template to paste into the M300's own report page.",
+                  "Step 5 builds the Node-RED flow on the Node-RED flow tab, with the raw log files and (if you tick it) a queue that holds data while the internet is down."],
+        "watch": ["Nothing here writes to a PLC.", "A step is never ticked for you: if a green step looks wrong, check it on its own screen."],
+        "skip": "Optional. Every tab still works on its own.",
     },
     "lab": {
         "title": "Test lab",

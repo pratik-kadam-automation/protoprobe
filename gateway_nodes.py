@@ -8,7 +8,7 @@ The core nodes' type ids below are the standard Node-RED ones. Config nodes (tab
 
 PALETTE = {
     "common": ["inject", "debug", "complete", "catch", "status", "link in", "link call", "link out", "comment"],
-    "function": ["function", "switch", "change", "range", "template", "delay", "trigger", "exec", "filter"],
+    "function": ["edge get nodes", "function", "switch", "change", "range", "template", "delay", "trigger", "exec", "filter"],
     "network": ["mqtt in", "mqtt out", "http in", "http response", "http request", "websocket in", "websocket out", "tcp in", "tcp out", "tcp request", "udp in", "udp out"],
     "sequence": ["split", "join", "sort", "batch"],
     "parser": ["csv", "html", "json", "xml", "yaml"],
