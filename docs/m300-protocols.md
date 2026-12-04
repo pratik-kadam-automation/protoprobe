@@ -155,6 +155,9 @@ Both show the same single register flag: `TAG` (TAG area), i.e. the point is add
 - **FX3U_COM** follows the FX2N style: `X`, `Y`, `M0` auxiliary relay, `M8000` special auxiliary relay, `S`, `TS` timer flag, then (jump) `TN` timer value, `CS` counter flag, `CN0` counter value, `CN200` counter value, `D0` data register, `D8000` special data register, `R` extended register (last entry `R`). Compared with FX2N(1N)_COM it has **timer value `TN`** and **`R`**, and the flags are `TS`/`CS`/`CN` (not `T`/`C`/`CV`). Gap: between `TS` and `TN` (a timer coil `TC` may be there).
 - Cards showed a serial port (UART2): serial settings not seen. Preview style `X0(bit)`; Read/Write greyed out.
 
+### FX3U_ADP_TCP (Mitsubishi FX3U with an Ethernet adapter; seen 2026-12-04, two screenshots)
+Same shape as FX3U_COM, with slightly different flag names: `X`, `Y`, `M` auxiliary relay, `M8000` special auxiliary relay, `S`, `TS` timer flag, then (jump) `TN` timer value, `CS` counter flag, `CN` counter value, `CN200` counter value, `D` data register, `D8000` special data register, `R` extended register (last entry `R`). Differences from FX3U_COM: `M`, `CN`, `D` here, `M0`, `CN0`, `D0` there. Gap between `TS` and `TN` as in FX3U_COM (a timer coil `TC` may be there). Preview `X0(bit)`, Read/Write greyed out. The card showed no usable address.
+
 ## The gateway's "Protocol" page: what it serves or sends upward (seen 2026-12-04)
 Everything above is how the gateway **reads a PLC** (the *Add node* dialog). The gateway also has a **Protocol** page where it turns the values it collected into a server or a report for
 other systems. A left-hand list (Modbus RTU, Modbus TCP, OPC UA, Json, BACnet, IEC104, IEC61850, HJ212, DNP3, SNMP; the list scrolls) selects a protocol; each has an on/off switch, a
@@ -199,7 +202,9 @@ System management > Remote management shows: a **Remote Management** switch (on)
 2. **Settings as a checklist.** The commissioning wizard could tell the engineer which of these gateway pages to fill in for the chosen protocol (for example "OPC UA: local port, login, certificates, then map the nodes").
 3. **Later.** IEC 104, IEC 61850 and HJ212 have no driver; they matter only if a customer's SCADA needs them.
 
-## Still to collect (priority order)
-EtherNet/IP, FX3U_COM and FX5U_COM are now seen; only FX3U_ADP_TCP is left of the register lists; the gaps after `F` in FX5U_TCP and Q_TCP, (register lists of the S7 family are now all seen; still missing: data types and rack/slot; IEC61850, h3_5u_tcp and DNP3 seen once: see their sections for gaps), FINS (register areas seen; data types and settings not), EtherNet/IP (Compactlogix), the Modbus_TCP device page (settings, not addresses), then S7_200 Smart,
-FX3U_ADP_TCP, FX3U_COM, FX5U_COM, FINS_COM, DLT-645-2007, h3_5u_tcp. For each: the full register dropdown, the data-type list, any byte/word-order setting, the device
-settings page (IP and port, or the serial settings and station number). Low priority: IEC_104, DNP3, IEC61850, BACnet IP, Virtual Slave.
+## Still to collect
+Register lists: **all 29 protocols have now been seen at least once** (Virtual Slave has none; Modbus_ASC was not in the Slave form's dropdown). What is still missing, for every protocol:
+1. The **data-type dropdown** of the node form (not seen once).
+2. The **device settings page** (Edit window of a slave): IP and port or serial settings, station number, rack and slot, byte order.
+3. Small gaps in the lists: FX5U_TCP, Q_TCP and FX5U_COM after `F`; h3_5u_tcp, FX3U_COM and FX3U_ADP_TCP between `TS` and the next flag; DNP3 below `AO`; the DB number entry of the S7 `DBn` rows; how an EtherNet/IP tag name is typed.
+4. From the *Protocol* page: Modbus RTU and DNP3 pages; the Link, JSON and Reporting pages.
