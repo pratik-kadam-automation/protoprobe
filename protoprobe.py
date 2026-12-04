@@ -34,7 +34,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.5.1"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -57,6 +57,7 @@ import s7_address
 import signal_hints
 import candidates
 import output_json
+import data_estimate
 import tag_import
 import workspace
 import arpscan
@@ -3333,6 +3334,30 @@ class OutputScreen(ttk.Frame):
         ttk.Button(btns, text="Preview JSON Now", command=self.preview_json_now).pack(side="left")
         ttk.Button(btns, text="Use the commissioning layout", command=self.use_commissioning_layout).pack(side="left", padx=6)
 
+        est_frame = ttk.LabelFrame(root, text="Data estimate (how much mobile data this output will use)")
+        est_frame.pack(fill="x", padx=20, pady=6)
+        erow = ttk.Frame(est_frame)
+        erow.pack(fill="x", padx=4, pady=2)
+        self.est_vpn = tk.BooleanVar(value=True)
+        ttk.Checkbutton(erow, text="Count the VPN tunnel overhead", variable=self.est_vpn).pack(side="left", padx=(0, 12))
+        self.est_reconnects = self._labeled_entry(erow, "Reconnects per day", "0")
+        self.est_reconnects.configure(width=5)
+        self.est_margin = self._labeled_entry(erow, "Safety margin %", "10")
+        self.est_margin.configure(width=5)
+        self.est_days = self._labeled_entry(erow, "Days in the month", "30")
+        self.est_days.configure(width=5)
+        ttk.Label(est_frame, text="Worked out from the JSON above (its size), the send interval, QoS, keep-alive and TLS settings below. An estimate, about plus or minus 20%: "
+                                  "the dashboard's Data usage page shows what the gateway really used.", foreground=themes.colour("muted"), wraplength=1000, justify="left").pack(anchor="w", padx=4)
+        ebtns = ttk.Frame(est_frame)
+        ebtns.pack(anchor="w", padx=4, pady=4)
+        ttk.Button(ebtns, text="Estimate data use", command=self.estimate_data_use).pack(side="left")
+        ttk.Button(ebtns, text="Copy MB per month", command=lambda: self.copy_estimate("mb")).pack(side="left", padx=6)
+        ttk.Button(ebtns, text="Copy report", command=lambda: self.copy_estimate("report")).pack(side="left")
+        self.last_estimate = None
+        self.est_text = tk.Text(est_frame, height=14, font=("Consolas", 9))
+        self.app.dark_aware_texts.append(self.est_text)
+        self.est_text.pack(fill="x", padx=4, pady=4)
+
         mqtt_frame = ttk.LabelFrame(root, text="MQTT / Cloud publish (TLS + mTLS + AWS IoT Core compatible)")
         mqtt_frame.pack(fill="x", padx=20, pady=6)
 
@@ -3475,6 +3500,50 @@ class OutputScreen(ttk.Frame):
             "__METRICS__": self._current_metrics(),
         }
         return substitute_template(template, sentinel_values), None
+
+    def estimate_data_use(self):
+        """Fills the Data estimate box from the JSON this screen would send and the MQTT settings below it. Nothing is sent."""
+        self.last_estimate = None
+        self.est_text.delete("1.0", "end")
+        payload, error = self.build_payload()
+        if error:
+            self.est_text.insert("1.0", error)
+            return
+        try:
+            interval = float(self.merge_interval_entry.get().strip() or 5)
+            keepalive = int(self.mqtt_keepalive.get().strip() or 30)
+            reconnects = float(self.est_reconnects.get().strip() or 0)
+            margin = float(self.est_margin.get().strip() or 0)
+            days = int(self.est_days.get().strip() or 30)
+        except ValueError:
+            self.est_text.insert("1.0", "Check the numbers: interval, keep-alive, reconnects, margin and days must be numbers.")
+            return
+        qos = int(QOS_CHOICES[self.mqtt_qos.current()][0]) if self.mqtt_qos.current() >= 0 else 1
+        tls_version = TLS_CHOICES[self.mqtt_tls.current()][0] if self.mqtt_tls.current() >= 0 else "auto"
+        filled = data_estimate.fill_missing(payload)
+        notes = []
+        if filled != payload:
+            notes.append("Some values have no reading yet: a typical number is used for them. Start All on Connections for a more exact size.")
+        if not self._current_metrics():
+            notes.append("The JSON holds no values: tick tags (Live values > Include in output JSON) or start reading, or the size is too small.")
+        try:
+            est = data_estimate.estimate(len(json.dumps(filled).encode("utf-8")), self.mqtt_topic.get().strip() or "iiot/telemetry",
+                                         interval, qos=qos, keepalive_s=keepalive, tls=self.mqtt_use_tls.get(), tls_version=tls_version, vpn=self.est_vpn.get(),
+                                         reconnects_per_day=reconnects, margin_pct=margin, days_in_month=days)
+        except ValueError as e:
+            self.est_text.insert("1.0", f"Cannot estimate: {e}")
+            return
+        self.last_estimate = est
+        text = data_estimate.report(est)
+        self.est_text.insert("1.0", ("\n".join(notes) + "\n\n" if notes else "") + text)
+
+    def copy_estimate(self, what):
+        if not self.last_estimate:
+            self.estimate_data_use()
+        if not self.last_estimate:
+            return
+        self.clipboard_clear()
+        self.clipboard_append(str(data_estimate.month_mb(self.last_estimate)) if what == "mb" else data_estimate.report(self.last_estimate))
 
     def preview_json_now(self):
         payload, error = self.build_payload()

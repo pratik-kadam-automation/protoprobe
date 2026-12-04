@@ -121,9 +121,10 @@ SCREENS = {
         "summary": "The JSON message built from your live values, and the settings for publishing it over MQTT (client ID, QoS, TLS and so on).",
         "use_when": "When the values must leave this PC as JSON, for example to test a broker.",
         "needs": ["Tags included in the output JSON; for MQTT, a broker address and credentials."],
-        "steps": ["Edit the template or use the commissioning layout.", "Set the MQTT broker and options if you publish.", "Start All on Connections: the log shows each message built."],
+        "steps": ["Edit the template or use the commissioning layout.", "Press Estimate data use to see how much mobile data this JSON will use per message, day and month (up and down).", "Set the MQTT broker and options if you publish.", "Start All on Connections: the log shows each message built."],
         "watch": ["Use a separate MQTT client ID for tests. A test that reuses a production client ID can disconnect production.",
-                  "Turn the certificate check off only for a test broker."],
+                  "Turn the certificate check off only for a test broker.",
+                  "The data estimate is about plus or minus 20%: it counts the JSON, MQTT, TLS, TCP and (optionally) VPN overhead, not retransmissions. Type its monthly MB into the dashboard's Data usage page (Set plan) and compare it with the measured figure after a week."],
         "skip": "Optional: skip it if you do not publish data from ProtoProbe.",
     },
     "settings": {
