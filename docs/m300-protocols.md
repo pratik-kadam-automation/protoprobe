@@ -59,6 +59,34 @@ One column of flags, the same in both: `X` input relay, `Y` output relay, `M0` a
 The flag chooses where an area starts (`M0` against `M8000`), and the number is the offset inside it. No timer-value flag was seen.
 On Mitsubishi FX the X and Y numbers are written in **octal** (X0-X7, then X10): check the manual before turning them into decimal addresses.
 
+## The gateway's "Protocol" page: what it serves or sends upward (seen 2026-12-04)
+Everything above is how the gateway **reads a PLC** (the *Add node* dialog). The gateway also has a **Protocol** page where it turns the values it collected into a server or a report for
+other systems. A left-hand list (Modbus RTU, Modbus TCP, OPC UA, Json, BACnet, IEC104, IEC61850, HJ212, DNP3, SNMP; the list scrolls) selects a protocol; each has an on/off switch, a
+**Basic settings** block with an **apply** button, and (except Json) a **Node mapping table** with Add / Delete: the table says which collected value ("Source (slave)") appears under which
+name or address on this side. Source: screenshots of the pages, nothing else; defaults below are what the pages showed, not verified on a device. Only Modbus TCP, OPC UA, Json,
+BACnet, IEC104, IEC61850 and HJ212 were seen; Modbus RTU, DNP3 and SNMP were not.
+
+| Page | Basic settings seen (default value in brackets when one was shown) | Node mapping table columns |
+|---|---|---|
+| **Modbus TCP** | Protocol: Close / TCP Client / **TCP Server**; Local port (502); Maximum of client; Slave configuration: slave address (1), a 16-bit conversion setting, 32-bit integer byte order (AB CD), 32-bit float byte order (AB CD), 64-bit integer byte order (ABCDEFGH, shown as text) | ID, Position name, Source (slave), Data type, **Mapping address**, Read/Write status, Operation |
+| **OPC UA** | Server address (shown greyed out, the gateway's own); Local port (8001); Login enable (Disable / Enable: a user name and password appear when enabled); Communication encrypt enable (Disable / Enable); when encrypted, **Custom server information**: server URI, and server certificate, server key and client certificate files that live on the gateway | ID, Position name, Source (slave), Data type, Read/Write status, Operation (no address column: nodes are found by name) |
+| **Json** | A **Data control** table (Select channel, Public topic, Subscribe topic, Operation) and a text box with a **template of downlink data**: an object `rw_prot` with `Ver`, `dir` ("down"), `id`, `r_data` (a list of `{name}` to read) and `w_data` (a list of `{name, value}` to write) | none |
+| **BACnet** | Mode (BACnet MSTP, serial), Device ID, Serial port, MAC address, Maximum MAC of primary (127), Maximum frame count (1) | ID, Position name, Mapping address, Read/Write status, Operation |
+| **IEC104** | Server address (greyed); Local port (2404); COT size (2); K (12), W (8), T0 (30), T1 (15), T2 (10), T3 (20); Maximum connection (10) | ID, Position name, Source (slave), Data type, Read/Write status, Mapping address, **ASDU**, Operation |
+| **IEC61850** | Server address (greyed); Local port (102); IED name; Logic device name; Control mode (Direct / Select-before-operate, each with normal or enhanced security); Dataset enable; Control dataset (Din/Ain); Dataset content (DA); Report enable; Report period (1000); Report GI enable | ID, Position name, Logic device name, Logic node name, Source (slave), Data type, Read/Write status, **CDC type**, Operation |
+| **HJ212** | Protocol version (HJ 212-2005); MN code; password; pollutant (for example surface water quality monitoring); **plat config** (the platform it reports to): report enable, IP, port (8888), report cycle (10), timeout (10 s), retry count (10) | ID, Position name, Source (slave), Data type, Read/Write status, **factor code**, **suffix**, Operation |
+
+Notes for whoever uses this file:
+- **Direction.** On these pages the gateway is the *server* (Modbus TCP server, OPC UA server, IEC 104 server, IEC 61850 server, BACnet device) that a SCADA or another system polls, or, for HJ212 and Json, a *reporter*. A PLC is not involved.
+- **Read/Write status** exists on every table, and the Json template has a `w_data` (write) list. ProtoProbe is read-only (CLAUDE.md rule 5): nothing in ProtoProbe writes through these, and that stays so unless the owner changes the rule.
+- **Secrets.** The OPC UA page shows a login name and password and certificate paths. Those values (and the HJ212 password) are the owner's to set and change; they are not recorded here.
+- **HJ212** is the Chinese environmental-monitoring reporting standard (a "plat config" is the monitoring platform's address); it is only relevant for water or air monitoring sites.
+
+### What it could mean for ProtoProbe (ideas, none built)
+1. **Read the gateway as a device.** A gateway with its Modbus TCP, OPC UA or BACnet server switched on can be read by ProtoProbe's existing Modbus, OPC UA and BACnet drivers: that is a way to check what the gateway really publishes (names, scaling, 32-bit byte order) against the PLC. The byte-order settings above (AB CD for integers and floats) are the same words ProtoProbe's Modbus test screen offers (ABCD, CDAB, BADC, DCBA); the gateway's own wording may differ ("AB CD" against "ABCD"), so test, do not assume.
+2. **Settings as a checklist.** The commissioning wizard could tell the engineer which of these gateway pages to fill in for the chosen protocol (for example "OPC UA: local port, login, certificates, then map the nodes").
+3. **Later.** IEC 104, IEC 61850 and HJ212 have no driver; they matter only if a customer's SCADA needs them.
+
 ## Still to collect (priority order)
 FX5U_TCP and Q_TCP, S7_1200 / S7_1500 / S7-300 / S7-400, FINS_TCP, EtherNet/IP (Compactlogix), the Modbus_TCP device page (settings, not addresses), then S7_200 Smart,
 FX3U_ADP_TCP, FX3U_COM, FX5U_COM, FINS_COM, DLT-645-2007, h3_5u_tcp. For each: the full register dropdown, the data-type list, any byte/word-order setting, the device
