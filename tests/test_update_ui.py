@@ -44,6 +44,8 @@ class UpdateWindow(unittest.TestCase):
         self.mb.askyesno = self._orig
         self.app.destroy()
         gc.collect()
+        import tkinter
+        tkinter._default_root = self._saved_root
 
     def pump(self, win, until, seconds=5):
         end = time.time() + seconds
@@ -109,6 +111,8 @@ class StartupNotice(unittest.TestCase):
     def tearDown(self):
         self.app.destroy()
         gc.collect()
+        import tkinter
+        tkinter._default_root = self._saved_root
 
     def test_a_plain_app_never_asks_the_internet(self):
         import updater
@@ -125,6 +129,7 @@ class StartupNotice(unittest.TestCase):
         prefs.save(self.app.prefs_path, data)
         self.app.enable_update_check()
         self.assertIn("v99.0.0", self.app.status_labels["update"].cget("text"))
+        self.assertIn("click here", self.app.status_labels["update"].cget("text"))
         data["update_available"] = "v0.0.1"
         prefs.save(self.app.prefs_path, data)
         self.app.enable_update_check()
