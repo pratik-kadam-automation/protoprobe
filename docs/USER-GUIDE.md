@@ -210,17 +210,17 @@ Turns a Modbus TCP connection you have proved into the Node-RED import file for 
 
 ### Test lab
 
-A practice area on THIS laptop only: start a full Node-RED (any node, dashboards), a local MQTT broker and Grafana if you have installed them, run a simulated PLC, and check MQTT.
+A practice area on THIS laptop only: start a full Node-RED (any node, dashboards), a local MQTT broker (built in: nothing to install) and Grafana, run a simulated PLC, and check MQTT.
 
 **Use it:** To explore Node-RED, rehearse a flow before it goes to a gateway, or practise without a machine.
 
 **You need:**
-- Optional: Node.js and Node-RED, Mosquitto, Grafana installed on this laptop (ProtoProbe installs nothing).
+- Nothing for the MQTT broker and the simulated PLC. For Node-RED and Grafana press Set up for me (internet, asks first, goes into ProtoProbe's own lab folder, no administrator rights), or use ones you installed.
 
 **Steps:**
 1. Start the simulated PLC and press Add it as a connection, then read it like a real PLC.
 2. Build a flow on the Node-RED flow tab and press Copy lab flow: it points at the simulated PLC and the local broker only.
-3. Start Mosquitto and Node-RED here, open Node-RED in the browser, Import > Clipboard, paste, Deploy.
+3. Press Start on the broker and on Node-RED: Node-RED's page opens in its own window by itself when it is ready. Import > Clipboard, paste, Deploy.
 4. Use MQTT check to listen on protoprobe-lab/# and see the flow's messages arrive.
 
 **Watch out:**

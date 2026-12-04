@@ -34,7 +34,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.6.0"
+APP_VERSION = "0.6.1"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -415,6 +415,21 @@ def discover_db_numbers_sync(conn, max_db, out_queue=None, errors=None):
         return found
 
     return asyncio.run(run_probe())
+
+
+def doctor_not_for(protocol, ip=""):
+    """Plain words for why the Connection doctor does not run on the selected connection, and what to use instead."""
+    if protocol == "mc_protocol_3e":
+        return "This connection has no IP address, which the doctor needs. Edit the connection and type the PLC's IP."
+    if protocol == "s7comm":
+        return ("The Connection doctor only checks Mitsubishi (MC / SLMP) connections, and the row you selected is Siemens S7.\n\n"
+                "For a Siemens PLC use:\n"
+                " - Read a Value: it reads one address and says in words why a read is refused (PUT/GET off, optimized block, wrong rack/slot).\n"
+                " - Capture traffic: it shows whether the PLC answers the S7 connect request (run ProtoProbe as administrator).\n"
+                " - Find my PLC: to check that the IP is the PLC.\n\n"
+                "To use the doctor, select a Mitsubishi row first.")
+    return ("The Connection doctor only checks Mitsubishi (MC / SLMP) connections; the row you selected is a different type.\n\n"
+            "Use Read a Value and Capture traffic for this connection, or select a Mitsubishi row to use the doctor.")
 
 
 def hidden_subprocess_kwargs(platform=None):
@@ -2565,7 +2580,7 @@ class ConnectionsScreen(ttk.Frame):
         conn = self.app.connections[sel[0]]
         ip = conn.interface.get("ip")
         if conn.protocol != "mc_protocol_3e" or not ip:
-            messagebox.showinfo("Connection doctor", "The doctor checks Mitsubishi MC / SLMP connections (it needs an IP address).")
+            messagebox.showinfo("Connection doctor", doctor_not_for(conn.protocol, ip))
             return
         import doctor
         win = tk.Toplevel(self)
