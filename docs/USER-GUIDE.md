@@ -136,6 +136,30 @@ A ModScan-style Modbus tester (TCP over Ethernet or RTU over a serial line): see
 
 ## Commission
 
+### Guided checklist
+
+A step-by-step list for a visit to a machine: safety and permission, find the PLC, confirm communication, machine questions, photos and notes as evidence, a good-enough check and a final check before you leave.
+
+**Use it:** At the start of a commissioning visit, and again before you leave site.
+
+**You need:**
+- Nothing to start. Some steps open other screens (Connections, Commissioning).
+
+**Steps:**
+1. Read the safety lines at the top and confirm permission (step 0).
+2. Open a step: it says what to do, why and how. Press Go to the next step to jump to the first one still pending.
+3. Mark each step Done or Skip it with a reason in the notes.
+4. Use the big clock in the evidence step so photos and clips can be matched to PLC time.
+5. Use the phone-log buttons to stamp stops, restarts, product and tool changes with the laptop time.
+6. Before you leave, tick or explain every good-enough and final-check line, then Copy or Save the site report.
+
+**Watch out:**
+- Nothing is ticked for you: the line 'The app noticed' only shows what ProtoProbe saw.
+- Never use dummy, test or guessed values: an unknown tag stays Unknown.
+- Your notes and the customer / machine names stay on this PC (guided.json next to the workspace) unless you send the site report.
+
+**Can I skip it?** Optional: the other screens work without it. It is the recommended order for a new machine.
+
 ### Commissioning
 
 A guided wizard that finds each signal's address and proves it against the machine's HMI, then exports a commissioning pack for the dashboard.
@@ -155,6 +179,57 @@ A guided wizard that finds each signal's address and proves it against the machi
 - Practice mode uses a simulated PLC: it needs no hardware and is the safe way to learn the wizard.
 
 **Can I skip it?** Skip it if you only need to read values or diagnose a link.
+
+### Node-RED flow
+
+Turns a Modbus TCP connection you have proved into the Node-RED import file for a PUSR M300 gateway. The dashboard builds the file, so the standard node bodies stay private.
+
+**Use it:** After the values read correctly and match the machine's screen, when you want to put the same reading on the gateway.
+
+**You need:**
+- A Modbus TCP connection with tags that read correctly.
+- The four IDs on the Commissioning screen (client, deployment, gateway, machine).
+- The laptop on the VPN, the dashboard address, and the flow code from the owner (the owner must have switched the service on).
+
+**Steps:**
+1. Pick the connection. The first Modbus TCP connection is picked for you.
+2. Check the IDs line. Fill any empty ID on the Commissioning screen.
+3. Set each tag's kind: measurement (default), counter (only goes up) or state (on / off).
+4. Type the dashboard address and the flow code, press Build flow.
+5. Read the summary: tags read, tags skipped and why, node types used.
+6. Copy flow, then in the gateway's Node-RED: Import > Clipboard, paste, Import. Set the MQTT broker and a unique client ID.
+
+**Watch out:**
+- Only Modbus TCP is built. Other PLCs are refused with the reason.
+- A tag the flow cannot read is listed as NO with the reason: it is never guessed.
+- Nothing is written to a PLC or a gateway from here, and the flow holds no test or dummy value.
+- Not run on a real gateway by ProtoProbe: use a test gateway first and compare one value with the machine's screen.
+- The flow code is never remembered. Never reuse a production MQTT client ID on a test gateway.
+
+**Can I skip it?** Skip it if you configure the gateway by hand or use the dashboard's Commissioning page.
+
+### Test lab
+
+A practice area on THIS laptop only: start a full Node-RED (any node, dashboards), a local MQTT broker and Grafana if you have installed them, run a simulated PLC, and check MQTT.
+
+**Use it:** To explore Node-RED, rehearse a flow before it goes to a gateway, or practise without a machine.
+
+**You need:**
+- Optional: Node.js and Node-RED, Mosquitto, Grafana installed on this laptop (ProtoProbe installs nothing).
+
+**Steps:**
+1. Start the simulated PLC and press Add it as a connection, then read it like a real PLC.
+2. Build a flow on the Node-RED flow tab and press Copy lab flow: it points at the simulated PLC and the local broker only.
+3. Start Mosquitto and Node-RED here, open Node-RED in the browser, Import > Clipboard, paste, Deploy.
+4. Use MQTT check to listen on protoprobe-lab/# and see the flow's messages arrive.
+
+**Watch out:**
+- Everything here is SIMULATION: the values are made up and must never be mistaken for a real reading.
+- The lab Node-RED and broker only answer on this laptop (127.0.0.1).
+- A test message is only sent to a broker on this laptop, on a protoprobe-lab/ topic. Against any other broker MQTT check only listens.
+- Use a client ID that no real gateway uses: lab client IDs are random and start with protoprobe-lab-.
+
+**Can I skip it?** Optional. Skip it when you are on site with the real machine.
 
 ### Evidence
 
@@ -313,6 +388,14 @@ Usual causes:
 
 What to do:
 - Right-click ProtoProbe > Run as administrator. Start the capture, then do the read, then Stop. Use Connection doctor if you cannot run as administrator.
+
+### Capture shows only this PC's traffic, not the PLC talking to another device
+
+Usual causes:
+- A PC on a switched network only receives its own traffic and broadcasts; on Wi-Fi a normal adapter does the same (monitor mode depends on adapter and driver).
+
+What to do:
+- Capture on one of the two devices, or use the switch's mirror (SPAN) port or a network tap, then open the saved capture file with Open a capture file.
 
 ### Windows SmartScreen warns when starting
 

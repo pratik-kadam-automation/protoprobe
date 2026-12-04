@@ -1,0 +1,255 @@
+{
+  "contract": "guided-checklist/1",
+  "date": "2026-12-04",
+  "event_buttons": [
+    "Stop",
+    "Restart",
+    "Product change",
+    "Tool change",
+    "Alarm",
+    "Shift start",
+    "Shift end"
+  ],
+  "items": {
+    "final": [
+      {
+        "key": "vpn",
+        "text": "VPN works from the office (someone there confirmed the connection)"
+      },
+      {
+        "key": "flowing",
+        "text": "Data is flowing to the dashboard (latest values updating, no stale timestamps)"
+      },
+      {
+        "key": "stored",
+        "text": "Evidence (photos, clips, audio, logs) is uploaded or safely stored, and the phone clock offset is noted"
+      },
+      {
+        "key": "no_test",
+        "text": "No test or dummy flows, inject nodes or hard-coded values are active on the gateway"
+      },
+      {
+        "key": "traced",
+        "text": "Every dashboard value traces back to a real PLC tag"
+      },
+      {
+        "key": "thresholds",
+        "text": "Logic rules (such as 'below 50 = stopped') were checked against real data: the live value can actually cross the threshold"
+      }
+    ],
+    "good_enough": [
+      {
+        "key": "run_stop",
+        "text": "At least one RUNNING and one STOPPED state (HMI and machine side)"
+      },
+      {
+        "key": "alarm",
+        "text": "At least one alarm"
+      },
+      {
+        "key": "change",
+        "text": "At least one product change or tool change (if one happens during the visit)"
+      },
+      {
+        "key": "plates",
+        "text": "Nameplate, PLC label and alarm list captured"
+      },
+      {
+        "key": "clock",
+        "text": "Clock sync shown in each batch of photos or clips"
+      }
+    ]
+  },
+  "no_dummy": "Only real values from the PLC or machine. Never send a demo, test, dummy, random, default or assumed value to the gateway, the broker or the dashboard. An unknown or unreadable tag is marked Unknown and nothing is sent for it. A missing value is better than a wrong one.",
+  "safety": [
+    "Stay clear of guards, moving parts and live panels. Do not open panels and do not film or touch live terminals.",
+    "Ask the site's permission BEFORE photos, video or audio. Some plants allow no phones at all: then use HMI screenshots, notes and PLC data only.",
+    "Get the customer's okay (a message or a signed line is enough) to record video or audio on the shop floor, and tell them where the files are stored and who can see them. Avoid faces."
+  ],
+  "steps": [
+    {
+      "how": [
+        "Tell the customer's contact what you will photograph or record and where the files go.",
+        "If phones are not allowed, tick this step and use the no-phone route: HMI screenshots, notes and PLC data.",
+        "Write who gave permission and how (message, signed line, verbal) in the notes."
+      ],
+      "key": "safety",
+      "kind": "safety",
+      "title": "0. Safety and permission (do this first)",
+      "what": "Read the safety lines above and confirm you have permission for photos, video and audio.",
+      "why": "Plants have rules, and operators' voices and faces are personal. Nothing else on this list is worth a safety or trust problem."
+    },
+    {
+      "fallback": [
+        "Check the HMI's network settings and the PLC's own display or label.",
+        "Check the managed switch's port list and ARP table, or the router's DHCP list.",
+        "Ask the customer's maintenance or IT person, or the machine OEM, for the IP.",
+        "Call the office (phone or VPN). Do not keep guessing alone for hours."
+      ],
+      "how": [
+        "Ask whether a SCADA is running on site: look at which devices it connects to.",
+        "Check the electrical drawing or panel documents for the PLC IP.",
+        "Check the PLC program's hardware configuration.",
+        "Optional: scan the subnet for the usual PLC ports (102 Siemens S7, 502 Modbus, 44818 EtherNet/IP, 4840 OPC UA): Connections > Find my PLC."
+      ],
+      "key": "find_ip",
+      "open": "connections",
+      "open_label": "Open Connections (Find my PLC)",
+      "title": "1. Find the PLC IP (aim: within about 1 hour)",
+      "what": "Get the PLC's IP address, make / model and protocol.",
+      "why": "Every later step needs a working address. Do not keep guessing alone for hours."
+    },
+    {
+      "how": [
+        "Add the connection (PLC type first: the app warns when a tag list is from another PLC family).",
+        "Read one value: Connections > Read a Value.",
+        "If it fails: run Connection doctor (Mitsubishi) or Capture traffic (as administrator) and read the plain-words verdict.",
+        "As soon as it reads, start logging every readable address in the background so the waiting time is used (Scan for Live Tags, or Live values > Start All)."
+      ],
+      "key": "comms",
+      "open": "connections",
+      "open_label": "Open Connections",
+      "title": "2. Confirm communication",
+      "what": "Connect, read a few addresses and see a clear communication OK / not OK.",
+      "why": "Proves the address, port, rack/slot and PLC settings before any logging or evidence work."
+    },
+    {
+      "how": [
+        "Machine type and process, upstream and downstream machines.",
+        "What counts as running / idle / breakdown.",
+        "Which alarms stop the machine, which are warnings, which mean a tool change.",
+        "Stop reasons, product changes, shift timings, and what product is running now."
+      ],
+      "key": "questions",
+      "open": "commission",
+      "open_label": "Open Commissioning",
+      "title": "3. Machine questions",
+      "what": "Answer the short machine questions (about ten, the same every time).",
+      "why": "They say what 'running', 'idle' and 'breakdown' mean on THIS machine, which decides which signals are OEE candidates."
+    },
+    {
+      "how": [
+        "Priority 1: one HMI photo while the machine runs and one right after it stops.",
+        "Priority 2: machine side: sensors, beacon / stack lamp, guard doors, push buttons, selector switches.",
+        "Priority 3: one photo per state: running, stopped, each alarm, product change, tool change.",
+        "Priority 4: the alarm list / alarm screen whenever an alarm is active.",
+        "If a sensor cannot be photographed, photograph the HMI and say aloud what the machine is doing.",
+        "Time sync: put the big clock below on the laptop screen in the FIRST photo (or the first 2 seconds of a clip) of each batch, then walk to the machine without stopping the recording.",
+        "A photo is one moment: use a short clip (about 1 minute) when the change is fast (an alarm appearing, a cycle start, a product change).",
+        "For each photo note the machine state, for example 'machine stopped now'. Several photos over the session, in different states."
+      ],
+      "key": "evidence",
+      "kind": "clock",
+      "title": "4. Evidence capture (photos first)",
+      "what": "Photograph the HMI and the machine in different states; keep the clock in the first photo of each batch.",
+      "why": "The change between 'HMI running' and 'HMI stopped' is what is later matched to a bit that flipped in the PLC."
+    },
+    {
+      "how": [
+        "Machine nameplate.",
+        "PLC model label.",
+        "Each electrical drawing page with IP addresses or an I/O list."
+      ],
+      "key": "nameplates",
+      "title": "5. Nameplates and drawings",
+      "what": "Photograph the machine nameplate, the PLC model label and any electrical drawing page showing PLC IPs or I/O lists.",
+      "why": "Quick to do and saves a lot of guessing later."
+    },
+    {
+      "how": [
+        "Alarm list (active).",
+        "Alarm history screen."
+      ],
+      "key": "alarms",
+      "title": "6. Alarm list and alarm history",
+      "what": "Photograph or screenshot the HMI alarm list and the alarm history screen.",
+      "why": "Gives alarm names and codes without asking anyone to type them."
+    },
+    {
+      "how": [
+        "Record close to the speaker, away from machine noise: noise hurts accuracy more than the language does.",
+        "Languages can be mixed (Hindi, Marathi, Tamil, Punjabi, English). Ask for the original-language transcript plus an English translation, and check machine words yourself.",
+        "Keep your own spoken labels short and in English where possible, for example 'machine stopped now'."
+      ],
+      "key": "voice",
+      "title": "7. Operator voice note (about 1 minute)",
+      "what": "Record the operator explaining the common stops in his own words. Only with permission (step 0).",
+      "why": "Why it stops, what he does, what a tool change looks like. A transcript can be attached to the machine record."
+    },
+    {
+      "how": [
+        "Press the button right when it happens (the time is the laptop's, with seconds).",
+        "Add a short note if it helps. The list is saved with your progress."
+      ],
+      "key": "phone_log",
+      "kind": "events",
+      "title": "8. Phone log for shifts and changeovers",
+      "what": "Stamp events with the laptop time: stop, restart, product change, tool change, alarm.",
+      "why": "A tag change later needs a time to be matched to. The laptop clock is the reference."
+    },
+    {
+      "how": [
+        "Resolution 720p HD (1280x720); frame rate 30 fps or lower, never 60.",
+        "iPhone: Settings > Camera > Record Video: 720p HD at 30 fps; Settings > Camera > Formats: Most Compatible.",
+        "Android: Camera app > Settings > Video size: HD 720p, 30 fps; switch off HEVC / high efficiency video if you can.",
+        "Menu names differ by brand. Keep the phone steady; if text is not readable, move closer instead of raising resolution.",
+        "About 1 to 2 minutes of 720p/30 fps is roughly 50 to 150 MB. Keep clips under 5 minutes; store on the laptop first and upload later."
+      ],
+      "key": "phone_settings",
+      "title": "9. Phone recording settings (before you record)",
+      "what": "Set the phone to 720p, 30 fps or lower, most-compatible format, so files stay small.",
+      "why": "4K or 1080p 60 fps files are huge and slow to move. Text and lamps are readable at 720p if you stand close."
+    },
+    {
+      "how": [
+        "Type the customer and machine, press Create. Nothing is uploaded; the folders are on this PC."
+      ],
+      "key": "folders",
+      "kind": "folders",
+      "title": "10. Evidence folders",
+      "what": "Create the folder tree customer / machine / date with photos, clips, audio and logs inside.",
+      "why": "Everything for one visit in one place, named the same way every time."
+    },
+    {
+      "how": [
+        "Tick or explain every line."
+      ],
+      "items_key": "good_enough",
+      "key": "good_enough",
+      "kind": "items",
+      "title": "11. Good-enough check (do I have enough evidence?)",
+      "what": "Tick what you have. If something is missing, write why (for example 'no product change during the visit').",
+      "why": "Better to find a gap now than after leaving site."
+    },
+    {
+      "how": [
+        "Someone in the office confirms the VPN connection works before you leave."
+      ],
+      "key": "vpn_left",
+      "title": "12. VPN left on site",
+      "what": "Leave the VPN working so deeper analysis and the remaining configuration can be done from the office.",
+      "why": "You are not stuck alone, and nobody needs to travel for a small change."
+    },
+    {
+      "how": [
+        "Tick or explain every line."
+      ],
+      "items_key": "final",
+      "key": "final",
+      "kind": "items",
+      "title": "13. Final check before leaving site",
+      "what": "Confirm the data really flows and nothing test-related is left running.",
+      "why": "A forgotten test value looks like live data and has fooled people before."
+    },
+    {
+      "how": [
+        "Use the notes box. These notes are collected to improve the guide."
+      ],
+      "key": "feedback",
+      "title": "14. Feedback after the site (2 minutes)",
+      "what": "Write what was missing, what took longest, and what this guide did not cover.",
+      "why": "The guide improves with every visit."
+    }
+  ],
+  "version": "0.1"
+}

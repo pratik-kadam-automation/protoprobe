@@ -145,3 +145,13 @@ class Window(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BarePort(unittest.TestCase):
+    def test_address_without_a_port_uses_3000(self):
+        import flow_client
+        for mod in (ss, flow_client):
+            self.assertTrue(mod.endpoint("10.1.2.3").startswith("http://10.1.2.3:3000/api/"))
+            self.assertTrue(mod.endpoint("10.1.2.3/").startswith("http://10.1.2.3:3000/api/"))
+            self.assertTrue(mod.endpoint("10.1.2.3:8080").startswith("http://10.1.2.3:8080/api/"))
+            self.assertTrue(mod.endpoint("https://dash.example").startswith("https://dash.example/api/"))   # a typed scheme is respected

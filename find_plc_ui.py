@@ -10,17 +10,17 @@ import themes
 
 
 class FindPlcWindow(tk.Toplevel):
-    def __init__(self, app, adapters, scan_fn, add_fn, check_fn=find_plc.check_mitsubishi):
+    def __init__(self, app, adapters, scan_fn, add_fn, check_fn=find_plc.check_mitsubishi, vendor_fn=None):
         """adapters: [(ip, mask)] of this PC; scan_fn(prefix, start, end, progress, stop) -> result dict; add_fn(name_hint, suggestion) -> the new name;
         check_fn(ip) -> an SLMP result or None."""
         super().__init__(app)
-        self.app, self.scan_fn, self.add_fn, self.check_fn = app, scan_fn, add_fn, check_fn
+        self.app, self.scan_fn, self.add_fn, self.check_fn, self.vendor_fn = app, scan_fn, add_fn, check_fn, vendor_fn
         self.q = queue.Queue()
         self.stop = threading.Event()
         self.devices = []
         self.title("Find my PLC")
-        self.geometry("760x600")
-        self.minsize(640, 480)
+        self.geometry("980x620")
+        self.minsize(760, 480)
         self.transient(app)
         body = ttk.Frame(self, padding=12)
         body.pack(fill="both", expand=True)
@@ -39,11 +39,14 @@ class FindPlcWindow(tk.Toplevel):
         self.status = ttk.Label(body, text="" if first else "This PC has no usable network address yet: connect the cable or Wi-Fi, or type the first three numbers.",
                                 wraplength=720, justify="left", foreground=themes.colour("muted"))
         self.status.pack(anchor="w")
-        cols = ("ip", "vendor", "ports", "looks")
+        cols = ("status", "name", "ip", "vendor", "mac", "ports", "looks")
         self.tree = ttk.Treeview(body, columns=cols, show="headings", height=8, selectmode="browse")
-        for c, t, w in (("ip", "Address", 110), ("vendor", "Vendor", 150), ("ports", "Open ports", 120), ("looks", "What it looks like", 330)):
+        for c, t, w in (("status", "", 24), ("name", "Name", 130), ("ip", "IP", 105), ("vendor", "Manufacturer", 190), ("mac", "MAC address", 125),
+                        ("ports", "Open ports", 90), ("looks", "What it looks like", 300)):
             self.tree.heading(c, text=t)
-            self.tree.column(c, width=w, stretch=(c == "looks"))
+            self.tree.column(c, width=w, stretch=(c == "looks"), anchor="center" if c == "status" else "w")
+        self.tree.tag_configure("proven", foreground=themes.colour("ok"))
+        self.tree.tag_configure("plc", foreground=themes.colour("accent"))
         self.tree.pack(fill="both", expand=True, pady=(8, 4))
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self.show_selected())
         self.detail = tk.Text(body, height=7, wrap="word", state="disabled")
@@ -54,6 +57,9 @@ class FindPlcWindow(tk.Toplevel):
         self.add_btn.pack(side="left")
         self.mitsu_btn = ttk.Button(row, text="Check for Mitsubishi", command=self.check_mitsubishi, state="disabled")
         self.mitsu_btn.pack(side="left", padx=6)
+        if self.vendor_fn:
+            self.vendor_btn = ttk.Button(row, text="Get vendor names", command=self.get_vendors)
+            self.vendor_btn.pack(side="left", padx=6)
         ttk.Button(row, text="Close", command=self.destroy).pack(side="right")
         self.protocol("WM_DELETE_WINDOW", self.destroy)
         self.after(150, self._poll)
@@ -104,13 +110,36 @@ class FindPlcWindow(tk.Toplevel):
         self.devices = result["devices"]
         for i, d in enumerate(self.devices):
             top = d["suggestions"][0]
-            self.tree.insert("", "end", iid=str(i), values=(d["ip"], d["vendor"] or "", ", ".join(map(str, d["open_ports"])) or "-", top["title"]))
+            self.tree.insert("", "end", iid=str(i), values=self._values(d), tags=self._tags(d))
         found = sum(1 for d in self.devices if any(s["can_add"] for s in d["suggestions"]))
         self.status.configure(text=(f"Done: {len(self.devices)} device(s) answered, {found} look like something ProtoProbe can read. Click one for details."
                                     if self.devices else "Nothing answered. Check the cable, that this PC is on the PLC's network (same first three numbers), "
                                                          "and that the first three numbers above are right.")
                               + (f" {result['skipped']} more were not looked at (only the first {find_plc.MAX_HOSTS} are checked)." if result["skipped"] else ""),
                               foreground=themes.colour("ok" if found else "warn"))
+
+    @staticmethod
+    def _values(d):
+        dot = "\u25cf" if d["status"] == "Answers ping" else "\u25cb"            # filled = answers ping, hollow = only in the ARP table
+        return (dot, d.get("name", ""), d["ip"], d["vendor"] or "", d["mac"] or "", ", ".join(map(str, d["open_ports"])) or "-", d["suggestions"][0]["title"])
+
+    @staticmethod
+    def _tags(d):
+        if d.get("slmp") or any(s["proven"] for s in d["suggestions"]):
+            return ("proven",)
+        return ("plc",) if any(s["can_add"] for s in d["suggestions"]) else ()
+
+    def get_vendors(self):
+        self.vendor_btn.configure(state="disabled")
+        self.status.configure(text="Downloading the IEEE vendor list (one file, nothing about this PC is sent)...", foreground=themes.colour("muted"))
+        self._run(self.vendor_fn, "vendors")
+
+    def _on_vendors(self, value, exc):
+        self.vendor_btn.configure(state="normal")
+        if exc is not None or not value or value[1]:
+            self.status.configure(text=(str(exc) if exc else value[1]) or "No answer.", foreground=themes.colour("fail"))
+            return
+        self.status.configure(text=f"Vendor list saved ({value[0]} entries). Press Find my PLC again to see the manufacturer names.", foreground=themes.colour("ok"))
 
     def selected(self):
         sel = self.tree.selection()
@@ -165,6 +194,6 @@ class FindPlcWindow(tk.Toplevel):
         d["slmp"] = slmp
         d["suggestions"] = find_plc.suggest(d["ip"], d["open_ports"], slmp, "")
         i = self.devices.index(d)
-        self.tree.item(str(i), values=(d["ip"], d["vendor"] or "", ", ".join(map(str, d["open_ports"])) or "-", d["suggestions"][0]["title"]))
+        self.tree.item(str(i), values=self._values(d), tags=self._tags(d))
         self.show_selected()
         self.status.configure(text="It answered. Click Add as connection.", foreground=themes.colour("ok"))

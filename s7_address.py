@@ -64,3 +64,31 @@ def build_tag(name, area, width, db, byte, bit=0, data_type=None, scale=1.0, off
     if unit:
         tag["unit"] = unit
     return tag
+
+
+_TEXT = __import__("re").compile(r"^%?(?:(DB)(\d+)\.)?(?:(DB)([XBWD])(\d+)(?:\.([0-7]))?|(I|Q|M)([BWD])?(\d+)(?:\.([0-7]))?)$")
+
+
+def parse(text, default_db=1):
+    """'I0.1', 'M0.2', '%Q0.5', 'MW10', 'MD60', 'DB1.DBW60', 'DB1.DBX4.2', and a bare 'DBW60' / 'DW60' (uses default_db) -> (area, width, db, byte, bit).
+    Raises ValueError with a plain message when the text is not a Siemens address."""
+    t = (text or "").strip().upper().replace(" ", "")
+    t = t.replace("DW", "DBW", 1) if t.startswith("DW") else t
+    m = _TEXT.match(t)
+    if not m:
+        raise ValueError(f'"{text}" is not a Siemens address. Examples: I0.1, Q0.5, M0.2, MW10, MD60, DB1.DBW60, DB1.DBX4.2')
+    if m.group(4):                                                     # a data-block address
+        db = int(m.group(2)) if m.group(2) else int(default_db)
+        width = {"X": "bit", "B": "byte", "W": "word", "D": "dword"}[m.group(4)]
+        byte, bit = int(m.group(5)), int(m.group(6) or 0)
+        if width == "bit" and m.group(6) is None:
+            raise ValueError("A bit address needs the bit number, for example DB1.DBX4.2")
+        return "DB", width, db, byte, bit
+    area, letter, byte, bit = m.group(7), m.group(8), int(m.group(9)), m.group(10)
+    if letter is None:
+        if bit is None:
+            raise ValueError(f'"{text}" needs a bit number (I0.1) or a width (IW, IB, ID)')
+        return area, "bit", 1, byte, int(bit)
+    if bit is not None:
+        raise ValueError(f'"{text}": a byte, word or dword address has no bit number')
+    return area, {"B": "byte", "W": "word", "D": "dword"}[letter], 1, byte, 0

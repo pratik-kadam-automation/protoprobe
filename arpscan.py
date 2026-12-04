@@ -66,6 +66,49 @@ def read_arp_table(platform=None, runner=None, hidden_kwargs=None):
         return []
 
 
+# Three vendors read from the owner's own scanner screenshot (Advanced IP Scanner, same MAC prefixes), so a Siemens PLC is named even before the full IEEE list is
+# downloaded. Everything else comes from the IEEE list (Find my PLC > Get vendor names, or put oui.csv in the workspace folder).
+SEED_OUI = {"286336": "Siemens AG", "E0DCA0": "Siemens Industrial Automation Products Ltd Chengdu", "645D86": "Intel Corporate"}
+OUI_URL = "https://standards-oui.ieee.org/oui/oui.csv"
+FULL_LIST_MIN = 1000
+
+
+def oui_is_full(oui):
+    return len(oui or {}) >= FULL_LIST_MIN
+
+
+def oui_with_seed(oui):
+    return {**SEED_OUI, **(oui or {})}
+
+
+def download_oui(dest, fetch=None, url=OUI_URL):
+    """Download the IEEE vendor list (one public GET, nothing about this PC is sent) to dest. Returns (entries, error_text). The file is checked before it replaces
+    an older one, so a failed or broken download never leaves a half file."""
+    try:
+        if fetch is None:
+            import urllib.request
+            req = urllib.request.Request(url, headers={"User-Agent": "ProtoProbe"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                data = r.read(20_000_000)
+        else:
+            data = fetch(url)
+    except Exception as exc:
+        return 0, f"Could not download the vendor list ({exc}). It needs internet access: the plant network may not have it."
+    tmp = dest + ".part"
+    try:
+        os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+        with open(tmp, "wb") as f:
+            f.write(data)
+        n = len(load_oui(tmp))
+        if n < FULL_LIST_MIN:
+            os.remove(tmp)
+            return 0, "The downloaded file does not look like the IEEE vendor list, so it was not used."
+        os.replace(tmp, dest)
+        return n, ""
+    except OSError as exc:
+        return 0, f"Could not save the vendor list: {exc}"
+
+
 def load_oui(path):
     """{ 'AABBCC': 'Organisation' } from the IEEE oui.csv (Registry,Assignment,Organization Name,Organization Address); {} if there is no such file."""
     table = {}
@@ -103,9 +146,9 @@ def merge(pinged, arp, oui, prefix):
     rows = []
     for ip in sorted(set(ip for ip, ok in pinged.items() if ok) | {ip for ip in by_ip if ip.startswith(prefix)}, key=lambda s: tuple(int(p) for p in s.split("."))):
         mac = by_ip.get(ip, "")
-        org = vendor_of(mac, oui) if mac else ""
+        org = vendor_of(mac, oui_with_seed(oui)) if mac else ""
         rows.append({"ip": ip, "status": "Answers ping" if pinged.get(ip) else "ARP only: does not answer ping", "mac": mac,
-                     "vendor": org or ("(no vendor list)" if mac and not oui else ("(unknown)" if mac else "")), "hint": hint_for_vendor(org)})
+                     "vendor": org or ("(not in the vendor list)" if mac and oui_is_full(oui) else ("(unknown: get the vendor list)" if mac else "")), "hint": hint_for_vendor(org)})
     return rows
 
 

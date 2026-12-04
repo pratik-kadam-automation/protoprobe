@@ -54,7 +54,7 @@ class SendDiagnosticsWindow(tk.Toplevel):
         self.after(150, self._poll)
 
     def _saved_address(self):
-        return prefs.load(self.app.prefs_path)["support_url"] if self.app.prefs_path else ""
+        return prefs.dashboard_default(self.app.prefs_path)
 
     def refresh(self):
         self.text.configure(state="normal")
@@ -75,6 +75,7 @@ class SendDiagnosticsWindow(tk.Toplevel):
         except ValueError as exc:
             self.status.configure(text=str(exc), foreground=themes.colour("fail"))
             return
+        prefs.remember_dashboard(self.app.prefs_path, address)        # typed once, even if this send fails
         self.send_btn.configure(state="disabled")
         self.status.configure(text="Sending...", foreground=themes.colour("muted"))
 
@@ -97,10 +98,6 @@ class SendDiagnosticsWindow(tk.Toplevel):
             return
         if kind == "ok":
             self.status.configure(text=f"Sent. The report number is {value}; tell the owner.", foreground=themes.colour("ok"))
-            if self.app.prefs_path:                         # remember the address (not the code)
-                d = prefs.load(self.app.prefs_path)
-                d["support_url"] = self.address.get().strip()
-                prefs.save(self.app.prefs_path, d)
         else:
             self.status.configure(text=value, foreground=themes.colour("fail"))
             self._sync()

@@ -102,14 +102,15 @@ class ModbusDriver(BaseDriver):
         return results
 
     async def _read(self, register_type, address, count, unit_id):
-        if register_type == "holding":
-            return await self.client.read_holding_registers(
-                address, count, slave=unit_id
-            )
-        if register_type == "input":
-            return await self.client.read_input_registers(
-                address, count, slave=unit_id
-            )
-        if register_type == "coil":
-            return await self.client.read_coils(address, count, slave=unit_id)
+        fn = {"holding": "read_holding_registers", "input": "read_input_registers", "coil": "read_coils"}.get(register_type)
+        if fn is None:
+            raise ValueError(f"Unsupported register_type: {register_type}")
+        call = getattr(self.client, fn)
+        try:
+            # pymodbus 3.10+ names the unit "device_id"; older versions call it "slave"
+            return await call(address, count=count, device_id=unit_id)
+        except TypeError as exc:
+            if "device_id" not in str(exc):
+                raise
+            return await call(address, count=count, slave=unit_id)
         raise ValueError(f"Unsupported register_type: {register_type}")
