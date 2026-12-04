@@ -115,14 +115,25 @@ def network_hint(plc_ip, adapters):
             f"(xxx different from the PLC's last number) with mask 255.255.255.0, then try again.")
 
 
-def _adapter_kind(name):
+def _adapter_kind(name, description=""):
+    """Kind from the adapter's name and, when known, its driver description (`ipconfig /all`: a TAP adapter is called just "Local Area Connection",
+    only the description says "TAP-Windows Adapter V9")."""
+    k = _kind_of(name)
+    if k in ("Ethernet", "Other") and description:
+        k2 = _kind_of(description)
+        if k2 not in ("Other",) and not (k == "Ethernet" and k2 == "Ethernet"):
+            return k2
+    return k
+
+
+def _kind_of(name):
     low = (name or "").lower()
+    if "*" in low:  # Windows names its hidden Wi-Fi Direct / virtual adapters "Local Area Connection* 10"
+        return "Virtual"
     if any(w in low for w in ("wi-fi", "wifi", "wlan", "wireless", "wlp", "wlan")):
         return "Wi-Fi"
     if any(w in low for w in ("openvpn", "tap", "tun", "wireguard", "vpn")):
         return "VPN"
-    if "*" in low:  # Windows names its hidden Wi-Fi Direct / virtual adapters "Local Area Connection* 10"
-        return "Virtual"
     if any(w in low for w in ("vethernet", "wsl", "hyper-v", "virtual", "docker", "vmware", "vbox", "bluetooth")):
         return "Virtual"
     if any(w in low for w in ("ethernet", "local area", "eth", "enp", "eno")):
@@ -136,7 +147,9 @@ def parse_ipconfig_named(text):
     block = []
     def flush():
         for ip, mask in parse_ipconfig("\n".join(block)):
-            out.append({"name": name, "ip": ip, "mask": mask, "kind": _adapter_kind(name)})
+            m = re.search(r"^\s*Description[ .]*:[ \t]*(\S.*)$", "\n".join(block), re.M)
+            desc = m.group(1).strip() if m else ""
+            out.append({"name": name, "ip": ip, "mask": mask, "kind": _adapter_kind(name, desc), "description": desc})
     for line in (text or "").splitlines():
         if line.strip() and not line.startswith((" ", "\t")):
             flush()
@@ -163,7 +176,7 @@ def named_adapters(runner=None, hidden_kwargs=None, platform=None):
     """This PC's network adapters with a name and a kind (Wi-Fi / Ethernet / VPN / Virtual), for the capture screen's list. [] if unreadable."""
     import sys
     windows = (platform or sys.platform).startswith("win")
-    cmd = ["ipconfig"] if windows else ["ip", "-4", "-o", "addr"]
+    cmd = ["ipconfig", "/all"] if windows else ["ip", "-4", "-o", "addr"]
     try:
         res = (runner or subprocess.run)(cmd, capture_output=True, text=True, timeout=10, **(hidden_kwargs or {}))
     except Exception:

@@ -57,6 +57,31 @@ class Adapters(unittest.TestCase):
         self.assertEqual(kind("Local Area Connection"), "Ethernet")
         self.assertEqual(kind("Wi-Fi"), "Wi-Fi")
 
+    def test_description_decides_when_the_name_says_nothing(self):
+        text = """Ethernet adapter Local Area Connection:
+
+   Description . . . . . . . . . . . : TAP-Windows Adapter V9 for OpenVPN Connect
+   IPv4 Address. . . . . . . . . . . : 10.8.0.6
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+
+Ethernet adapter Ethernet:
+
+   Description . . . . . . . . . . . : Intel(R) Ethernet Connection (4) I219-V
+   IPv4 Address. . . . . . . . . . . : 10.0.0.50
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+
+Wireless LAN adapter Local Area Connection* 10:
+
+   Description . . . . . . . . . . . : Microsoft Wi-Fi Direct Virtual Adapter
+   IPv4 Address. . . . . . . . . . . : 10.0.0.77
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+"""
+        by = {r["name"]: r["kind"] for r in netcheck.parse_ipconfig_named(text)}
+        self.assertEqual(by["Local Area Connection"], "VPN")
+        self.assertEqual(by["Ethernet"], "Ethernet")
+        self.assertEqual(by["Local Area Connection* 10"], "Virtual")
+        self.assertEqual(netcheck._adapter_kind("Local Area Connection"), "Ethernet")   # no description known: by name
+
     def test_linux_names(self):
         rows = netcheck.parse_ip_addr_named(LIN)
         self.assertEqual([(r["name"], r["ip"], r["kind"]) for r in rows], [("eth0", "10.1.2.3", "Ethernet"), ("wlp2s0", "192.168.1.7", "Wi-Fi")])
