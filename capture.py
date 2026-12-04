@@ -467,3 +467,14 @@ class Capture:
                 self._sock.close()
         except Exception:
             pass
+
+
+COVERAGE_NOTE = (
+    "What a capture on this PC can see (from the Wireshark wiki pages CaptureSetup, CaptureSetup/Ethernet and CaptureSetup/WLAN): "
+    "the easiest capture is the traffic to and from this PC itself. On a switched Ethernet network a switch sends other devices' traffic only to their own port, "
+    "so to see a conversation between two OTHER devices (for example a PLC and a gateway) you need the switch's monitor / mirror (SPAN) port, a network tap, "
+    "or to capture on one of the two machines. On Wi-Fi a normal card gives a program only the traffic of this PC (promiscuous mode is often crippled on Windows); "
+    "other devices' traffic and 802.11 management frames need monitor mode, which depends on the adapter and driver and may disconnect the adapter "
+    "(Windows: `netsh wlan show wirelesscapabilities`, look at 'Network monitor mode'; it needs Npcap, which ProtoProbe does not use). "
+    "Only capture on a network you are allowed to capture on, and do not change cabling without permission."
+)

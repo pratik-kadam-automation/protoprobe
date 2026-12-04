@@ -48,6 +48,15 @@ class Adapters(unittest.TestCase):
         self.assertEqual(by["vEthernet (WSL (Hyper-V firewall)):"[:-1]]["kind"], "Virtual")
         self.assertNotIn("OpenVPN Connect DCO Adapter", by)                   # no address: not listed
 
+    def test_windows_hidden_and_virtual_adapter_names(self):
+        kind = netcheck._adapter_kind
+        self.assertEqual(kind("Local Area Connection* 10"), "Virtual")
+        self.assertEqual(kind("vEthernet (WSL (Hyper-V firewall))"), "Virtual")
+        self.assertEqual(kind("OpenVPN Connect DCO Adapter"), "VPN")
+        self.assertEqual(kind("Bluetooth Network Connection"), "Virtual")
+        self.assertEqual(kind("Local Area Connection"), "Ethernet")
+        self.assertEqual(kind("Wi-Fi"), "Wi-Fi")
+
     def test_linux_names(self):
         rows = netcheck.parse_ip_addr_named(LIN)
         self.assertEqual([(r["name"], r["ip"], r["kind"]) for r in rows], [("eth0", "10.1.2.3", "Ethernet"), ("wlp2s0", "192.168.1.7", "Wi-Fi")])

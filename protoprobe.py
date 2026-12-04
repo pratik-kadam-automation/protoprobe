@@ -2325,7 +2325,7 @@ class ConnectionsScreen(ttk.Frame):
         win.title("Capture traffic" + (f" -- {conn.name} ({ip})" if ip else ""))
         win.geometry("980x720")
         ttk.Label(win, text="1) Pick the network adapter  2) Start  3) do the read, or use the network  4) Stop. Needs administrator on Windows (right-click ProtoProbe, "
-                  "Run as administrator). Nothing is sent by the capture itself.", wraplength=940, foreground=themes.colour("muted")).pack(anchor="w", padx=8, pady=(8, 2))
+                  "Run as administrator). Nothing is sent by the capture itself. " + capture.COVERAGE_NOTE, wraplength=940, foreground=themes.colour("muted")).pack(anchor="w", padx=8, pady=(8, 2))
         lst = ttk.Treeview(win, columns=("name", "kind", "ip"), show="headings", height=5, selectmode="browse")
         for c, t, w in (("name", "Adapter", 360), ("kind", "Type", 90), ("ip", "IP address", 140)):
             lst.heading(c, text=t)

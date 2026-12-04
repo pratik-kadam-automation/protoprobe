@@ -314,6 +314,14 @@ Usual causes:
 What to do:
 - Right-click ProtoProbe > Run as administrator. Start the capture, then do the read, then Stop. Use Connection doctor if you cannot run as administrator.
 
+### Capture shows only this PC's traffic, not the PLC talking to another device
+
+Usual causes:
+- A PC on a switched network only receives its own traffic and broadcasts; on Wi-Fi a normal adapter does the same (monitor mode depends on adapter and driver).
+
+What to do:
+- Capture on one of the two devices, or use the switch's mirror (SPAN) port or a network tap, then open the saved capture file with Open a capture file.
+
 ### Windows SmartScreen warns when starting
 
 Usual causes:

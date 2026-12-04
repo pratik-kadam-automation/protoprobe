@@ -121,6 +121,8 @@ def _adapter_kind(name):
         return "Wi-Fi"
     if any(w in low for w in ("openvpn", "tap", "tun", "wireguard", "vpn")):
         return "VPN"
+    if "*" in low:  # Windows names its hidden Wi-Fi Direct / virtual adapters "Local Area Connection* 10"
+        return "Virtual"
     if any(w in low for w in ("vethernet", "wsl", "hyper-v", "virtual", "docker", "vmware", "vbox", "bluetooth")):
         return "Virtual"
     if any(w in low for w in ("ethernet", "local area", "eth", "enp", "eno")):
