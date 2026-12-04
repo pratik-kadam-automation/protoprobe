@@ -270,7 +270,7 @@ def from_program_listing(rows, source="program", hint=None):
         comment = f"used {e['n']} time(s), first at step {e['step'] or '?'}, {'written' if e['writes'] else 'only read'} by the program; under: {where}"
         out.append(_candidate(dev, dev, "Int" if word else "Bool", comment, f"{source} step {e['step'] or '?'}", hint))
     for name in sorted(labels):
-        c = _candidate(name, name, "", "a label name used in the program; the address is in the global label list", f"{source}")
+        c = _candidate(name, "", "", "a label name used in the program; the address is in the global label list", f"{source}")
         c["tag"], c["protocol"], c["why_not"] = None, None, "a label name, not an address: import the global label list (X / Y / M / D) as well"
         out.append(c)
     return out
@@ -340,6 +340,9 @@ def explain(conn_protocol, cands, connections=None):
         if c["protocol"]:
             counts[c["protocol"]] = counts.get(c["protocol"], 0) + 1
     if not counts:
+        if all(not c["address"] for c in cands):
+            return ("These are label NAMES: the file has no device address (X, Y, M, D) for them, so ProtoProbe cannot say where they live in the PLC. "
+                    "In GX Works3 export the global label list that shows the Assign (Device/Label) column, or the I/O list, and import that file too.")
         return "Names were found but none of them is an address ProtoProbe knows, so nothing can be added."
     top = max(counts, key=counts.get)
     top_name, top_letters = FAMILIES[top]
