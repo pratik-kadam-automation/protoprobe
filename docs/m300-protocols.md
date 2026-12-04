@@ -96,6 +96,28 @@ Seen 2026-12-04 in four screenshots of the register dropdown (the device card sh
 Gap: the first screenshot ends at `F` and the third starts at `B`, so entries between them (a step relay `S`, or `V`, possibly none) were not seen. The scrollbar was at the bottom at `R`, so `R` looks like the last entry. Preview style `X0(bit)`. The same names as FX5U_TCP mean the same kind of area, but the number base and range differ per CPU: take them from the Mitsubishi manual. Remember the ProtoProbe hint for this PLC: a name like Q64PN is a power supply, the MC port is the one set in GX Works2 "Open settings".
 The same session also showed the **Slave** form (Slave name, Slave description, **Acquisition protocol** dropdown, Polling interval, Merge acquisition, Slave switch; the address fields appear after a protocol is chosen). The dropdown order was confirmed: ... FX2N(1N)_COM, FX3U_COM, FX5U_COM, FX5U_TCP, FX3U_ADP_TCP, Q_TCP, S7_200 Smart, S7_1200 ...
 
+### Siemens S7 family (S7_200 Smart, S7_200 PPI, S7_1200, S7_1500)
+Seen 2026-12-04 in four screenshots of the register dropdown (device cards showed addresses: not recorded). Like FATEK, each area has a **Bit (1 bit) / Byte (8 bit) / Word (16 bit) / DWord (32 bit)** form and the flag decides the width. The Register box shows **two numbers**, the byte and then the bit (preview `I0.0(bit)`), so the address is written the way TIA Portal writes it.
+| Area | Bit | Byte | Word | DWord | In S7_200 Smart and S7_200 PPI | In S7_1200 and S7_1500 |
+|---|---|---|---|---|---|---|
+| I (Input) | I | IB | IW | ID | yes | yes |
+| Q (Output) | Q | QB | QW | QD | yes | yes |
+| M (Bit memory) | M | MB | MW | MD | yes | yes |
+| V (Variable memory) | V | VB | VW | VD | yes | no |
+| DB (Data block) | DBn.DBX | DBn.DBB | DBn.DBW | DBn.DBD | no | yes |
+So S7_200 Smart and S7_200 PPI have the same four areas (I, Q, M, V: the 200 family has V memory, no data blocks), and S7_1200 and S7_1500 have the same four (I, Q, M, DB). In the data-block row the `n` stands for the DB number and the column text is cut off on the page (`DBn.DBW...`); how the DB number is entered was not shown. Not seen: S7-300, S7-400 (probably the 1200 list, unconfirmed), the data-type list, and the settings fields (rack and slot).
+ProtoProbe's own S7 reading already uses the same names (`MW10`, `Q0.5`, `DB1.DBW4`), but its driver reads only the 1200/1500/300/400 style (no V memory, no single bytes): S7_200 types stay "no driver".
+
+### FINS_TCP and FINS_COM (Omron)
+Seen 2026-12-04 in two screenshots: the two protocols show the same four areas.
+| Flag | Area |
+|---|---|
+| `CIO` | CIO area |
+| `WR` | Work area |
+| `HR` | Holding bit area |
+| `DM` | DM area |
+The Register box again takes two numbers, a word and a bit (preview `CIO0.0(bit)`). On these two protocols the form showed the **Read/Write** choice selected (on the other protocols it was greyed out). No auxiliary (`AR`) or timer/counter areas were in the list. FINS_TCP uses a TCP address and port, FINS_COM a serial port (the cards showed both: not recorded). No driver for FINS in ProtoProbe.
+
 ## The gateway's "Protocol" page: what it serves or sends upward (seen 2026-12-04)
 Everything above is how the gateway **reads a PLC** (the *Add node* dialog). The gateway also has a **Protocol** page where it turns the values it collected into a server or a report for
 other systems. A left-hand list (Modbus RTU, Modbus TCP, OPC UA, Json, BACnet, IEC104, IEC61850, HJ212, DNP3, SNMP; the list scrolls) selects a protocol; each has an on/off switch, a
@@ -141,6 +163,6 @@ System management > Remote management shows: a **Remote Management** switch (on)
 3. **Later.** IEC 104, IEC 61850 and HJ212 have no driver; they matter only if a customer's SCADA needs them.
 
 ## Still to collect (priority order)
-FX3U_COM and FX5U_COM (probably the same list as FX2N, but check), the gaps after `F` in FX5U_TCP and Q_TCP, S7_1200 / S7_1500 / S7-300 / S7-400, FINS_TCP, EtherNet/IP (Compactlogix), the Modbus_TCP device page (settings, not addresses), then S7_200 Smart,
+FX3U_COM and FX5U_COM (probably the same list as FX2N, but check), the gaps after `F` in FX5U_TCP and Q_TCP, S7-300 / S7-400 (S7_1200/1500 and S7_200 seen: the register list only, not data types or rack/slot), FINS (register areas seen; data types and settings not), EtherNet/IP (Compactlogix), the Modbus_TCP device page (settings, not addresses), then S7_200 Smart,
 FX3U_ADP_TCP, FX3U_COM, FX5U_COM, FINS_COM, DLT-645-2007, h3_5u_tcp. For each: the full register dropdown, the data-type list, any byte/word-order setting, the device
 settings page (IP and port, or the serial settings and station number). Low priority: IEC_104, DNP3, IEC61850, BACnet IP, Virtual Slave.
