@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import ttk
 
 import gateway_guide
+import themes
 import plc_catalog
 
 
@@ -24,7 +25,7 @@ class GatewayGuideWindow(tk.Toplevel):
         self.combo.pack(side="left", padx=8)
         self.combo.bind("<<ComboboxSelected>>", lambda _e: self.refresh())
         ttk.Label(self, text="From screenshots of the gateway (firmware V1.1.90); not tried on a gateway. Read only: nothing here writes to a PLC.",
-                  foreground="gray", wraplength=780, justify="left").pack(fill="x", padx=10)
+                  foreground=themes.colour("muted"), wraplength=780, justify="left").pack(fill="x", padx=10)
         frame = ttk.Frame(self)
         frame.pack(fill="both", expand=True, padx=10, pady=6)
         self.text = tk.Text(frame, wrap="word", font=("Segoe UI", 10), padx=8, pady=6)

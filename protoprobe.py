@@ -3347,7 +3347,7 @@ class OutputScreen(ttk.Frame):
         self.est_days = self._labeled_entry(erow, "Days in the month", "30")
         self.est_days.configure(width=5)
         ttk.Label(est_frame, text="Worked out from the JSON above (its size), the send interval, QoS, keep-alive and TLS settings below. An estimate, about plus or minus 20%: "
-                                  "the dashboard's Data usage page shows what the gateway really used.", foreground="gray", wraplength=1000, justify="left").pack(anchor="w", padx=4)
+                                  "the dashboard's Data usage page shows what the gateway really used.", foreground=themes.colour("muted"), wraplength=1000, justify="left").pack(anchor="w", padx=4)
         ebtns = ttk.Frame(est_frame)
         ebtns.pack(anchor="w", padx=4, pady=4)
         ttk.Button(ebtns, text="Estimate data use", command=self.estimate_data_use).pack(side="left")
