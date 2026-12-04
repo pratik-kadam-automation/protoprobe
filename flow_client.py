@@ -27,6 +27,22 @@ KINDS = {
 }
 DEFAULT_KIND = "measurement"
 
+STATE_WORDS = ("run", "running", "status", "state", "auto", "alarm", "fault", "enable", "on_off", "onoff", "start", "stop")
+COUNT_WORDS = ("count", "counter", "parts", "pieces", "pcs", "produc", "total", "qty", "quantity", "cycles", "bars", "cuts", "kwh")
+
+
+def suggest_kind(name):
+    """A GUESS of what a tag is from its name: 'state (on / off)', 'counter (adds up)' or 'measurement'. The engineer must still check it: the screen only fills the choice in,
+    it is never applied silently, and a name that matches nothing stays a plain measurement."""
+    n = str(name or "").lower().replace("-", "_").replace(" ", "_")
+    parts = [p for p in n.split("_") if p]
+    if any(w in n for w in COUNT_WORDS):
+        return "counter (adds up)"
+    if any(p in STATE_WORDS or p.startswith("run") for p in parts):
+        return "state (on / off)"
+    return DEFAULT_KIND
+
+
 SUPPORTED_TYPES = {"int16": ("int16", None), "uint16": ("uint16", None), "int32": ("int32", None), "uint32": ("uint32", None),
                    "float32_be": ("float32", "ABCD"), "float32_le": ("float32", "CDAB")}
 
@@ -133,10 +149,13 @@ def _error_words(exc):
     return f"The dashboard answered with an error ({exc.code})."
 
 
-def request_flow(address, code, pack, machine_id, post=_post):
+def request_flow(address, code, pack, machine_id, post=_post, options=None):
     """-> the dashboard's answer {flow, tags, skipped, blocks, notes, topic, warnings}. Raises ValueError with a plain-words reason."""
     url = endpoint(address)
-    body = json.dumps({"pack": pack, "machine_id": machine_id}).encode("utf-8")
+    payload = {"pack": pack, "machine_id": machine_id}
+    if options:
+        payload["options"] = options
+    body = json.dumps(payload).encode("utf-8")
     if len(body) > MAX_BYTES:
         raise ValueError("The request is larger than 300 KB, which the dashboard refuses. Use fewer tags.")
     headers = {"Content-Type": "application/json", "User-Agent": "ProtoProbe-flow"}

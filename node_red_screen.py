@@ -54,6 +54,7 @@ class NodeRedScreen(ttk.Frame):
         ttk.Label(row, text="Set the selected tags to:").pack(side="left")
         for kind in fc.KINDS:
             ttk.Button(row, text=kind, command=lambda k=kind: self.set_kind(k)).pack(side="left", padx=3)
+        ttk.Button(row, text="Suggest from names", command=self.suggest_kinds).pack(side="left", padx=(14, 3))
         ttk.Label(box, foreground=themes.colour("muted"), wraplength=1000, justify="left",
                   text="counter = a number that only goes up (parts made, kWh): the gateway sends the change. state = on / off (running, alarm). Everything else is a measurement. "
                        "If unsure, leave measurement and check it on the dashboard.").pack(anchor="w", padx=6, pady=(0, 6))
@@ -65,6 +66,8 @@ class NodeRedScreen(ttk.Frame):
         ttk.Label(srv, text="Flow code:").pack(side="left")
         self.code = tk.StringVar()
         ttk.Entry(srv, textvariable=self.code, width=22, show="*").pack(side="left", padx=6)
+        self.store_forward = tk.BooleanVar(value=True)
+        ttk.Checkbutton(srv, text="Keep data while the internet is down (queue + drain)", variable=self.store_forward).pack(side="left", padx=8)
         self.build_btn = ttk.Button(srv, text="Build flow", command=self.build)
         self.build_btn.pack(side="left", padx=8)
         self.status = ttk.Label(self, text="", wraplength=1000, justify="left")
@@ -130,6 +133,22 @@ class NodeRedScreen(ttk.Frame):
                                        "IDs from the Commissioning screen: " + ", ".join(f"{k} = {v}" for k, v in self.ids().items())),
                                  foreground=themes.colour("warn" if gone else "muted"))
 
+    def suggest_kinds(self):
+        """Fill in run status / product count guesses from the tag names, for the engineer to check. Only tags with no choice yet are touched."""
+        conn = self.current()
+        if conn is None:
+            return 0
+        n = 0
+        for t in conn.tags:
+            if not t.get("flow_kind"):
+                guess = fc.suggest_kind(t.get("name"))
+                if guess != fc.DEFAULT_KIND:
+                    t["flow_kind"] = guess
+                    n += 1
+        self.refresh_tags()
+        self._say(f"{n} tag(s) filled in from their names. These are guesses: check each one (state = on / off, counter = only goes up).", "warn" if n else "muted")
+        return n
+
     def set_kind(self, kind):
         conn = self.current()
         if conn is None:
@@ -165,7 +184,7 @@ class NodeRedScreen(ttk.Frame):
 
     def _work(self, job):
         try:
-            self._q.put(("ok", fc.request_flow(*job)))
+            self._q.put(("ok", fc.request_flow(*job, **({"options": {"store_forward": True}} if self.store_forward.get() else {}))))
         except ValueError as exc:
             self._q.put(("error", str(exc)))
         except Exception as exc:                                # never let a worker die silently
