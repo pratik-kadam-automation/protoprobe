@@ -180,6 +180,34 @@ A guided wizard that finds each signal's address and proves it against the machi
 
 **Can I skip it?** Skip it if you only need to read values or diagnose a link.
 
+### Node-RED flow
+
+Turns a Modbus TCP connection you have proved into the Node-RED import file for a PUSR M300 gateway. The dashboard builds the file, so the standard node bodies stay private.
+
+**Use it:** After the values read correctly and match the machine's screen, when you want to put the same reading on the gateway.
+
+**You need:**
+- A Modbus TCP connection with tags that read correctly.
+- The four IDs on the Commissioning screen (client, deployment, gateway, machine).
+- The laptop on the VPN, the dashboard address, and the flow code from the owner (the owner must have switched the service on).
+
+**Steps:**
+1. Pick the connection. The first Modbus TCP connection is picked for you.
+2. Check the IDs line. Fill any empty ID on the Commissioning screen.
+3. Set each tag's kind: measurement (default), counter (only goes up) or state (on / off).
+4. Type the dashboard address and the flow code, press Build flow.
+5. Read the summary: tags read, tags skipped and why, node types used.
+6. Copy flow, then in the gateway's Node-RED: Import > Clipboard, paste, Import. Set the MQTT broker and a unique client ID.
+
+**Watch out:**
+- Only Modbus TCP is built. Other PLCs are refused with the reason.
+- A tag the flow cannot read is listed as NO with the reason: it is never guessed.
+- Nothing is written to a PLC or a gateway from here, and the flow holds no test or dummy value.
+- Not run on a real gateway by ProtoProbe: use a test gateway first and compare one value with the machine's screen.
+- The flow code is never remembered. Never reuse a production MQTT client ID on a test gateway.
+
+**Can I skip it?** Skip it if you configure the gateway by hand or use the dashboard's Commissioning page.
+
 ### Evidence
 
 Builds the file that the dashboard's AI review reads, from the Commissioning answers and the candidate tags of your scan, with names, IPs and similar details removed.

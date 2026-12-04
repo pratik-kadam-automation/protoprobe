@@ -34,7 +34,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.5.9"
+APP_VERSION = "0.6.0"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -51,6 +51,7 @@ from drivers.opcua_driver import OPCUADriver
 from drivers.bacnet_driver import BACnetDriver
 from commissioning_screen import CommissioningScreen
 from guided_screen import GuidedScreen
+from node_red_screen import NodeRedScreen
 from plc_reader import build_range_tags
 import plc_catalog
 import gateway_guide_ui
@@ -87,6 +88,7 @@ NAV_ITEMS = [
     ("live_values", "Live values"),
     ("guided", "Guided checklist"),
     ("commission", "Commissioning"),
+    ("nodered", "Node-RED flow"),
     ("evidence", "Evidence"),
     ("oee", "OEE config"),
     ("output", "Output"),
@@ -5365,6 +5367,7 @@ class App(tk.Tk):
         self.screens["live_values"] = LiveValuesScreen(content, self)
         self.screens["guided"] = GuidedScreen(content, self)
         self.screens["commission"] = CommissioningScreen(content, self, DRIVER_FACTORY, build_range_tags)
+        self.screens["nodered"] = NodeRedScreen(content, self)
         self.screens["oee"] = OEEScreen(content, self)
         self.screens["evidence"] = EvidenceScreen(content, self)
         self.screens["output"] = OutputScreen(content, self)
@@ -5383,6 +5386,8 @@ class App(tk.Tk):
         self.screens[key].tkraise()
         for k, btn in self.nav_buttons.items():
             btn.state(["pressed"] if k == key else ["!pressed"])
+        if key == "nodered":
+            self.screens["nodered"].refresh()
         if key == "dashboard":
             self.screens["dashboard"].refresh()
         elif key == "connections":

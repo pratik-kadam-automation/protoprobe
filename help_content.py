@@ -13,7 +13,7 @@ GROUPS = [
     ("Overview", ["dashboard"]),
     ("Connect", ["connections", "live_values"]),
     ("Discover", ["scan_results", "network", "modbus_test"]),
-    ("Commission", ["guided", "commission", "evidence", "oee", "output"]),
+    ("Commission", ["guided", "commission", "nodered", "evidence", "oee", "output"]),
     ("System", ["settings"]),
 ]
 
@@ -108,6 +108,20 @@ SCREENS = {
         "watch": ["Nothing is ticked for you: the line 'The app noticed' only shows what ProtoProbe saw.", "Never use dummy, test or guessed values: an unknown tag stays Unknown.",
                   "Your notes and the customer / machine names stay on this PC (guided.json next to the workspace) unless you send the site report."],
         "skip": "Optional: the other screens work without it. It is the recommended order for a new machine.",
+    },
+    "nodered": {
+        "title": "Node-RED flow",
+        "summary": "Turns a Modbus TCP connection you have proved into the Node-RED import file for a PUSR M300 gateway. The dashboard builds the file, so the standard node bodies stay private.",
+        "use_when": "After the values read correctly and match the machine's screen, when you want to put the same reading on the gateway.",
+        "needs": ["A Modbus TCP connection with tags that read correctly.", "The four IDs on the Commissioning screen (client, deployment, gateway, machine).",
+                  "The laptop on the VPN, the dashboard address, and the flow code from the owner (the owner must have switched the service on)."],
+        "steps": ["Pick the connection. The first Modbus TCP connection is picked for you.", "Check the IDs line. Fill any empty ID on the Commissioning screen.",
+                  "Set each tag's kind: measurement (default), counter (only goes up) or state (on / off).", "Type the dashboard address and the flow code, press Build flow.",
+                  "Read the summary: tags read, tags skipped and why, node types used.", "Copy flow, then in the gateway's Node-RED: Import > Clipboard, paste, Import. Set the MQTT broker and a unique client ID."],
+        "watch": ["Only Modbus TCP is built. Other PLCs are refused with the reason.", "A tag the flow cannot read is listed as NO with the reason: it is never guessed.",
+                  "Nothing is written to a PLC or a gateway from here, and the flow holds no test or dummy value.", "Not run on a real gateway by ProtoProbe: use a test gateway first and compare one value with the machine's screen.",
+                  "The flow code is never remembered. Never reuse a production MQTT client ID on a test gateway."],
+        "skip": "Skip it if you configure the gateway by hand or use the dashboard's Commissioning page.",
     },
     "evidence": {
         "title": "Evidence",

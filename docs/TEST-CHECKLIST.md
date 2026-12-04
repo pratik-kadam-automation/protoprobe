@@ -14,7 +14,7 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 | 8 | Guided step-by-step flow | built 0.5.9 as the **Guided checklist** tab (steps, not yet a forced order through the tag screens) |
 | 9 | Tag search inline, no pop-up | built 0.5.8 (same box as 3) |
 | 10 | Live values: type the number you see on the HMI, **Find tags with this value**, change it on the machine, Find again: the tags that keep matching show "seen 2x" | built 0.5.8 (also tries x10, /10, x100, /100) |
-| 11 | Node-RED inside ProtoProbe | not built (see the Node-RED note in CLAUDE.md) |
+| 11 | Node-RED inside ProtoProbe | the **Node-RED flow** tab builds the import file (0.6.0); running Node-RED inside the app is not built |
 | 12 | This list | this file |
 
 ## Capture and Find my PLC (0.5.8)
@@ -34,3 +34,11 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 - Step 10: type customer and machine, **Create folders**: look in the folder shown (photos, clips, audio, logs).
 - Steps 11 and 13: tick or explain every line. **Copy site report** / **Save site report...** and read it.
 - Not tried on Windows. Not built: the dashboard's copy of the checklist (the shared definition is `tests/fixtures/guided-checklist.json`), sample GIFs, photo / clip import, file-size warnings, compression, matching evidence to tags, diagnose mode with an AI, the final check's automatic data-flow test.
+
+## Node-RED flow (0.6.0)
+- First (owner): backend tag with `/api/flow-draft` and `FLOW_DRAFT_CODE` in the VM's `.env` (backend runbook 26). Without it the screen says "not switched on".
+- Laptop on the VPN. Add a Modbus TCP connection to a real device, add tags, check the values against the machine's screen (no dummy values). Fill client, deployment, gateway and machine IDs on Commissioning.
+- Sidebar > **Node-RED flow**: the connection is picked for you; every tag shows "yes" or "NO: reason". Set counters and on/off tags. Type the dashboard address and the flow code, **Build flow**.
+- Wrong code must say so; no VPN must say so. A good answer shows tags, blocks, topic, node types and notes. **Copy flow**, paste into a TEST gateway's Node-RED (Import > Clipboard), set the broker and a unique client ID, keep the MQTT gate off first and compare one value.
+- Check on the gateway that every node type listed exists there (the M300's palette is not known to ProtoProbe).
+- Not built: simulation on a local Node-RED, Node-RED inside the app, other protocols, safe deploy / rollback.
