@@ -25,6 +25,10 @@ Same fields as the TCP form above (name, description, acquisition protocol, poll
 ### The slave form for a serial device (reported by the owner, 2026-12-04, no screenshot)
 The owner reports that a serial slave's form holds **no serial settings** (no baud, parity, station number): the form is just the common fields. So the serial line itself (UART1 / UART2, baud, parity, stop bits) must be set on another gateway page, which has not been seen. Not verified from a screenshot.
 
+### Serial Port page (Edge Gateway > Serial Port, seen 2026-12-04)
+The serial line is set here, not in the slave form. A list on the left has **UART01** and **UART02**; each has **Basic settings**: **Baud Rate** (showed 9600), **Data Bit** (8), **Stop Bit** (1), **Parity Bit** (NONE), all dropdowns, and an **apply** button (greyed until something changes). The dropdown choices were not opened, and no RS-232 / RS-485 choice appears on this page (the port type is probably fixed by the hardware: unconfirmed). A serial slave's **Data Sources** (UART1 / UART2 on its card) says which of the two it uses, so a serial PLC needs: set the UART here to match the PLC, then add the slave and its nodes.
+The left menu shows the structure: Edge Mode, Extension IO, IO Module, Data Point, Protocol, and **Edge Gateway** with Serial Port, **Links**, **Reporting**, **Linkage Control**. Links, Reporting and Linkage Control were not seen.
+
 ## Protocol list in the gateway
 Virtual Slave, Modbus_TCP, Modbus_RTU, Modbus_ASC, DVP_RTU, FATEK_COM, FX1S_COM, FX2N(1N)_COM, FX3U_COM, FX5U_COM, FX5U_TCP, FX3U_ADP_TCP, Q_TCP, S7_200 Smart,
 S7_1200, S7_200 PPI, S7_1500, FINS_TCP, FINS_COM, S7-300, S7-400, DLT-645-2007, IEC_104, BACnet IP, IEC61850, h3_5u_tcp, DNP3, EtherNet/IP (Unconnected),
@@ -221,6 +225,6 @@ System management > Remote management shows: a **Remote Management** switch (on)
 ## Still to collect
 Register lists: **all 29 protocols have now been seen at least once** (Virtual Slave has none; Modbus_ASC was not in the Slave form's dropdown). What is still missing, for every protocol:
 1. The **data-type dropdown** is now seen once (16/32-bit list above); still missing: the list for a bit register and for Modbus (which may add 64-bit or string), and what *Priority* and *Decimal Number* do.
-2. The **device settings page**: a TCP slave (FX3U_ADP_TCP) is seen; S7-300 and S7-400 are seen (S7-400 has Frame and CPU slot); S7_1200 / S7_1500 are seen (no rack/slot). The serial slave form has no serial settings (owner's report), so still missing: the gateway page where UART1 / UART2 are set (baud, data bits, parity, stop bits).
+2. The **device settings page**: a TCP slave (FX3U_ADP_TCP) is seen; S7-300 and S7-400 are seen (S7-400 has Frame and CPU slot); S7_1200 / S7_1500 are seen (no rack/slot). The serial slave form has no serial settings (owner's report), and the UART page is now seen (Serial Port: baud, data bits, stop bits, parity; the choices in each dropdown were not opened).
 3. Small gaps in the lists: FX5U_TCP, Q_TCP and FX5U_COM after `F`; h3_5u_tcp, FX3U_COM and FX3U_ADP_TCP between `TS` and the next flag; DNP3 below `AO`; the DB number entry of the S7 `DBn` rows; how an EtherNet/IP tag name is typed.
 4. From the *Protocol* page: Modbus RTU and DNP3 pages; the Link, JSON and Reporting pages.
