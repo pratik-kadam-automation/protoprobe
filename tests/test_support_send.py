@@ -89,6 +89,8 @@ class Window(unittest.TestCase):
     def tearDown(self):
         self.app.destroy()
         gc.collect()
+        import tkinter
+        tkinter._default_root = self._saved_root
 
     def pump(self, until, seconds=5):
         end = time.time() + seconds

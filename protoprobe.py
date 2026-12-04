@@ -4978,8 +4978,10 @@ class App(tk.Tk):
 
     def _show_update_notice(self, tag):
         newer = updater.parse_version(tag) and updater.parse_version(tag) > updater.parse_version(APP_VERSION)
-        self.status_labels["update"].configure(text=f"Update available: {tag} (Help > Check for updates)" if newer else "",
-                                               foreground=themes.colour("warn"))
+        lbl = self.status_labels["update"]
+        lbl.configure(text=f"Update available: {tag}  (click here to update)" if newer else "", foreground=themes.colour("warn"),
+                      cursor="hand2" if newer else "")
+        lbl.bind("<Button-1>", lambda _e: self.check_for_updates() if newer else None)
 
     def show_about(self):
         win = tk.Toplevel(self)
