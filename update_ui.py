@@ -75,7 +75,8 @@ class UpdateWindow(tk.Toplevel):
             self.status.configure(text="You have the newest version.", foreground=themes.colour("ok"))
             return
         self.info = info
-        self.status.configure(text=f"Version {info['tag']} is available.", foreground=themes.colour("warn"))
+        size = f" ({updater.format_size(info['installer_size'])} to download)" if info.get("installer_size") else ""
+        self.status.configure(text=f"Version {info['tag']} is available{size}.", foreground=themes.colour("warn"))
         if info["notes"]:
             self.notes.pack(fill="both", expand=True)
             self.notes.configure(state="normal")
@@ -84,7 +85,7 @@ class UpdateWindow(tk.Toplevel):
         if updater.can_self_update():
             self.update_btn.configure(state="normal")
         else:
-            self.status.configure(text=f"Version {info['tag']} is available. This copy is not the installed Windows app, so it cannot update itself: "
+            self.status.configure(text=f"Version {info['tag']} is available{size}. This copy is not the installed Windows app, so it cannot update itself: "
                                        "download the installer from the Releases page (or git pull when you run from source).")
 
     def start_update(self):
@@ -96,14 +97,15 @@ class UpdateWindow(tk.Toplevel):
         folder = os.path.join(tempfile.gettempdir(), "ProtoProbe-update")
 
         def progress(done, total):
-            if total:
-                self.q.put(("progress", int(done * 100 / total), None))
+            self.q.put(("progress", (done, total or self.info.get("installer_size") or 0), None))
 
         kwargs = {"download": self._download_fn} if self._download_fn else {}
         self._run(lambda: updater.download_verified(self.info, folder, progress, **kwargs), "downloaded")
 
-    def _on_progress(self, pct, exc):
-        self.bar.configure(value=pct)
+    def _on_progress(self, value, exc):
+        done, total = value
+        self.bar.configure(value=(done * 100 / total) if total else 0)
+        self.status.configure(text="Downloading... " + updater.progress_text(done, total), foreground=themes.colour("muted"))
 
     def _on_downloaded(self, path, exc):
         self.bar.pack_forget()

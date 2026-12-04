@@ -29,6 +29,24 @@ class TestVersions(unittest.TestCase):
         self.assertIsNone(updater.check("0.7.0", lambda u: release()))
 
 
+class TestSizes(unittest.TestCase):
+    def test_kb_below_a_megabyte_then_mb(self):
+        self.assertEqual(updater.format_size(0), "0 KB")
+        self.assertEqual(updater.format_size(500), "1 KB")
+        self.assertEqual(updater.format_size(812 * 1024), "812 KB")
+        self.assertEqual(updater.format_size(25 * 1024 * 1024 + 300000), "25.3 MB")
+
+    def test_progress_text(self):
+        self.assertEqual(updater.progress_text(10 * 1024 * 1024, 20 * 1024 * 1024), "50%  (10.0 MB of 20.0 MB)")
+        self.assertEqual(updater.progress_text(2048, 0), "2 KB so far")
+        self.assertTrue(updater.progress_text(9, 5).startswith("100%"))
+
+    def test_the_release_carries_the_installer_size(self):
+        data = release()
+        data["assets"][0]["size"] = 26_000_000
+        self.assertEqual(updater.latest_release(lambda u: data)["installer_size"], 26_000_000)
+
+
 class TestRelease(unittest.TestCase):
     def test_missing_files_say_so(self):
         data = release()

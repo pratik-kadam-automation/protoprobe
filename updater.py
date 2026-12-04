@@ -48,10 +48,12 @@ def latest_release(fetch_json=_get_json):
     if not version:
         raise ValueError("The latest release has a tag that is not a version number.")
     setup = sums = None
+    size = 0
     for a in data.get("assets") or []:
         name, url = a.get("name", ""), a.get("browser_download_url", "")
         if _SETUP_RE.match(name) and _trusted(url):
             setup = (name, url)
+            size = int(a.get("size") or 0)
         elif name == "SHA256SUMS.txt" and _trusted(url):
             sums = url
     if not setup or not sums:
@@ -59,7 +61,7 @@ def latest_release(fetch_json=_get_json):
     if parse_version(setup[0].split("Setup-")[1][:-4]) != version:
         raise ValueError("The installer in the latest release does not match its version tag.")
     return {"version": version, "tag": data["tag_name"], "notes": str(data.get("body") or "")[:1500],
-            "installer_name": setup[0], "installer_url": setup[1], "sums_url": sums}
+            "installer_name": setup[0], "installer_url": setup[1], "installer_size": size, "sums_url": sums}
 
 
 def check(current_version, fetch_json=_get_json):
@@ -84,6 +86,21 @@ def expected_hash(sums_text, name):
         if len(parts) >= 2 and parts[-1].lstrip("*") == name and re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
             return parts[0].lower()
     return None
+
+
+def format_size(n):
+    """Bytes in the unit a person reads: '0 KB' .. '812 KB' below one megabyte, then '24.3 MB'. (KB = 1024 bytes, as Windows shows file sizes.)"""
+    n = max(0, int(n or 0))
+    if n < 1024 * 1024:
+        return f"{max(1, round(n / 1024)) if n else 0} KB"
+    return f"{n / (1024 * 1024):.1f} MB"
+
+
+def progress_text(done, total):
+    """'45%  (10.9 MB of 24.3 MB)'; without a known total just '10.9 MB so far'."""
+    if total:
+        return f"{min(100, int(done * 100 / total))}%  ({format_size(done)} of {format_size(total)})"
+    return f"{format_size(done)} so far"
 
 
 def _download(url, dest, progress=None):

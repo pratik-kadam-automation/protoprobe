@@ -76,6 +76,8 @@ class UpdateWindow(unittest.TestCase):
     def test_update_downloads_checks_and_starts_the_installer(self):
         sums = f"{hashlib.sha256(GOOD).hexdigest()}  ProtoProbe-Setup-9.9.9.exe\n"
         def fake_download(url, dest, progress=None):
+            if progress:
+                progress(len(GOOD) // 2, len(GOOD))
             with open(dest, "wb") as f:
                 f.write(GOOD)
         win = self.window(lambda u: release(), download=fake_download)
@@ -86,6 +88,7 @@ class UpdateWindow(unittest.TestCase):
             win.update_btn.invoke()
             self.pump(win, lambda: bool(self.started))
         self.assertTrue(self.started[0][0].endswith("ProtoProbe-Setup-9.9.9.exe"))
+        self.assertIn("Downloaded", win.status.cget("text"))
         self.assertIn("/SILENT", self.started[0])
         self.assertEqual(self.started[1], "closed")                                    # the app closes so the installer can replace it
 
