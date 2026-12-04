@@ -2351,7 +2351,7 @@ class ConnectionsScreen(ttk.Frame):
             lst.selection_set(str(pref))
         frow = ttk.Frame(win)
         frow.pack(fill="x", padx=8)
-        ttk.Label(frow, text="Show only (words, for example S7, 192.168.0.31, port 502, reset, error):").pack(side="left")
+        ttk.Label(frow, text="Show only (words, for example S7, 10.0.0.31, port 502, reset, error):").pack(side="left")
         filt = tk.StringVar()
         ttk.Entry(frow, textvariable=filt, width=28).pack(side="left", padx=6)
         packets_box = tk.Text(win, wrap="none", font=("Consolas", 9), height=14)

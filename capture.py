@@ -118,7 +118,7 @@ def label_for(pkt):
 
 
 def conversations(packets, local_ip, limit=12):
-    """Who talked to whom: lines like '192.168.0.31  <->  this PC   S7   42 packets, 3.1 KB'. Wireshark's Statistics > Conversations, in words."""
+    """Who talked to whom: lines like '10.0.0.31  <->  this PC   S7   42 packets, 3.1 KB'. Wireshark's Statistics > Conversations, in words."""
     stats = {}
     for p in packets:
         other = p["dst"] if p["src"] == local_ip else p["src"]
@@ -143,7 +143,7 @@ def hexdump(raw, width=16):
 
 def matches_filter(pkt, text, local_ip=None):
     """A simple display filter: words separated by spaces, ALL must hit. A word hits the IP address, a port number, the protocol label or the decoded text.
-    Examples: '192.168.0.31', 'S7', 'port 102', 'reset', 'error'. (Not Wireshark's filter language.)"""
+    Examples: '10.0.0.31', 'S7', 'port 102', 'reset', 'error'. (Not Wireshark's filter language.)"""
     words = [w for w in (text or "").lower().replace("port ", "").split() if w]
     if not words:
         return True
