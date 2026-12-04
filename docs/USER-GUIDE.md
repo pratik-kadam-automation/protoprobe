@@ -136,6 +136,30 @@ A ModScan-style Modbus tester (TCP over Ethernet or RTU over a serial line): see
 
 ## Commission
 
+### Guided checklist
+
+A step-by-step list for a visit to a machine: safety and permission, find the PLC, confirm communication, machine questions, photos and notes as evidence, a good-enough check and a final check before you leave.
+
+**Use it:** At the start of a commissioning visit, and again before you leave site.
+
+**You need:**
+- Nothing to start. Some steps open other screens (Connections, Commissioning).
+
+**Steps:**
+1. Read the safety lines at the top and confirm permission (step 0).
+2. Open a step: it says what to do, why and how. Press Go to the next step to jump to the first one still pending.
+3. Mark each step Done or Skip it with a reason in the notes.
+4. Use the big clock in the evidence step so photos and clips can be matched to PLC time.
+5. Use the phone-log buttons to stamp stops, restarts, product and tool changes with the laptop time.
+6. Before you leave, tick or explain every good-enough and final-check line, then Copy or Save the site report.
+
+**Watch out:**
+- Nothing is ticked for you: the line 'The app noticed' only shows what ProtoProbe saw.
+- Never use dummy, test or guessed values: an unknown tag stays Unknown.
+- Your notes and the customer / machine names stay on this PC (guided.json next to the workspace) unless you send the site report.
+
+**Can I skip it?** Optional: the other screens work without it. It is the recommended order for a new machine.
+
 ### Commissioning
 
 A guided wizard that finds each signal's address and proves it against the machine's HMI, then exports a commissioning pack for the dashboard.

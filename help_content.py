@@ -13,7 +13,7 @@ GROUPS = [
     ("Overview", ["dashboard"]),
     ("Connect", ["connections", "live_values"]),
     ("Discover", ["scan_results", "network", "modbus_test"]),
-    ("Commission", ["commission", "evidence", "oee", "output"]),
+    ("Commission", ["guided", "commission", "evidence", "oee", "output"]),
     ("System", ["settings"]),
 ]
 
@@ -96,6 +96,18 @@ SCREENS = {
                   "3 Review: check what was found.", "4 Export: write the commissioning pack the dashboard imports."],
         "watch": ["Practice mode uses a simulated PLC: it needs no hardware and is the safe way to learn the wizard."],
         "skip": "Skip it if you only need to read values or diagnose a link.",
+    },
+    "guided": {
+        "title": "Guided checklist",
+        "summary": "A step-by-step list for a visit to a machine: safety and permission, find the PLC, confirm communication, machine questions, photos and notes as evidence, a good-enough check and a final check before you leave.",
+        "use_when": "At the start of a commissioning visit, and again before you leave site.",
+        "needs": ["Nothing to start. Some steps open other screens (Connections, Commissioning)."],
+        "steps": ["Read the safety lines at the top and confirm permission (step 0).", "Open a step: it says what to do, why and how. Press Go to the next step to jump to the first one still pending.",
+                  "Mark each step Done or Skip it with a reason in the notes.", "Use the big clock in the evidence step so photos and clips can be matched to PLC time.",
+                  "Use the phone-log buttons to stamp stops, restarts, product and tool changes with the laptop time.", "Before you leave, tick or explain every good-enough and final-check line, then Copy or Save the site report."],
+        "watch": ["Nothing is ticked for you: the line 'The app noticed' only shows what ProtoProbe saw.", "Never use dummy, test or guessed values: an unknown tag stays Unknown.",
+                  "Your notes and the customer / machine names stay on this PC (guided.json next to the workspace) unless you send the site report."],
+        "skip": "Optional: the other screens work without it. It is the recommended order for a new machine.",
     },
     "evidence": {
         "title": "Evidence",

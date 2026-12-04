@@ -11,7 +11,7 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 | 5 | Switch the colour scheme: no freeze | NOT measured, not changed |
 | 6 | Humanise the wording | not done as a whole: list what still looks rough, with a screenshot |
 | 7 | Wrong PLC family hint | built 0.5.3 (Siemens, Mitsubishi, Modbus only) |
-| 8 | Guided step-by-step flow | not built |
+| 8 | Guided step-by-step flow | built 0.5.9 as the **Guided checklist** tab (steps, not yet a forced order through the tag screens) |
 | 9 | Tag search inline, no pop-up | built 0.5.8 (same box as 3) |
 | 10 | Live values: type the number you see on the HMI, **Find tags with this value**, change it on the machine, Find again: the tags that keep matching show "seen 2x" | built 0.5.8 (also tries x10, /10, x100, /100) |
 | 11 | Node-RED inside ProtoProbe | not built (see the Node-RED note in CLAUDE.md) |
@@ -25,3 +25,12 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 - Connections > **Find my PLC**: columns Name, IP, Manufacturer, MAC. Press **Get vendor names** once (needs internet) so every maker is named; three Siemens / Intel prefixes are built in.
 - **Open a capture file...**: save a short capture from Wireshark (default pcapng), open it here: the same verdict appears. Not yet tried with a real Wireshark file.
 - **Analyse with Wireshark (tshark)**: needs Wireshark installed. After a capture press it: you should see Expert Information and conversations. Try Decode As with a PLC port (for example `tcp.port==5006,mbtcp`: use the protocol name Wireshark's own Protocol column shows). Not yet tried with real tshark output.
+
+## Guided checklist (0.5.9)
+- Sidebar > Commission > **Guided checklist**. Safety and the no-dummy-values rule are at the top. Press **Go to the next step**: the first pending step opens.
+- Try Skip with an empty notes box: it must refuse. Write a reason, Skip again: the status turns "skipped". Close and reopen ProtoProbe: the statuses and notes are still there (`guided.json` next to workspace.json).
+- Step 2 and 3 show "The app noticed ..." after you add a connection, read a value and fill the Commissioning answers. The step is never ticked for you.
+- Step 4: the big clock is this laptop's time with seconds: check it against the Windows clock. Step 8: press **Stop**, **Alarm** ...: a line with the laptop time appears and stays after a restart.
+- Step 10: type customer and machine, **Create folders**: look in the folder shown (photos, clips, audio, logs).
+- Steps 11 and 13: tick or explain every line. **Copy site report** / **Save site report...** and read it.
+- Not tried on Windows. Not built: the dashboard's copy of the checklist (the shared definition is `tests/fixtures/guided-checklist.json`), sample GIFs, photo / clip import, file-size warnings, compression, matching evidence to tags, diagnose mode with an AI, the final check's automatic data-flow test.

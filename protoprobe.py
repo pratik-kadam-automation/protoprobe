@@ -34,7 +34,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.5.8"
+APP_VERSION = "0.5.9"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -50,6 +50,7 @@ from drivers.mc_driver import MCProtocolDriver
 from drivers.opcua_driver import OPCUADriver
 from drivers.bacnet_driver import BACnetDriver
 from commissioning_screen import CommissioningScreen
+from guided_screen import GuidedScreen
 from plc_reader import build_range_tags
 import plc_catalog
 import gateway_guide_ui
@@ -84,6 +85,7 @@ NAV_ITEMS = [
     ("connections", "Connections"),
     ("scan_results", "Scan results"),
     ("live_values", "Live values"),
+    ("guided", "Guided checklist"),
     ("commission", "Commissioning"),
     ("evidence", "Evidence"),
     ("oee", "OEE config"),
@@ -5361,6 +5363,7 @@ class App(tk.Tk):
         self.screens["connections"] = ConnectionsScreen(content, self)
         self.screens["scan_results"] = ScanResultsScreen(content, self)
         self.screens["live_values"] = LiveValuesScreen(content, self)
+        self.screens["guided"] = GuidedScreen(content, self)
         self.screens["commission"] = CommissioningScreen(content, self, DRIVER_FACTORY, build_range_tags)
         self.screens["oee"] = OEEScreen(content, self)
         self.screens["evidence"] = EvidenceScreen(content, self)
@@ -5541,6 +5544,7 @@ class App(tk.Tk):
         """Remember connections and tags between sessions: load the saved file now, save changes every few seconds and when the window closes."""
         self.workspace_file = path or workspace.default_path()
         self.prefs_path = prefs.path_for(self.workspace_file)
+        self.screens["guided"].attach(os.path.join(os.path.dirname(self.workspace_file), "guided.json"))   # progress is remembered next to the workspace
         saved = prefs.load(self.prefs_path).get("palette")
         if saved and saved != self.palette_key and saved in dict(themes.available(SV_TTK_AVAILABLE)):
             self.apply_palette(saved)
