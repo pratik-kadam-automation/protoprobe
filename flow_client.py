@@ -36,8 +36,14 @@ def endpoint(address):
     a = (address or "").strip().rstrip("/")
     if not a:
         raise ValueError("Type the dashboard address first (the address you open the dashboard with, for example http://<server>:3000).")
-    if not re.match(r"^https?://", a, re.I):
+    bare = not re.match(r"^https?://", a, re.I)
+    if bare:
         a = "http://" + a
+        if not re.match(r"^http://[^/:]+(/|$)", a):       # no port typed: the dashboard listens on 3000
+            pass
+        else:
+            host, _, rest = a[len("http://"):].partition("/")
+            a = "http://" + host + ":3000" + ("/" + rest if rest else "")
     if not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?(/.*)?", a):
         raise ValueError("That does not look like a web address (http://host:port).")
     if a.lower().endswith(PATH):
