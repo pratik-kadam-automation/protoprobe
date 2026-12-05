@@ -7,3 +7,4 @@ bacpypes3==0.0.110
 cryptography>=42
 pypdf==5.1.0
 pyserial==3.5
+segno==1.6.1

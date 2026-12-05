@@ -12,6 +12,7 @@ Practice mode runs the whole flow against a simulated PLC so an engineer can reh
 Only Modbus, S7 and MC/SLMP are scanned (OPC UA and BACnet expose real tag names: use Connections > Browse).
 """
 
+import scrollwheel
 import asyncio
 import queue
 import struct
@@ -149,10 +150,7 @@ class CommissioningScreen(ttk.Frame):
         self.q_body.bind("<Configure>", lambda e: self.q_canvas.configure(scrollregion=self.q_canvas.bbox("all")))
         self.q_canvas.bind("<Configure>", lambda e: self.q_canvas.itemconfigure(win, width=e.width))
 
-        def _wheel(e):
-            if self.q_canvas.winfo_ismapped():
-                self.q_canvas.yview_scroll(-1 if (e.delta > 0 or getattr(e, "num", 0) == 4) else 1, "units")
-        self.q_canvas.bind_all("<MouseWheel>", _wheel, add="+")
+        scrollwheel.attach(self.q_canvas)
         self._q_shown = None
         self._q_combos = {}
         for q in cm.QUESTIONS:
@@ -234,6 +232,7 @@ class CommissioningScreen(ttk.Frame):
         self.grid_frame = ttk.Frame(self._canvas)
         self._canvas.create_window((0, 0), window=self.grid_frame, anchor="nw")
         self.grid_frame.bind("<Configure>", lambda e: self._canvas.configure(scrollregion=self._canvas.bbox("all")))
+        scrollwheel.attach(self._canvas)
         bar = ttk.Frame(self.t_r)
         bar.pack(fill="x", padx=14, pady=8)
         self.btn_read = ttk.Button(bar, text="Record reading", command=self.record_reading)
