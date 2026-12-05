@@ -3979,19 +3979,8 @@ class ScanResultsScreen(ttk.Frame):
         self.problem_label = ttk.Label(self, text="", foreground=themes.colour("warn"), wraplength=1000, justify="left")
         self.problem_label.pack(anchor="w", padx=20, pady=(0, 4))
 
-        ttk.Label(
-            self,
-            text="Results from every scan you've run this session, across all connections -- "
-                 "runs in the background, so it's safe to switch away and check back later. "
-                 "Sorted with changed addresses first. Raw value is the register's actual bit "
-                 "pattern; 'Possible float32' pairs an address with the next one and checks "
-                 "whether that combination decodes to a believable number. Only shown when at "
-                 "least one of the pair actually changed during the scan -- a static pattern "
-                 "that happens to look plausible is common by pure coincidence across thousands "
-                 "of addresses and isn't real evidence on its own. Still just a hint worth "
-                 "checking, not a guaranteed answer.",
-            foreground=themes.colour("muted"), wraplength=1000,
-        ).pack(anchor="w", padx=20, pady=(0, 8))
+        ttk.Label(self, text="Every scan of this session, all connections, changed addresses first. Click a row for what it means; confirm any guess on the machine.",
+                  foreground=themes.colour("muted"), wraplength=1000).pack(anchor="w", padx=20, pady=(0, 6))
 
         btn_row = ttk.Frame(self)
         btn_row.pack(fill="x", padx=20, pady=4)
@@ -4012,14 +4001,7 @@ class ScanResultsScreen(ttk.Frame):
         self.tolerance_entry.pack(side="left", padx=(6, 12))
         ttk.Button(search_row, text="Search", command=self.run_search).pack(side="left", padx=2)
         ttk.Button(search_row, text="Clear search", command=self.clear_search).pack(side="left", padx=2)
-        ttk.Label(
-            self,
-            text="Checks every already-scanned address against int16, uint16 (raw), int32, "
-                 "uint32, and float32 (both byte orders) for that address paired with the next "
-                 "one. Searches the last scan's snapshot -- if the real value has moved since "
-                 "then, re-run the scan first.",
-            foreground=themes.colour("muted"), wraplength=1000,
-        ).pack(anchor="w", padx=20, pady=(0, 4))
+        ttk.Label(search_row, text="(tries int16, uint16, int32, uint32 and float32 on the last snapshot)", foreground=themes.colour("muted")).pack(side="left", padx=8)
         self.search_target = None
         self.search_tolerance = 0.5
 
@@ -4049,8 +4031,17 @@ class ScanResultsScreen(ttk.Frame):
         ttk.Label(use_frame, text="Suggestions are guesses from how a value moved during the scan: confirm them by running the machine.",
                   foreground=themes.colour("muted")).pack(side="left", padx=12)
 
+        flt = ttk.Frame(self)
+        flt.pack(fill="x", padx=20, pady=(2, 0))
+        ttk.Label(flt, text="Filter:").pack(side="left")
+        self.text_filter = tk.StringVar()
+        self.text_filter.trace_add("write", lambda *_: self.refresh())
+        ttk.Entry(flt, textvariable=self.text_filter, width=48).pack(side="left", padx=6)
+        ttk.Button(flt, text="Clear", command=lambda: self.text_filter.set("")).pack(side="left")
+        ttk.Label(flt, text="words, all must appear in the row: for example  yes counter  or  DB1  or  run state", foreground=themes.colour("muted")).pack(side="left", padx=10)
+
         columns = ("connection", "job", "type", "address", "changed", "raw", "latest", "float_guess", "hint", "match")
-        self.tree = ttk.Treeview(self, columns=columns, show="headings", height=18)
+        self.tree = ttk.Treeview(self, columns=columns, show="headings", height=14)
         headings = [
             ("connection", "Connection", 110), ("job", "Scan job", 120), ("type", "Type", 50),
             ("address", "Address", 100), ("changed", "Changed?", 70),
@@ -4059,9 +4050,35 @@ class ScanResultsScreen(ttk.Frame):
             ("hint", "Suggested use (a guess from this scan: confirm it on the machine)", 420), ("match", "Search match", 160),
         ]
         for col, label, w in headings:
-            self.tree.heading(col, text=label)
+            self.tree.heading(col, text=label, command=lambda c=col: self.sort_column(c))
             self.tree.column(col, width=w, anchor="center")
-        self.tree.pack(fill="both", expand=True, padx=20, pady=8)
+        self._sort_col = None
+        self._sort_rev = False
+        self.count_label = ttk.Label(self, text="", foreground=themes.colour("muted"))
+        self.count_label.pack(side="bottom", anchor="w", padx=20, pady=(0, 6))          # packed first from the bottom so a short window never hides them
+        self.row_detail = tk.Text(self, height=4, wrap="word", state="disabled")
+        self.row_detail.pack(side="bottom", fill="x", padx=20, pady=(0, 4))
+        self.tree.pack(fill="both", expand=True, padx=20, pady=(6, 4))
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self.show_row_detail())
+
+    def sort_column(self, col):
+        """Click a heading to sort by it (again to reverse); a refresh keeps the choice."""
+        self._sort_rev = (not self._sort_rev) if self._sort_col == col else False
+        self._sort_col = col
+        self.refresh()
+
+    def show_row_detail(self):
+        sel = self.tree.selection()
+        text = ""
+        if sel:
+            v = self.tree.item(sel[0], "values")
+            self.count_label.configure(text=self.count_label.cget("text").rsplit("|", 1)[0] + f"|   {len(sel)} selected")
+            text = (f"{v[0]}  {v[3]}  ({v[2]})\nChanged during the scan: {v[4]}.   Raw value: {v[5]}.   As int16: {v[6]}.\n"
+                    f"Bits / float32 guess: {v[7]}\nSuggested use: {v[8]}\nA guess from how the value moved in a few snapshots: confirm it by running the machine.")
+        self.row_detail.configure(state="normal")
+        self.row_detail.delete("1.0", "end")
+        self.row_detail.insert("1.0", text)
+        self.row_detail.configure(state="disabled")
 
     def run_search(self):
         try:
@@ -4163,6 +4180,11 @@ class ScanResultsScreen(ttk.Frame):
             typed = self.addr_var.get().strip().upper().replace(" ", "").replace("%", "")
             if typed and typed not in str(r["name"]).upper().replace(" ", ""):
                 continue
+            words = self.text_filter.get().lower().split()
+            if words:
+                hay = " ".join([str(r["conn_name"]), str(r["job_label"]), type_label, str(r["name"]), "yes" if r["changed"] else "no", hint_text(hint)]).lower()
+                if not all(w in hay for w in words):
+                    continue
             self._shown_rows.append(r)
             iid = f"{r['conn_name']}::{r['job_label']}::{r['name']}::{i}"
             if iid.rsplit("::", 1)[0] in keep_keys:
@@ -4182,9 +4204,23 @@ class ScanResultsScreen(ttk.Frame):
             ))
             shown += 1
 
+        if self._sort_col:
+            cols = list(self.tree["columns"])
+            ix = cols.index(self._sort_col)
+            def key(i):
+                v = str(self.tree.set(i, self._sort_col))
+                try:
+                    return (0, float(v.split()[0]), "")
+                except (ValueError, IndexError):
+                    return (1, 0.0, v.lower())
+            for pos, i in enumerate(sorted(self.tree.get_children(), key=key, reverse=self._sort_rev)):
+                self.tree.move(i, "", pos)
         if reselect:
             self.tree.selection_set(reselect)
         self.tree.yview_moveto(keep_top)
+        total = len(self.app.scan_results)
+        changed = sum(1 for r in self._shown_rows if r["changed"])
+        self.count_label.configure(text=f"Showing {shown} of {total}   |   {changed} changed during the scan   |   {len(self.tree.selection())} selected")
         if self.search_target is not None:
             self.status_label.configure(
                 text=f"{shown} address(es) match {self.search_target} +/- {self.search_tolerance}"
