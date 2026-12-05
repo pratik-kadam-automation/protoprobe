@@ -63,6 +63,10 @@ PLC under test: [ ] Siemens ______ [ ] Mitsubishi ______ [ ] Modbus device _____
 | 4.7 | Open a .pcap made in Wireshark | The lines, filter and verdict work | | |
 | 4.8 | Without administrator rights | It says so and points to the Connection doctor | | |
 | 4.9 | If Wireshark is installed: Analyse with Wireshark | The Expert Information text appears | | |
+| 4.10 | Capture in Wireshark button (Wireshark + Npcap installed) | Wireshark opens already capturing on the chosen adapter; does it need administrator? (write it down) | | |
+| 4.11 | Capture with: Wireshark's engine, Start, do a read, Stop | Wireshark-decoded lines appear in ProtoProbe's window; after Stop our verdict shows | | |
+| 4.12 | Connections > Connection states, with a read running over TCP | The PLC shows ESTABLISHED with the program name; a wrong port shows SYN_SENT and the verdict says the PLC never answered | | |
+| 4.13 | Live values with a poll interval of 0.5 s and 50 tags | The table updates smoothly, selection stays, no flicker (this is the refresh-speed change) | | |
 
 ## 5. Modbus test screen (any Modbus device, or none)
 | # | Do this | Expect | Result | Notes |
