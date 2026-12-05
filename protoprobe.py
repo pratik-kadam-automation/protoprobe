@@ -35,7 +35,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.6.7"
+APP_VERSION = "0.6.10"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -5644,6 +5644,10 @@ class App(tk.Tk):
     def _on_close(self):
         try:
             self.screens["lab"].stop_all()                 # nothing test-related is left running when the app closes
+        except Exception:
+            pass
+        try:
+            self.screens["guided"].phone_stop()            # the phone page is a server on this PC: it never outlives the app
         except Exception:
             pass
         self._save_workspace_now()

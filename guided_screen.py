@@ -1,11 +1,14 @@
 """guided_screen.py -- the Guided checklist screen: one accordion (drop-down) per step with what to do, why and how, a status (pending / done / skipped) and a notes box.
 The engineer decides every status; the app only shows what it noticed (guided.hints). The logic and the steps are in guided.py."""
 import os
+import queue
 import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 import guided
+import netcheck
+import phone_server
 import scrollwheel
 import themes
 
@@ -14,6 +17,27 @@ def autowrap(label, parent, margin=40):
     """Make a label's wrap width follow its container, so text is never cut off at the right edge of a narrow window."""
     parent.bind("<Configure>", lambda e, l=label: l.configure(wraplength=max(200, e.width - margin)), add="+")
     return label
+
+
+def draw_qr(canvas, text, size):
+    """Draw the QR code of `text` on a Tk canvas (black squares on white, with the quiet border a scanner needs). False when the segno package is missing:
+    the address is then shown as text only."""
+    try:
+        import segno
+        rows = [list(r) for r in segno.make(text, error="m").matrix]
+    except Exception:
+        return False
+    border = 4
+    n = len(rows) + 2 * border
+    cell = max(1, size // n)
+    canvas.delete("all")
+    canvas.configure(width=cell * n, height=cell * n)
+    canvas.create_rectangle(0, 0, cell * n, cell * n, fill="white", outline="white")
+    for y, r in enumerate(rows):
+        for x, v in enumerate(r):
+            if v:
+                canvas.create_rectangle((x + border) * cell, (y + border) * cell, (x + border + 1) * cell, (y + border + 1) * cell, fill="black", outline="black")
+    return True
 
 
 class GuidedScreen(ttk.Frame):
@@ -26,6 +50,8 @@ class GuidedScreen(ttk.Frame):
         self.item_vars = {}              # (set, item) -> (BooleanVar, StringVar)
         self.hint_labels = {}
         self._clock_labels = []
+        self.phone = None                # the phone page server while it runs
+        self.phone_q = queue.Queue()     # the server's threads put files / events here; only _tick (the Tk thread) touches the screen
         self._build()
         self.refresh()
         self.after(500, self._tick)
@@ -213,7 +239,101 @@ class GuidedScreen(ttk.Frame):
         self.files_label.pack(side="left", padx=10)
         autowrap(ttk.Label(body, text="The files are copied into this visit's folder on THIS PC (photos, clips, audio, logs). Nothing is uploaded to the dashboard from here.",
                            foreground=themes.colour("muted"), justify="left"), body, 40).pack(anchor="w")
+        self._phone_widget(body)
         self._show_files()
+
+    def _phone_widget(self, body):
+        """Start / Stop of the phone page, its address and the QR code. The phone sends files straight into the visit folder; the laptop keeps its VPN."""
+        box = ttk.Frame(body)
+        box.pack(anchor="w", fill="x", pady=(10, 0))
+        row = ttk.Frame(box)
+        row.pack(anchor="w")
+        self.phone_btn = ttk.Button(row, text="Use my phone (QR code)", command=self.phone_toggle)
+        self.phone_btn.pack(side="left")
+        self.phone_label = ttk.Label(row, text="", foreground=themes.colour("muted"))
+        self.phone_label.pack(side="left", padx=10)
+        self.phone_detail = ttk.Frame(box)              # filled while the page runs: QR code, address, hints
+        autowrap(ttk.Label(box, text="The phone must be on the same Wi-Fi as this PC (or the phone's hotspot). Files go to this PC only; this PC can stay on the VPN. "
+                                     "Windows may ask once to allow ProtoProbe on the network: choose Private networks.",
+                           foreground=themes.colour("muted"), justify="left"), box, 40).pack(anchor="w", pady=(4, 0))
+
+    def phone_toggle(self):
+        if self.phone is not None:
+            self.phone_stop()
+            return None
+        return self.phone_start()
+
+    def phone_start(self, port=0):
+        root = self.visit_folder()
+        if not root:
+            self.msg.configure(text="Could not make the visit folder, so the phone page was not started.", foreground=themes.colour("warn"))
+            return None
+        srv = phone_server.PhoneServer(self.visit_folder,
+                                       lambda dest, kind, label, size: self.phone_q.put(("file", os.path.basename(dest), kind, size)),
+                                       lambda what, note: self.phone_q.put(("event", what, note)), port=port)
+        try:
+            srv.start()
+        except OSError as exc:
+            self.msg.configure(text=f"The phone page could not start: {exc}", foreground=themes.colour("warn"))
+            return None
+        self.phone = srv
+        urls = phone_server.lan_urls(netcheck.local_adapters(), srv.port, srv.token)
+        self.phone_btn.configure(text="Stop the phone page")
+        self.phone_label.configure(text="running" if urls else "running, but this PC has no private network address: join the Wi-Fi first")
+        for w in self.phone_detail.winfo_children():
+            w.destroy()
+        self.phone_detail.pack(anchor="w", pady=(6, 0))
+        if urls:
+            canvas = tk.Canvas(self.phone_detail, width=190, height=190, bg="white", highlightthickness=0)
+            canvas.pack(side="left")
+            self.qr_drawn = draw_qr(canvas, urls[0], 190)
+            side = ttk.Frame(self.phone_detail)
+            side.pack(side="left", padx=12, anchor="n")
+            ttk.Label(side, text="Scan with the phone camera, or type:" if self.qr_drawn else "Type this on the phone (no QR code available):").pack(anchor="w")
+            for u in urls:
+                e = ttk.Entry(side, width=44)
+                e.insert(0, u)
+                e.configure(state="readonly")
+                e.pack(anchor="w", pady=2)
+            ttk.Label(side, text="Stop the page when the visit is over.", foreground=themes.colour("muted")).pack(anchor="w", pady=(4, 0))
+        self.msg.configure(text="Phone page is on. Files from the phone land in this visit's folder.", foreground=themes.colour("ok"))
+        return urls
+
+    def phone_stop(self):
+        if self.phone is not None:
+            self.phone.stop()
+            self.phone = None
+        self._phone_drain()
+        if hasattr(self, "phone_btn"):
+            self.phone_btn.configure(text="Use my phone (QR code)")
+            self.phone_label.configure(text="")
+            self.phone_detail.pack_forget()
+
+    def _phone_drain(self):
+        """Take what the phone sent (from the server's threads) and put it in the checklist state: one place, the Tk thread."""
+        changed = False
+        try:
+            while True:
+                item = self.phone_q.get_nowait()
+                if item[0] == "file":
+                    _, name, kind, size = item
+                    self.state.setdefault("files", []).append({"name": name, "kind": kind, "bytes": size, "at": time.time()})
+                else:
+                    guided.add_event(self.state, item[1], (item[2] or "") + " (from the phone)")
+                changed = True
+        except queue.Empty:
+            pass
+        if changed:
+            self._save()
+            self._show_files()
+            if hasattr(self, "event_list"):
+                self._fill_events()
+
+    def destroy(self):
+        if self.phone is not None:
+            self.phone.stop()
+            self.phone = None
+        super().destroy()
 
     def _show_files(self):
         counts = {}
@@ -369,6 +489,7 @@ class GuidedScreen(ttk.Frame):
             text = time.strftime("%H:%M:%S")
             for lab in self._clock_labels:
                 lab.configure(text=text)
+            self._phone_drain()
             self.after(500, self._tick)
         except tk.TclError:
             return
