@@ -37,6 +37,38 @@ class Tests(unittest.TestCase):
             raise OSError("denied")
         self.assertFalse(w.launch("", "", finder=lambda: "W", popen=boom)[0])
 
+    LISTING = r"""1. \Device\NPF_{00000000-0000-0000-0000-000000000001} (Local Area Connection* 10)
+4. \Device\NPF_{00000000-0000-0000-0000-000000000004} (Bluetooth Network Connection)
+5. \Device\NPF_{00000000-0000-0000-0000-000000000005} (Wi-Fi)
+7. \Device\NPF_{00000000-0000-0000-0000-000000000007} (Local Area Connection* 1)
+9. \Device\NPF_{00000000-0000-0000-0000-000000000009} (Local Area Connection)
+10. \Device\NPF_Loopback (Adapter for loopback traffic capture)
+12. \Device\NPF_{00000000-0000-0000-0000-000000000012} (Ethernet)
+13. etwdump (Event Tracing for Windows (ETW) reader)
+"""
+
+    def test_the_interface_list_of_a_real_laptop_is_read_and_matched_exactly(self):
+        ifs = w.parse_interfaces(self.LISTING)
+        self.assertEqual(len(ifs), 8)
+        self.assertEqual((ifs[2]["number"], ifs[2]["name"]), ("5", "Wi-Fi"))
+        self.assertEqual(w.resolve_interface("Wi-Fi", ifs), "5")
+        self.assertEqual(w.resolve_interface("ethernet", ifs), "12")                       # case does not matter
+        self.assertEqual(w.resolve_interface("Local Area Connection", ifs), "9")           # not the '* 1' one
+        self.assertEqual(w.resolve_interface("Local Area Connection* 1", ifs), "7")
+        self.assertIsNone(w.resolve_interface("Nope", ifs))
+        self.assertIsNone(w.resolve_interface("", ifs))
+
+    def test_launch_passes_wiresharks_own_number(self):
+        seen = []
+        ok, msg = w.launch("Wi-Fi", "10.0.0.5", finder=lambda: "W", popen=lambda cmd, **k: seen.append(cmd), interfaces_fn=lambda: w.parse_interfaces(self.LISTING))
+        self.assertTrue(ok)
+        self.assertEqual(seen, [["W", "-i", "5", "-k", "-f", "host 10.0.0.5"]])
+        seen.clear()
+        ok, msg = w.launch("Unknown", "", finder=lambda: "W", popen=lambda cmd, **k: seen.append(cmd), interfaces_fn=lambda: [])
+        self.assertTrue(ok)
+        self.assertEqual(seen, [["W", "-i", "Unknown", "-k"]])
+        self.assertIn("pick the adapter in Wireshark", msg)
+
 
 if __name__ == "__main__":
     unittest.main()
