@@ -143,6 +143,7 @@ PLC under test: [ ] Siemens ______ [ ] Mitsubishi ______ [ ] Modbus device _____
 | 12.12 | Ask the dashboard person to switch PH-1 off | The phone shows one sentence and keeps what it recorded; scanning a newly made link works again | | |
 | 12.13 | Do 12.10 with an iPhone (Safari) and with an Android (Chrome) | Camera / video / voice pickers work; note which one pauses the page when the screen locks | | |
 | 12.14 | Press What is still missing? before anyone shared a review, then after the dashboard's admin pressed Share on a review | First: a sentence that nothing was shared. Then: a window with the missing lines and the questions, nothing else (no facts or summary) | | |
+| 12.15 | Press Ask for a review (add a short note), then press it again at once; on the dashboard open Visits; later press What is still missing? | A sentence that a review was asked for, then that it was already asked for; the Visits page shows "Review asked for by the laptop" with the note; before an admin shares, What is still missing? says the request is waiting | | |
 
 ## What this sheet does NOT cover (not built yet, so not testable)
 Capture with a real packet driver (Npcap) or of ARP / IPv6, serial-line sniffing, PROFINET and EtherNet/IP discovery, OPC UA and BACnet discovery,

@@ -142,12 +142,42 @@ def visit_review(api):
         r = api.review()
     except DropError as exc:
         return None, str(exc)
+    return visit_review_from(r)
+
+
+REVIEW_STATES = {"none": "", "asked": "You asked for a review; nobody has answered yet.", "reviewed": "A review was made but not shared with this laptop yet.",
+                 "shared": "A review was shared with this laptop."}
+
+
+def visit_review_state(api):
+    """(review, state, error): like visit_review, plus where a review the laptop asked for stands ('none', 'asked', 'reviewed', 'shared')."""
+    try:
+        r, req = api.review_answer()
+    except DropError as exc:
+        return None, "none", str(exc)
+    state = req.get("state") if isinstance(req, dict) else "none"
+    state = state if state in REVIEW_STATES else "none"
+    review, _ = visit_review_from(r)
+    return review, state, ""
+
+
+def visit_review_from(r):
     if not r:
         return None, ""
     clean = lambda v: str(v or "")[:300]
     return {"id": r.get("id"), "generated_at": clean(r.get("generated_at")),
             "missing": [clean(m) for m in (r.get("missing") or [])[:20]],
             "questions": [{"text": clean(q.get("text")), "why": clean(q.get("why"))} for q in (r.get("questions") or [])[:12] if isinstance(q, dict)]}, ""
+
+
+def ask_review(api, note=""):
+    """(sentence, error). Leaves a request for the people who run the dashboard; nothing is read or sent to an AI by this call (a person there still looks first)."""
+    try:
+        r = api.request_review(str(note or "").strip()[:200])
+    except DropError as exc:
+        return "", ("Wait a minute and try again." if exc.status == 429 else str(exc))
+    return ("A review was already asked for: it is waiting for the dashboard." if r.get("already") else
+            "Review asked for. The person who runs the dashboard will see it; press What is still missing? later."), ""
 
 
 # ------------------------------------------------------------------------------------------------------------------ the calls
@@ -200,8 +230,17 @@ class Api:
 
     def review(self):
         """The review an administrator shared with this laptop: None, or {id, generated_at, missing[], questions[{text, why}]} (a phone pass gets 403)."""
-        r = self._call("GET", "/drop/v1/review")[1].get("review")
-        return r if isinstance(r, dict) else None
+        return self.review_answer()[0]
+
+    def review_answer(self):
+        """(review or None, request) where request is {state, requested_at} of a review this laptop asked for (an older server sends none: state 'none')."""
+        b = self._call("GET", "/drop/v1/review")[1]
+        r, req = b.get("review"), b.get("request")
+        return (r if isinstance(r, dict) else None), (req if isinstance(req, dict) else {"state": "none"})
+
+    def request_review(self, note=""):
+        """Ask the dashboard for a review of this visit (laptop pass only). Only leaves a request."""
+        return self._call("POST", "/drop/v1/review/request", {"note": note} if note else {})[1]
 
     def inventory(self):
         return self._call("GET", "/drop/v1/inventory")[1].get("items", [])

@@ -29,6 +29,7 @@ class FakeServer:
         self.items, self.notes, self.calls = {}, {}, []
         self.phones_made, self.no_phone_host = 0, False
         self.review = None
+        self.request_state, self.requests = "none", []
         self.fail_next = []                    # [(path-prefix, status, body)] answered once, in order
         self.visit_ends = None
         self.token = None
@@ -67,7 +68,12 @@ class FakeServer:
                 if self.command == "GET" and seg == ["me"]:
                     return self._send(200, {"ok": True, "visit_ends_at": outer.visit_ends or "2020-01-01T00:00:00.000Z"})
                 if self.command == "GET" and seg == ["review"]:
-                    return self._send(200, {"ok": True, "review": outer.review})
+                    return self._send(200, {"ok": True, "review": outer.review, "request": {"state": outer.request_state, "requested_at": None}})
+                if self.command == "POST" and seg == ["review", "request"]:
+                    outer.requests.append(json.loads(raw or b"{}"))
+                    already = outer.request_state == "asked"
+                    outer.request_state = "asked"
+                    return self._send(200, {"ok": True, "already": already, "request": {"state": "asked"}})
                 if self.command == "POST" and seg == ["phones"]:
                     if outer.no_phone_host:
                         return self._send(200, {"ok": True, "token": "PT", "dev": "PH-1", "page_url": None})
@@ -332,6 +338,35 @@ class Sending(Base):
         os.remove(p)
         self.assertEqual(self.sender.step(), "failed")
         self.assertIn("gone", self.box.failed()[0][1])
+
+
+class AskForReview(Base):
+    def test_asking_leaves_one_request_with_a_cut_note_and_says_so_the_second_time(self):
+        said, err = dc.ask_review(self.api, "  check the HMI photos  " + "x" * 300)
+        self.assertEqual(err, "")
+        self.assertIn("Review asked for", said)
+        self.assertEqual(len(self.srv.requests[0]["note"]), 200)
+        self.assertTrue(self.srv.requests[0]["note"].startswith("check the HMI photos"))
+        said2, _ = dc.ask_review(self.api, "")
+        self.assertIn("already asked", said2)
+        self.assertEqual(self.srv.requests[1], {})                             # no note, no empty field
+
+    def test_the_wait_a_minute_and_other_refusals_are_said_in_words(self):
+        self.srv.fail_next.append(("/drop/v1/review/request", 429, {"ok": False, "error": "slow"}))
+        self.assertEqual(dc.ask_review(self.api, ""), ("", "Wait a minute and try again."))
+        self.srv.fail_next.append(("/drop/v1/review/request", 403, {"ok": False, "error": "Only the laptop of this visit can ask for a review."}))
+        self.assertIn("Only the laptop", dc.ask_review(self.api, "")[1])
+
+    def test_the_state_of_the_request_comes_with_the_review_and_an_old_server_means_none(self):
+        self.srv.request_state = "asked"
+        self.assertEqual(dc.visit_review_state(self.api), (None, "asked", ""))
+        self.srv.request_state = "weird"
+        self.assertEqual(dc.visit_review_state(self.api)[1], "none")
+        self.srv.request_state = "shared"
+        self.srv.review = {"id": 1, "missing": ["a"], "questions": [], "facts": {"k": "v"}}
+        r, st, err = dc.visit_review_state(self.api)
+        self.assertEqual((st, err, r["missing"]), ("shared", "", ["a"]))
+        self.assertNotIn("facts", r)
 
 
 class WorkerAndStore(Base):
