@@ -72,3 +72,8 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 - [ ] If a download fails the install still finishes; Test lab > Set up for me adds the part later.
 - [ ] Update from the app (Help > Check for updates) must NOT start any download (an old install has no add-ons chosen).
 - [ ] **Never run on Windows before**: the Inno [Components] page and the hidden run step. The Grafana version (11.3.0) is still a guess.
+
+## Auto-fit and zoom (0.6.6)
+- [ ] Start ProtoProbe: it opens large enough to show every sidebar item and the Connections buttons without resizing.
+- [ ] Maximise the window: text and buttons grow (up to about a third bigger); restore: they shrink back.
+- [ ] Open several dialogs (Add Connection, Read a Value, Capture traffic) while maximised: tell me if one is cut off.

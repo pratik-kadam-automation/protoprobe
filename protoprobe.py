@@ -34,7 +34,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.6.5"
+APP_VERSION = "0.6.6"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -5154,6 +5154,34 @@ class App(tk.Tk):
             pass
         self.after(200, self._scan_pump)
 
+    def enable_autoscale(self):
+        """Fit the window to this screen at start and zoom the text with the window (also when maximised). Opt-in from main(): a test's App() keeps its fixed size."""
+        import autoscale
+        self._autoscale = autoscale
+        self._base_scaling = float(self.tk.call("tk", "scaling"))
+        self._zoom = 1.0
+        self._zoom_job = None
+        self.update_idletasks()
+        self.geometry(autoscale.start_geometry(self.winfo_screenwidth(), self.winfo_screenheight()))
+        self.bind("<Configure>", self._on_resize_zoom, add="+")
+
+    def _on_resize_zoom(self, event):
+        if event.widget is not self:
+            return
+        if self._zoom_job is not None:
+            self.after_cancel(self._zoom_job)
+        self._zoom_job = self.after(250, self.apply_zoom)
+
+    def apply_zoom(self):
+        self._zoom_job = None
+        try:
+            wanted = self._autoscale.zoom_for(self.winfo_width(), self.winfo_height())
+            if self._autoscale.worth_changing(self._zoom, wanted):
+                self._zoom = wanted
+                self.tk.call("tk", "scaling", self._base_scaling * wanted)
+        except tk.TclError:
+            return
+
     def apply_palette(self, key, persist=False):
         """Switch the colour scheme everywhere: every ttk widget (through the style), the plain Tk text boxes, the READ-ONLY badge, the status colours
         already shown, and the screens that colour their own rows. `persist` remembers the choice in prefs.json (not for a plain App() in a test)."""
@@ -5792,6 +5820,7 @@ if __name__ == "__main__":
         sys.exit(install_components.main(sys.argv[2:]))
     app = App()
     app.enable_workspace()
+    app.enable_autoscale()
     app.after(900, app.maybe_start_tour)
     app.enable_update_check()
     app.mainloop()
