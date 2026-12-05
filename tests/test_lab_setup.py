@@ -75,7 +75,7 @@ class NodeAndRed(unittest.TestCase):
             self.assertTrue(node.endswith("node.exe") and os.path.exists(node))
             self.assertEqual(calls[0][0], node)
             self.assertTrue(calls[0][1].endswith("npm-cli.js"))
-            self.assertIn("node-red@4", calls[0])
+            self.assertIn("node-red@2.2.3", calls[0])
             self.assertTrue(ls.lab_red_js(d))
             self.assertFalse(os.path.exists(os.path.join(d, "tools", "downloads", "node-v22.1.0-win-x64.zip")))   # the download is removed
 

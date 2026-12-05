@@ -3,6 +3,8 @@
 Source: five screenshots of the M300's Node-RED palette (the node list on the left of the editor). Public repository: no addresses, logins or client names.
 The code that uses this list is `gateway_nodes.py`; the Node-RED flow screen refuses to offer a flow that uses a node type not listed here.
 
+**Node-RED version on the M300: v2.2.3** (read from the editor menu by the owner, 2026-12-05). The Test lab installs exactly `node-red@2.2.3` so a flow behaves locally as it does on the gateway. The Node.js version of the gateway is NOT known (Node-RED 2.2 needs Node 12 or newer); features added in Node-RED 3.x / 4.x must not be used in a generated flow.
+
 | Category | Nodes |
 |---|---|
 | common | inject, debug, complete, catch, status, link in, link call, link out, comment |
