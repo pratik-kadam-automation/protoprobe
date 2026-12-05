@@ -3,6 +3,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -62,6 +63,23 @@ class Install(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(home, "lab", "install-components.log")))
 
 
+class DownloadDeadline(unittest.TestCase):
+    def test_a_download_that_takes_too_long_is_stopped_with_a_sentence(self):
+        import lab_setup
+        from unittest import mock
+
+        class Slow:
+            def read(self, n):
+                time.sleep(0.05)
+                return b"x" * 10
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        with mock.patch.object(lab_setup.urllib.request, "urlopen", lambda req, timeout=0: Slow()):
+            with self.assertRaises(lab_setup.SetupError) as cm:
+                lab_setup.get_bytes("https://nodejs.org/x.zip", deadline_s=0.2)
+        self.assertIn("took longer", str(cm.exception))
+
+
 class InstallerScript(unittest.TestCase):
     def setUp(self):
         with open(ISS, "r", encoding="utf-8") as f:
@@ -70,7 +88,7 @@ class InstallerScript(unittest.TestCase):
     def test_every_run_line_names_a_known_component_that_exists_in_the_script(self):
         names = set(re.findall(r'^Name: "(\w+)"; Description: "[^"]*"; (?:Types|Flags)', self.text, re.M))
         runs = re.findall(r'--install-components (\w+)".*?Components: (\w+)', self.text)
-        self.assertEqual(sorted(r[0] for r in runs), sorted(ic.KNOWN))
+        self.assertEqual(sorted(r[0] for r in runs), ['nodered'])      # Grafana is not fetched by the installer (0.6.17): its download was never verified
         for part, comp in runs:
             self.assertEqual(part, comp)
             self.assertIn(comp, names)

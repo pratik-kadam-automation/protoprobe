@@ -24,13 +24,12 @@ ArchitecturesInstallIn64BitMode=x64compatible
 
 [Types]
 Name: "standard"; Description: "Standard: ProtoProbe only (small download)"
-Name: "lab"; Description: "ProtoProbe with the Test lab add-ons"
+Name: "lab"; Description: "ProtoProbe with Node-RED for the Test lab (downloads, up to 15 minutes)"
 Name: "custom"; Description: "Choose what to install"; Flags: iscustom
 
 [Components]
 Name: "core"; Description: "ProtoProbe (required; includes the built-in test MQTT broker)"; Types: standard lab custom; Flags: fixed
-Name: "nodered"; Description: "Test lab: Node.js + Node-RED (downloads about 130 MB, needs internet)"; Types: lab
-Name: "grafana"; Description: "Test lab: Grafana (downloads about 300 MB, needs internet)"; Types: lab
+Name: "nodered"; Description: "Test lab: Node.js + Node-RED (downloads about 130 MB, needs internet; Cancel is greyed out meanwhile, wait up to 15 minutes)"; Types: lab
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
@@ -51,8 +50,7 @@ Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; Value
 
 [Run]
 ; Optional downloads: run by ProtoProbe itself (checked downloads, no administrator rights, a failure never stops the install; see the log in the lab folder).
-Filename: "{app}\ProtoProbe.exe"; Parameters: "--install-components nodered"; Components: nodered; StatusMsg: "Downloading and setting up Node-RED (a few minutes)..."; Flags: runhidden waituntilterminated runasoriginaluser
-Filename: "{app}\ProtoProbe.exe"; Parameters: "--install-components grafana"; Components: grafana; StatusMsg: "Downloading and setting up Grafana (a few minutes)..."; Flags: runhidden waituntilterminated runasoriginaluser
+Filename: "{app}\ProtoProbe.exe"; Parameters: "--install-components nodered"; Components: nodered; StatusMsg: "Downloading and setting up Node-RED (up to 15 minutes, Cancel is not available meanwhile)..."; Flags: runhidden waituntilterminated runasoriginaluser
 Filename: "{app}\ProtoProbe.exe"; Description: "Start ProtoProbe"; Flags: nowait postinstall skipifsilent
 
 [Code]
