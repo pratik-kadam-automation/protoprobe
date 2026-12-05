@@ -10,6 +10,8 @@ import os
 import re
 import time
 
+import interview
+
 GUIDE_VERSION = "0.1"
 GUIDE_DATE = "2026-12-04"
 SCHEMA = 1
@@ -111,7 +113,7 @@ def export_definition():
 # ---- progress ---------------------------------------------------------------------------------------------------------------------
 
 def new_state():
-    return {"schema": SCHEMA, "guide_version": GUIDE_VERSION, "steps": {}, "items": {"good_enough": {}, "final": {}}, "events": [], "files": [], "customer": "", "machine": "", "folder": ""}
+    return {"schema": SCHEMA, "guide_version": GUIDE_VERSION, "steps": {}, "items": {"good_enough": {}, "final": {}}, "events": [], "files": [], "customer": "", "machine": "", "folder": "", "interview_skipped": {}}
 
 
 def _entry(state, key):
@@ -288,6 +290,8 @@ def report_text(state):
         for f in state["files"]:
             counts[f["kind"]] = counts.get(f["kind"], 0) + 1
         lines += ["", "Evidence files added: " + ", ".join(f"{n} {k}" for k, n in sorted(counts.items()))]
+    rows = interview.status(interview.coverage(state.get("folder", "")), state.get("interview_skipped"))
+    lines += [""] + interview.report_lines(rows)
     if state["events"]:
         lines += ["", "Phone log:"] + [f"  {e['clock']}  {e['what']}" + (f"  {e['note']}" if e.get("note") else "") for e in state["events"]]
     lines += ["", "Tags that stayed unknown are marked Unknown and are not sent: " + NO_DUMMY.split(".")[0] + "."]
@@ -328,6 +332,10 @@ def load(path):
             if isinstance(f, dict) and isinstance(f.get("name"), str) and f.get("kind") in ("photos", "clips", "audio", "logs"):
                 state["files"].append({"name": f["name"], "kind": f["kind"], "bytes": f.get("bytes") if isinstance(f.get("bytes"), int) else 0,
                                        "at": f.get("at") if isinstance(f.get("at"), (int, float)) else 0})
+    if isinstance(raw.get("interview_skipped"), dict):
+        for k, v in raw["interview_skipped"].items():
+            if k in interview.KEYS and isinstance(v, str) and v.strip():
+                state["interview_skipped"][k] = v.strip()
     if isinstance(raw.get("events"), list):
         for e in raw["events"]:
             if isinstance(e, dict) and isinstance(e.get("at"), (int, float)) and isinstance(e.get("what"), str):

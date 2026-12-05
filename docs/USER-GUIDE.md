@@ -170,8 +170,9 @@ A short list (7 steps) for a visit to a machine: safety and permission, find the
 2. Open a step: one line says what to do; press How? for the details. Press Go to the next step to jump to the first one still pending.
 3. Mark each step Done or Skip it with a reason in the notes.
 4. In the photos step use the big clock in the first photo, then Add photos / clips / audio to copy the files into the visit folder on this PC (nothing is uploaded).
-5. Use the phone-log buttons to stamp stops, restarts, product and tool changes with the laptop time.
-6. Before you leave, tick or explain every good-enough and final-check line (Open Evidence prepares the AI review), then Copy or Save the site report.
+5. In step 4 the Site interview list shows what is still missing (videos of the machine running and stopping, HMI and alarm photos, nameplate, drawings, the program or tag file, the log book, and five questions to ask the operator). A line turns to 'have' only when a file or note with that label is really in the visit folder; skip a line only with a reason.
+6. Use the phone-log buttons to stamp stops, restarts, product and tool changes with the laptop time.
+7. Before you leave, tick or explain every good-enough and final-check line (Open Evidence prepares the AI review), then Copy or Save the site report.
 
 **Watch out:**
 - Nothing is ticked for you: the line 'The app noticed' only shows what ProtoProbe saw.
