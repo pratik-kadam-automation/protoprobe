@@ -2,6 +2,7 @@
 The engineer decides every status; the app only shows what it noticed (guided.hints). The logic and the steps are in guided.py."""
 import os
 import queue
+import threading
 import time
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -369,6 +370,7 @@ class GuidedScreen(ttk.Frame):
         self.drop_btn.pack(side="left", padx=6)
         ttk.Button(row, text="Try failed ones again", command=self.drop_retry).pack(side="left")
         ttk.Button(row, text="Forget pass", command=self.drop_forget).pack(side="left", padx=6)
+        ttk.Button(row, text="Phone over the internet (QR)", command=self.drop_phone_link).pack(side="left")
         autowrap(ttk.Label(box, text="Sends the photos, clips, audio and logs of this visit folder, in small pieces that carry on after a break, and your event buttons. Nothing is sent "
                                      "until you press Start sending. The pass and the address come from the person who runs the dashboard.",
                            foreground=themes.colour("muted"), justify="left"), box, 40).pack(anchor="w", pady=(4, 0))
@@ -464,6 +466,46 @@ class GuidedScreen(ttk.Frame):
             self.drop.store.forget()
             self._drop_refresh()
 
+    def drop_phone_link(self, show=None):
+        """Asks the server for the phone's link (needs a pass and internet), in a thread; the answer is shown by _tick in a small window with a QR code. The link holds a phone token:
+        it is shown only there and kept in the pass file in the profile, never in the progress file, a log or the report."""
+        if self.drop is None or not self.drop.store.load()["token"]:
+            self.msg.configure(text="Set the visit pass first (Set visit pass...).", foreground=themes.colour("warn"))
+            return False
+        cfg = self.drop.store.load()
+        api = drop_client.Api(cfg["url"], lambda: self.drop.store.load()["token"], timeout=20)
+        self.msg.configure(text="Asking the drop box for the phone link...", foreground=themes.colour("muted"))
+        self._drop_show = show
+
+        def work():
+            self.phone_q.put(("phonelink",) + drop_client.phone_link(api, self.drop.store))
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def _drop_phone_window(self, url, error):
+        if error:
+            self.msg.configure(text="No phone link: " + error, foreground=themes.colour("warn"))
+            return None
+        self.msg.configure(text="Phone link ready.", foreground=themes.colour("ok"))
+        if getattr(self, "_drop_show", None):
+            return self._drop_show(url)
+        win = tk.Toplevel(self)
+        win.title("Phone over the internet")
+        win.transient(self.winfo_toplevel())
+        canvas = tk.Canvas(win, width=230, height=230, bg="white", highlightthickness=0)
+        canvas.pack(side="left", padx=12, pady=12)
+        drawn = draw_qr(canvas, url, 230)
+        side = ttk.Frame(win)
+        side.pack(side="left", padx=(0, 12), pady=12, anchor="n")
+        ttk.Label(side, text="Scan with the phone camera." if drawn else "Open this address on the phone (no QR code available):").pack(anchor="w")
+        e = ttk.Entry(side, width=46)
+        e.insert(0, url)
+        e.configure(state="readonly")
+        e.pack(anchor="w", pady=4)
+        autowrap(ttk.Label(side, text="This link is the phone's pass for this visit: do not post it anywhere. The phone saves everything on itself first and sends it to the "
+                                      "server by itself, even if this PC is out of reach.", foreground=themes.colour("muted"), justify="left"), side, 30).pack(anchor="w")
+        return win
+
     def phone_toggle(self):
         if self.phone is not None:
             self.phone_stop()
@@ -523,6 +565,9 @@ class GuidedScreen(ttk.Frame):
         try:
             while True:
                 item = self.phone_q.get_nowait()
+                if item[0] == "phonelink":
+                    self._drop_phone_window(item[1], item[2])
+                    continue
                 if item[0] == "file":
                     _, name, kind, size = item
                     self.state.setdefault("files", []).append({"name": name, "kind": kind, "bytes": size, "at": time.time()})

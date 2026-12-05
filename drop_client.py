@@ -86,13 +86,14 @@ class PassStore:
             try:
                 with open(self.path, "r", encoding="utf-8") as f:
                     d = json.load(f)
-                return {"url": str(d.get("url") or ""), "token": str(d.get("token") or ""), "enabled": bool(d.get("enabled"))}
+                return {"url": str(d.get("url") or ""), "token": str(d.get("token") or ""), "enabled": bool(d.get("enabled")),
+                        "phone_url": str(d.get("phone_url") or ""), "phone_dev": str(d.get("phone_dev") or "")}
             except (OSError, ValueError, AttributeError):
-                return {"url": "", "token": "", "enabled": False}
+                return {"url": "", "token": "", "enabled": False, "phone_url": "", "phone_dev": ""}
 
-    def save(self, url=None, token=None, enabled=None):
+    def save(self, url=None, token=None, enabled=None, phone_url=None, phone_dev=None):
         cur = self.load()
-        for k, v in (("url", url), ("token", token), ("enabled", enabled)):
+        for k, v in (("url", url), ("token", token), ("enabled", enabled), ("phone_url", phone_url), ("phone_dev", phone_dev)):
             if v is not None:
                 cur[k] = v
         with self.lock:
@@ -113,6 +114,26 @@ class PassStore:
                 os.remove(self.path)
             except OSError:
                 pass
+
+
+def phone_link(api, store, now=None):
+    """(page_url, error). The link that opens the server's phone page with a phone token inside (the token is in the part after #, which a browser never sends). The one made
+    before is reused while it has more than a day left; else a new token is asked for (the same phone number is kept), so scanning twice does not use up the three phones."""
+    now = now if now is not None else time.time()
+    cfg = store.load()
+    old = cfg.get("phone_url") or ""
+    m = re.search(r"#t=([A-Za-z0-9_.\-]+)", old)
+    if m and decode_pass(m.group(1)).get("exp", 0) - now > 86400:
+        return old, ""
+    try:
+        r = api.phones(dev=cfg.get("phone_dev") or None, label="ProtoProbe")
+    except DropError as exc:
+        return "", str(exc)
+    url = str(r.get("page_url") or "")
+    if not url.startswith("https://") or "#t=" not in url:
+        return "", "The server did not give a phone link (its address for phones may not be set yet: ask the person who runs the dashboard)."
+    store.save(phone_url=url, phone_dev=str(r.get("dev") or ""))
+    return url, ""
 
 
 # ------------------------------------------------------------------------------------------------------------------ the calls

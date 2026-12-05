@@ -27,6 +27,7 @@ class FakeServer:
     """Items by client id; the same rules as the real server: exact offsets, hash check at the end, a known id is a no-op, notes are idempotent."""
     def __init__(self):
         self.items, self.notes, self.calls = {}, {}, []
+        self.phones_made, self.no_phone_host = 0, False
         self.fail_next = []                    # [(path-prefix, status, body)] answered once, in order
         self.visit_ends = None
         self.token = None
@@ -64,6 +65,13 @@ class FakeServer:
                 seg = u.path.split("/")[3:]
                 if self.command == "GET" and seg == ["me"]:
                     return self._send(200, {"ok": True, "visit_ends_at": outer.visit_ends or "2020-01-01T00:00:00.000Z"})
+                if self.command == "POST" and seg == ["phones"]:
+                    if outer.no_phone_host:
+                        return self._send(200, {"ok": True, "token": "PT", "dev": "PH-1", "page_url": None})
+                    b = json.loads(raw or b"{}")
+                    outer.phones_made += 1
+                    dev = b.get("dev") or "PH-%d" % outer.phones_made
+                    return self._send(200, {"ok": True, "dev": dev, "page_url": "https://drop.example.test/m/#t=" + make_pass(dev=dev, exp=time.time() + 3 * 86400 + outer.phones_made)})
                 if self.command == "POST" and seg == ["renew"]:
                     return self._send(200, {"ok": True, "token": "T-new"})
                 if self.command == "POST" and seg == ["items"]:
@@ -326,10 +334,10 @@ class Sending(Base):
 class WorkerAndStore(Base):
     def test_the_pass_file_round_trip_and_forget(self):
         st = dc.PassStore(os.path.join(self.tmp, "p", dc.PASS_FILE))
-        self.assertEqual(st.load(), {"url": "", "token": "", "enabled": False})
+        self.assertEqual(st.load(), {"url": "", "token": "", "enabled": False, "phone_url": "", "phone_dev": ""})
         self.assertTrue(st.save(url="https://x.example.test", token="tok"))
         self.assertTrue(st.save(enabled=True))
-        self.assertEqual(st.load(), {"url": "https://x.example.test", "token": "tok", "enabled": True})
+        self.assertEqual(st.load(), {"url": "https://x.example.test", "token": "tok", "enabled": True, "phone_url": "", "phone_dev": ""})
         if os.name != "nt":
             self.assertEqual(os.stat(st.path).st_mode & 0o077, 0)          # owner only
         with open(st.path, "w") as f:
@@ -415,6 +423,32 @@ class WorkerAndStore(Base):
         text = json.dumps(w.status()) + dc.describe(w.status())
         self.assertNotIn(make_pass().split(".")[2], text)
         self.assertNotIn(st.load()["token"], text)
+
+
+    def test_the_phone_link_is_made_once_reused_and_renewed_when_nearly_over(self):
+        st = dc.PassStore(os.path.join(self.root, "pass.json"))
+        st.save(url=self.srv.url, token=TOKEN_OK, enabled=False)
+        url, err = dc.phone_link(self.api, st)
+        self.assertEqual(err, "")
+        self.assertTrue(url.startswith("https://drop.example.test/m/#t="))
+        self.assertEqual(st.load()["phone_url"], url)
+        self.assertEqual(self.srv.phones_made, 1)
+        self.assertEqual(dc.phone_link(self.api, st), (url, ""))             # reused: no second phone used up
+        self.assertEqual(self.srv.phones_made, 1)
+        url2, _ = dc.phone_link(self.api, st, now=time.time() + 2.5 * 86400)   # less than a day left: a new token, the same phone number
+        self.assertNotEqual(url2, url)
+        self.assertEqual(st.load()["phone_dev"], "PH-1")
+
+    def test_a_server_without_a_public_host_or_with_a_bad_pass_gives_a_sentence(self):
+        st = dc.PassStore(os.path.join(self.root, "pass.json"))
+        self.srv.no_phone_host = True
+        url, err = dc.phone_link(self.api, st)
+        self.assertEqual(url, "")
+        self.assertIn("phone link", err)
+        self.srv.token = make_pass(vis="VIS-OTHER1")
+        url, err = dc.phone_link(self.api, st)
+        self.assertEqual(url, "")
+        self.assertIn("pass", err.lower())
 
 
 if __name__ == "__main__":

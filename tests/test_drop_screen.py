@@ -126,6 +126,22 @@ class DropScreen(unittest.TestCase):
         self.assertTrue(os.path.isdir(self.root))
         self.assertIn("No visit pass", s.drop_label.cget("text"))
 
+    def test_the_phone_link_button_needs_a_pass_then_shows_the_link_from_the_server(self):
+        s = self.scr
+        self.assertFalse(s.drop_phone_link())
+        s.drop_set_pass(self.srv.url, self.good_pass())
+        shown = []
+        self.assertTrue(s.drop_phone_link(show=shown.append))
+        self.pump(lambda: (self.app.update() or True) and shown)
+        self.assertTrue(shown[0].startswith("https://drop.example.test/m/#t="))
+        s._save()
+        with open(s.path, "r", encoding="utf-8") as f:
+            self.assertNotIn("#t=", f.read())                                # the phone's link is not in the progress file
+        self.srv.no_phone_host = True
+        s.drop.store.save(phone_url="")
+        s.drop_phone_link(show=shown.append)
+        self.pump(lambda: "No phone link" in s.msg.cget("text"))
+
     def test_the_pass_dialog_opens_and_shows_the_token_as_dots(self):
         win = self.scr.drop_pass_dialog()
         self.app.update()
