@@ -126,6 +126,23 @@ PLC under test: [ ] Siemens ______ [ ] Mitsubishi ______ [ ] Modbus device _____
 | 11.7 | Close the phone page while something waits, open the same address again | What waited is still listed and is sent (write down whether your phone's browser kept it) | | |
 | 11.8 | Skip a line with no reason, then with a reason | The first is refused; the second shows 'skipped' and appears in the site report | | |
 
+## 12. Sending the visit to the dashboard's drop box (0.6.15; needs the server side built and a pass)
+| # | Do this | Expect | Pass / Fail | Note |
+|---|---|---|---|---|
+| 12.1 | Guided checklist > Set visit pass: type a wrong address (http://...), then a text that is not a pass | A sentence says why each is refused; nothing is saved | | |
+| 12.2 | Paste the real address and pass | 'not sending (press Start sending)'; the pass is not visible anywhere (shown as dots) | | |
+| 12.3 | Press Start sending | A question names the address and what is sent; No keeps it off; Yes starts | | |
+| 12.4 | Add a photo and a short clip to the visit folder; press an event button | They appear on the dashboard (Visits page) within a minute, once each | | |
+| 12.5 | Switch Wi-Fi off in the middle of a large clip, wait, switch it on | The label says it is waiting; the clip finishes without starting over; the dashboard has one copy | | |
+| 12.6 | Close ProtoProbe in the middle of a clip, open it again | Sending carries on from where it stopped (press Start sending again if it asks) | | |
+| 12.7 | Ask the dashboard person to close the visit, then to extend it | STOPPED with a sentence while closed; after the extension, press Start sending and it carries on | | |
+| 12.8 | Press Forget pass | The pass is gone from this PC; the visit folder is untouched | | |
+| 12.9 | Press Phone over the internet (QR), scan the QR with a phone on MOBILE DATA (Wi-Fi off) | The phone page opens over https, its address bar shows no `#t=` part, it says Connected | | |
+| 12.10 | On the phone take a photo, then a 30-second video; look at the dashboard Visits page | Both are listed under the phone (PH-1) with the right label; the video size matches | | |
+| 12.11 | Put the phone in flight mode, press Stop and Alarm, take a photo, then reload the page, then switch flight mode off | The page still opens; the items wait ("Waiting on this phone"); they arrive once after the signal returns | | |
+| 12.12 | Ask the dashboard person to switch PH-1 off | The phone shows one sentence and keeps what it recorded; scanning a newly made link works again | | |
+| 12.13 | Do 12.10 with an iPhone (Safari) and with an Android (Chrome) | Camera / video / voice pickers work; note which one pauses the page when the screen locks | | |
+
 ## What this sheet does NOT cover (not built yet, so not testable)
 Capture with a real packet driver (Npcap) or of ARP / IPv6, serial-line sniffing, PROFINET and EtherNet/IP discovery, OPC UA and BACnet discovery,
 built-in browser window for Node-RED, sending files from the checklist to the dashboard.

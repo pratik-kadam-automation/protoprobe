@@ -17,7 +17,7 @@ GRAFANA_VERSION = "11.3.0"                       # a release number to be confir
 GRAFANA_URL = "https://dl.grafana.com/oss/release/grafana-%s.windows-amd64.zip"
 NODE_INDEX = "https://nodejs.org/dist/index.json"
 NODE_DIST = "https://nodejs.org/dist/%s/"
-NODERED_SPEC = "node-red@4"
+NODERED_SPEC = "node-red@2.2.3"       # the version the owner saw on the M300 (menu: v2.2.3, 2026-12-05); a local test must behave like the gateway, so it is pinned, not "latest"
 ALLOWED_HOSTS = ("nodejs.org", "dl.grafana.com", "registry.npmjs.org")
 
 
