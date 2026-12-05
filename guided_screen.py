@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 import guided
+import scrollwheel
 import themes
 
 
@@ -79,13 +80,9 @@ class GuidedScreen(ttk.Frame):
         win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
         self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(win, width=e.width))
-        self.canvas.bind("<Enter>", lambda e: self.canvas.bind_all("<MouseWheel>", self._wheel))
-        self.canvas.bind("<Leave>", lambda e: self.canvas.unbind_all("<MouseWheel>"))
+        scrollwheel.attach(self.canvas)
         for s in guided.STEPS:
             self._build_step(s)
-
-    def _wheel(self, event):
-        self.canvas.yview_scroll(int(-1 * (event.delta / 120)) if event.delta else 0, "units")
 
     def _build_step(self, s):
         key = s["key"]

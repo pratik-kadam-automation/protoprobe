@@ -10,6 +10,7 @@ for Steps 4-5.
 """
 
 import ast
+import scrollwheel
 import math
 import struct
 try:
@@ -34,7 +35,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.6.6"
+APP_VERSION = "0.6.7"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -3585,6 +3586,7 @@ class OutputScreen(ttk.Frame):
         canvas.pack(side="left", fill="both", expand=True)
         canvas.create_window((0, 0), window=scroll_frame, anchor="nw")
         scroll_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        scrollwheel.attach(canvas)
 
         root = scroll_frame
         ttk.Label(root, text="Output", font=("Segoe UI", 16)).pack(anchor="w", padx=20, pady=(20, 12))
