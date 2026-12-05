@@ -8,6 +8,7 @@ from tkinter import messagebox, ttk
 
 import guided
 import netcheck
+import interview
 import phone_server
 import scrollwheel
 import themes
@@ -240,7 +241,90 @@ class GuidedScreen(ttk.Frame):
         autowrap(ttk.Label(body, text="The files are copied into this visit's folder on THIS PC (photos, clips, audio, logs). Nothing is uploaded to the dashboard from here.",
                            foreground=themes.colour("muted"), justify="left"), body, 40).pack(anchor="w")
         self._phone_widget(body)
+        self._interview_widget(body)
         self._show_files()
+
+    # ---- the interview list: what is still to collect on site (fixed rules, no network, no AI) ---------------------------------
+    def _interview_widget(self, body):
+        box = ttk.LabelFrame(body, text="Site interview list: what is still missing")
+        box.pack(anchor="w", fill="x", pady=(12, 0))
+        self.iv_summary = ttk.Label(box, text="", foreground=themes.colour("muted"))
+        self.iv_summary.pack(anchor="w", padx=6, pady=(4, 0))
+        cols = ("state", "title")
+        self.iv_tree = ttk.Treeview(box, columns=cols, show="headings", height=9, selectmode="browse")
+        self.iv_tree.heading("state", text="State")
+        self.iv_tree.heading("title", text="To collect")
+        self.iv_tree.column("state", width=110, stretch=False)
+        self.iv_tree.column("title", width=520)
+        self.iv_tree.pack(fill="x", padx=6, pady=4)
+        self.iv_tree.bind("<<TreeviewSelect>>", lambda e: self._iv_detail())
+        self.iv_detail = ttk.Label(box, text="Pick a line to see what to ask or do.", foreground=themes.colour("muted"), justify="left")
+        autowrap(self.iv_detail, box, 40).pack(anchor="w", padx=6)
+        row = ttk.Frame(box)
+        row.pack(anchor="w", padx=6, pady=(2, 6))
+        ttk.Button(row, text="Skip this one (give a reason)...", command=self.iv_skip).pack(side="left")
+        ttk.Button(row, text="Undo skip", command=self.iv_unskip).pack(side="left", padx=6)
+        self.iv_phone = ttk.Label(row, text="", foreground=themes.colour("muted"))
+        self.iv_phone.pack(side="left", padx=10)
+        autowrap(ttk.Label(box, text="A line turns to 'have' only when a file or note with that label is really in the visit folder. If the phone goes out of reach it keeps what it records "
+                                     "and sends it later; the line ticks by itself when it arrives. Videos and files stay on this PC.",
+                           foreground=themes.colour("muted"), justify="left"), box, 40).pack(anchor="w", padx=6, pady=(0, 6))
+        self._iv_rows = {}
+        self._iv_next = 0.0
+        self._iv_refresh()
+
+    def _iv_refresh(self):
+        counts = interview.coverage(self.state.get("folder", ""))
+        rows = interview.status(counts, self.state.get("interview_skipped"))
+        sel = self.iv_tree.selection()
+        for iid in self.iv_tree.get_children():
+            self.iv_tree.delete(iid)
+        word = {"have": "have", "missing": "MISSING", "skipped": "skipped"}
+        for r in rows:
+            self.iv_tree.insert("", "end", iid=r["key"], values=(word[r["state"]] + (f" ({r['count']})" if r["count"] else ""), r["title"]))
+        self._iv_rows = {r["key"]: r for r in rows}
+        if sel and sel[0] in self._iv_rows:
+            self.iv_tree.selection_set(sel[0])
+        self.iv_summary.configure(text=interview.summary(rows))
+        srv = self.phone
+        if srv is None:
+            self.iv_phone.configure(text="")
+        elif srv.last_contact is None:
+            self.iv_phone.configure(text="Phone page is on; no phone has connected yet.")
+        else:
+            ago = int(max(0, time.time() - srv.last_contact))
+            self.iv_phone.configure(text=("Phone in touch just now." if ago < 15 else f"Phone last in touch {ago // 60} min {ago % 60} s ago (out of reach? it keeps its recordings and sends them later)." if ago >= 60
+                                          else f"Phone last in touch {ago} s ago."))
+
+    def _iv_detail(self):
+        sel = self.iv_tree.selection()
+        r = self._iv_rows.get(sel[0]) if sel else None
+        if r:
+            self.iv_detail.configure(text=f"{r['title']}\nDo / ask: {r['ask']}\nWhy: {r['why']}" + (f"\nSkipped because: {r['reason']}" if r["state"] == "skipped" else ""))
+
+    def iv_skip(self, reason=None):
+        sel = self.iv_tree.selection()
+        if not sel:
+            return "Pick a line first."
+        key = sel[0]
+        if reason is None:
+            from tkinter import simpledialog
+            reason = simpledialog.askstring("Skip", "Why can this not be collected on this visit?", parent=self)
+        if not reason or not reason.strip():
+            return "A skipped line needs a reason."
+        self.state.setdefault("interview_skipped", {})[key] = reason.strip()
+        self._save()
+        self._iv_refresh()
+        self._iv_detail()
+        return None
+
+    def iv_unskip(self):
+        sel = self.iv_tree.selection()
+        if sel and sel[0] in self.state.get("interview_skipped", {}):
+            del self.state["interview_skipped"][sel[0]]
+            self._save()
+            self._iv_refresh()
+            self._iv_detail()
 
     def _phone_widget(self, body):
         """Start / Stop of the phone page, its address and the QR code. The phone sends files straight into the visit folder; the laptop keeps its VPN."""
@@ -270,7 +354,8 @@ class GuidedScreen(ttk.Frame):
             return None
         srv = phone_server.PhoneServer(self.visit_folder,
                                        lambda dest, kind, label, size: self.phone_q.put(("file", os.path.basename(dest), kind, size)),
-                                       lambda what, note: self.phone_q.put(("event", what, note)), port=port)
+                                       lambda what, note, at=None: self.phone_q.put(("event", what, note, at)), port=port,
+                                       skipped_fn=lambda: dict(self.state.get("interview_skipped", {})))
         try:
             srv.start()
         except OSError as exc:
@@ -319,7 +404,7 @@ class GuidedScreen(ttk.Frame):
                     _, name, kind, size = item
                     self.state.setdefault("files", []).append({"name": name, "kind": kind, "bytes": size, "at": time.time()})
                 else:
-                    guided.add_event(self.state, item[1], (item[2] or "") + " (from the phone)")
+                    guided.add_event(self.state, item[1], (item[2] or "") + " (from the phone)", now=item[3] if len(item) > 3 else None)
                 changed = True
         except queue.Empty:
             pass
@@ -490,6 +575,9 @@ class GuidedScreen(ttk.Frame):
             for lab in self._clock_labels:
                 lab.configure(text=text)
             self._phone_drain()
+            if hasattr(self, "iv_tree") and time.time() >= self._iv_next:
+                self._iv_next = time.time() + 3
+                self._iv_refresh()
             self.after(500, self._tick)
         except tk.TclError:
             return

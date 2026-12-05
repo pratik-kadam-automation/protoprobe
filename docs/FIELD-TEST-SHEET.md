@@ -114,6 +114,18 @@ PLC under test: [ ] Siemens ______ [ ] Mitsubishi ______ [ ] Modbus device _____
 | 10.2 | Look at the files in the app's folder and a Send diagnostics text | No password, token or real IP in what leaves the PC | | |
 | 10.3 | Any black console window appearing at any point | None | | |
 
+## 11. Site interview list and the phone going out of reach (0.6.14)
+| # | Do | Expect | Pass | Fail |
+|---|---|---|---|---|
+| 11.1 | Guided checklist step 4: Use my phone, scan the QR code | The phone page shows 'Still to collect' with the 15 lines and 'Connected to the laptop' | | |
+| 11.2 | On the phone record a short video for 'Video: the machine running' | The laptop table line turns to 'have (1)' within a few seconds; the file is under clips/ named video_running_... | | |
+| 11.3 | Walk away until the phone leaves the Wi-Fi, record a photo and press Stop on the event buttons | The phone says 'Laptop out of reach, 2 waiting'; nothing is lost | | |
+| 11.4 | Come back in range with the page still open | The waiting items go by themselves; the laptop lines tick; the event keeps the time it was pressed, not the arrival time | | |
+| 11.5 | Open logs/phone-clock.csv | One line per item, 'late_seconds' matches how long you were away, the time looks right against the laptop clock | | |
+| 11.6 | Turn the phone's Wi-Fi off in the middle of a bigger upload, then back on | It is sent again; the laptop has ONE copy of the file | | |
+| 11.7 | Close the phone page while something waits, open the same address again | What waited is still listed and is sent (write down whether your phone's browser kept it) | | |
+| 11.8 | Skip a line with no reason, then with a reason | The first is refused; the second shows 'skipped' and appears in the site report | | |
+
 ## What this sheet does NOT cover (not built yet, so not testable)
 Capture with a real packet driver (Npcap) or of ARP / IPv6, serial-line sniffing, PROFINET and EtherNet/IP discovery, OPC UA and BACnet discovery,
 built-in browser window for Node-RED, sending files from the checklist to the dashboard.
