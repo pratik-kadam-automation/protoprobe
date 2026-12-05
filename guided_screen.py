@@ -6,6 +6,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+import drop_client
 import guided
 import netcheck
 import interview
@@ -53,6 +54,8 @@ class GuidedScreen(ttk.Frame):
         self._clock_labels = []
         self.phone = None                # the phone page server while it runs
         self.phone_q = queue.Queue()     # the server's threads put files / events here; only _tick (the Tk thread) touches the screen
+        self.drop = None                 # drop_client.Worker once a profile folder is known (attach); sends the visit to the dashboard's drop box
+        self._drop_next = 0.0
         self._build()
         self.refresh()
         self.after(500, self._tick)
@@ -61,6 +64,7 @@ class GuidedScreen(ttk.Frame):
         """Remember the progress in this file: load what is there now (the app starts before the workspace folder is known)."""
         self.path = path
         self.state = guided.load(path)
+        self._drop_attach(path)
         self.customer_var.set(self.state.get("customer", ""))
         self.machine_var.set(self.state.get("machine", ""))
         self.folder_label.configure(text=self.state.get("folder", ""))
@@ -241,6 +245,7 @@ class GuidedScreen(ttk.Frame):
         autowrap(ttk.Label(body, text="The files are copied into this visit's folder on THIS PC (photos, clips, audio, logs). Nothing is uploaded to the dashboard from here.",
                            foreground=themes.colour("muted"), justify="left"), body, 40).pack(anchor="w")
         self._phone_widget(body)
+        self._drop_widget(body)
         self._interview_widget(body)
         self._show_files()
 
@@ -341,6 +346,124 @@ class GuidedScreen(ttk.Frame):
                                      "Windows may ask once to allow ProtoProbe on the network: choose Private networks.",
                            foreground=themes.colour("muted"), justify="left"), box, 40).pack(anchor="w", pady=(4, 0))
 
+    # ---- sending the visit to the dashboard's drop box (drop_client.py): off until the person sets a pass AND presses Start sending ----
+    def _drop_attach(self, state_path):
+        """The visit pass lives in the person's profile next to the progress file; nothing starts sending by itself."""
+        if self.drop is not None:
+            self.drop.stop()
+        store = drop_client.PassStore(os.path.join(os.path.dirname(state_path) or ".", drop_client.PASS_FILE))
+        self.drop = drop_client.Worker(store, lambda: self.state.get("folder") if self.state.get("folder") and os.path.isdir(self.state["folder"]) else "")
+        self.drop.start()
+        self._drop_refresh()
+
+    def _drop_widget(self, body):
+        box = ttk.Frame(body)
+        box.pack(anchor="w", fill="x", pady=(12, 0))
+        ttk.Label(box, text="Send this visit to the dashboard (without the VPN)", font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
+        self.drop_label = autowrap(ttk.Label(box, text="", justify="left"), box, 40)
+        self.drop_label.pack(anchor="w", pady=(2, 4))
+        row = ttk.Frame(box)
+        row.pack(anchor="w")
+        ttk.Button(row, text="Set visit pass...", command=self.drop_pass_dialog).pack(side="left")
+        self.drop_btn = ttk.Button(row, text="Start sending", command=self.drop_toggle)
+        self.drop_btn.pack(side="left", padx=6)
+        ttk.Button(row, text="Try failed ones again", command=self.drop_retry).pack(side="left")
+        ttk.Button(row, text="Forget pass", command=self.drop_forget).pack(side="left", padx=6)
+        autowrap(ttk.Label(box, text="Sends the photos, clips, audio and logs of this visit folder, in small pieces that carry on after a break, and your event buttons. Nothing is sent "
+                                     "until you press Start sending. The pass and the address come from the person who runs the dashboard.",
+                           foreground=themes.colour("muted"), justify="left"), box, 40).pack(anchor="w", pady=(4, 0))
+
+    def _drop_refresh(self):
+        if self.drop is None or not hasattr(self, "drop_label"):
+            return
+        if self.drop.outbox is not None:                  # events pressed before a pass existed are queued now (the same event is never queued twice)
+            for ev in self.state.get("events", []):
+                self._drop_event(ev.get("what", ""), ev.get("note", ""), ev.get("at"))
+        st = self.drop.status()
+        self.drop_label.configure(text=drop_client.describe(st), foreground=themes.colour("warn") if st["blocked"] else themes.colour("muted"))
+        self.drop_btn.configure(text="Pause sending" if st["enabled"] else "Start sending")
+
+    def _drop_event(self, what, note, at=None):
+        if self.drop is not None:
+            try:
+                self.drop.queue_event(what, note, at)
+            except Exception:
+                pass                                      # an event is still in the checklist; the sender must never break the screen
+
+    def drop_set_pass(self, address, token):
+        """'' when saved, else the reason in words. Setting a pass does not start sending."""
+        if self.drop is None:
+            return "The profile folder is not known yet."
+        try:
+            url = drop_client.normalise_url(address)
+        except ValueError as exc:
+            return str(exc)
+        token = (token or "").strip()
+        if not drop_client.decode_pass(token):
+            return "That does not look like a visit pass (it should be a long text with two dots, from the dashboard's Visits)."
+        if not self.drop.store.save(url=url, token=token, enabled=False):
+            return "The pass could not be saved in your profile folder."
+        self.drop.unblock()
+        self._drop_refresh()
+        return ""
+
+    def drop_pass_dialog(self):
+        win = tk.Toplevel(self)
+        win.title("Visit pass")
+        win.transient(self.winfo_toplevel())
+        ttk.Label(win, text="Address of the drop box (given with the pass):").pack(anchor="w", padx=12, pady=(12, 2))
+        addr = tk.StringVar(value=(self.drop.store.load()["url"] if self.drop else "") or os.environ.get("PROTOPROBE_DROP", ""))
+        ttk.Entry(win, textvariable=addr, width=52).pack(anchor="w", padx=12)
+        ttk.Label(win, text="Visit pass (paste it; it is shown as dots and kept only in your profile):").pack(anchor="w", padx=12, pady=(10, 2))
+        tok = tk.StringVar()
+        ttk.Entry(win, textvariable=tok, width=52, show="*").pack(anchor="w", padx=12)
+        msg = ttk.Label(win, text="", foreground=themes.colour("warn"), wraplength=380, justify="left")
+        msg.pack(anchor="w", padx=12, pady=(8, 0))
+
+        def save():
+            err = self.drop_set_pass(addr.get(), tok.get())
+            if err:
+                msg.configure(text=err)
+            else:
+                win.destroy()
+        row = ttk.Frame(win)
+        row.pack(anchor="e", padx=12, pady=12)
+        ttk.Button(row, text="Save", command=save).pack(side="left")
+        ttk.Button(row, text="Cancel", command=win.destroy).pack(side="left", padx=6)
+        return win
+
+    def drop_toggle(self, confirm=None):
+        """Start or pause sending. The first Start asks, in words, what will be sent and where."""
+        if self.drop is None:
+            return None
+        cfg = self.drop.store.load()
+        if not cfg["token"]:
+            self.msg.configure(text="Set the visit pass first.", foreground=themes.colour("warn"))
+            return None
+        if not cfg["enabled"]:
+            ask = confirm or (lambda text: messagebox.askokcancel("Start sending", text, parent=self))
+            if not ask(f"Send the photos, clips, audio and logs of this visit folder, and your event buttons, to {cfg['url']}?\n\n"
+                       "Videos can be large: use Wi-Fi or a plan with enough data. You can pause at any time; what was sent stays on the dashboard until the person who runs it removes it."):
+                return None
+            self.drop.unblock()
+        self.drop.store.save(enabled=not cfg["enabled"])
+        self._drop_refresh()
+        return not cfg["enabled"]
+
+    def drop_retry(self):
+        if self.drop is not None and self.drop.outbox is not None:
+            self.drop.outbox.retry_failed()
+            self.drop.unblock()
+            self._drop_refresh()
+
+    def drop_forget(self, confirm=None):
+        if self.drop is None:
+            return
+        ask = confirm or (lambda text: messagebox.askokcancel("Forget pass", text, parent=self))
+        if ask("Forget the visit pass on this PC? What is still waiting stays in the visit folder and is not sent until you set a pass again."):
+            self.drop.store.forget()
+            self._drop_refresh()
+
     def phone_toggle(self):
         if self.phone is not None:
             self.phone_stop()
@@ -405,6 +528,7 @@ class GuidedScreen(ttk.Frame):
                     self.state.setdefault("files", []).append({"name": name, "kind": kind, "bytes": size, "at": time.time()})
                 else:
                     guided.add_event(self.state, item[1], (item[2] or "") + " (from the phone)", now=item[3] if len(item) > 3 else None)
+                    self._drop_event(item[1], (item[2] or "") + " (from the phone)", item[3] if len(item) > 3 else None)
                 changed = True
         except queue.Empty:
             pass
@@ -418,6 +542,9 @@ class GuidedScreen(ttk.Frame):
         if self.phone is not None:
             self.phone.stop()
             self.phone = None
+        if self.drop is not None:
+            self.drop.stop()
+            self.drop = None
         super().destroy()
 
     def _show_files(self):
@@ -483,6 +610,7 @@ class GuidedScreen(ttk.Frame):
 
     def log_event(self, what):
         ev = guided.add_event(self.state, what, self.event_note.get().strip())
+        self._drop_event(what, ev.get("note", "") if isinstance(ev, dict) else "", ev.get("at") if isinstance(ev, dict) else None)
         self.event_note.set("")
         self._save()
         self._fill_events()
@@ -575,6 +703,9 @@ class GuidedScreen(ttk.Frame):
             for lab in self._clock_labels:
                 lab.configure(text=text)
             self._phone_drain()
+            if time.time() >= self._drop_next:
+                self._drop_next = time.time() + 3
+                self._drop_refresh()
             if hasattr(self, "iv_tree") and time.time() >= self._iv_next:
                 self._iv_next = time.time() + 3
                 self._iv_refresh()
