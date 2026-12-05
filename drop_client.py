@@ -50,6 +50,19 @@ def parse_visit_key(text):
         return None
 
 
+def parse_enrol_key(text):
+    """(address, secret) from an enrolment key 'PPE1.<base64url of {"u":address,"s":secret}>' made by the dashboard (Visits > Laptops), else None."""
+    t = (text or "").strip()
+    if not t.startswith("PPE1."):
+        return None
+    try:
+        part = t[5:]
+        d = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)).decode("utf-8"))
+        return (str(d["u"]), str(d["s"])) if isinstance(d, dict) and d.get("u") and str(d.get("s", "")).startswith("lk_") else None
+    except (ValueError, KeyError, UnicodeDecodeError):
+        return None
+
+
 def normalise_url(address):
     """'https://host:8443' -> the base address without a trailing slash. Plain http is accepted only for this PC (tests); anything else must be https. Raises ValueError in words."""
     a = (address or "").strip().rstrip("/")
@@ -100,13 +113,15 @@ class PassStore:
                 with open(self.path, "r", encoding="utf-8") as f:
                     d = json.load(f)
                 return {"url": str(d.get("url") or ""), "token": str(d.get("token") or ""), "enabled": bool(d.get("enabled")),
-                        "phone_url": str(d.get("phone_url") or ""), "phone_dev": str(d.get("phone_dev") or "")}
+                        "phone_url": str(d.get("phone_url") or ""), "phone_dev": str(d.get("phone_dev") or ""),
+                        "laptop_url": str(d.get("laptop_url") or ""), "laptop_secret": str(d.get("laptop_secret") or ""), "pass_root": str(d.get("pass_root") or "")}
             except (OSError, ValueError, AttributeError):
-                return {"url": "", "token": "", "enabled": False, "phone_url": "", "phone_dev": ""}
+                return {"url": "", "token": "", "enabled": False, "phone_url": "", "phone_dev": "", "laptop_url": "", "laptop_secret": "", "pass_root": ""}
 
-    def save(self, url=None, token=None, enabled=None, phone_url=None, phone_dev=None):
+    def save(self, url=None, token=None, enabled=None, phone_url=None, phone_dev=None, laptop_url=None, laptop_secret=None, pass_root=None):
         cur = self.load()
-        for k, v in (("url", url), ("token", token), ("enabled", enabled), ("phone_url", phone_url), ("phone_dev", phone_dev)):
+        for k, v in (("url", url), ("token", token), ("enabled", enabled), ("phone_url", phone_url), ("phone_dev", phone_dev),
+                     ("laptop_url", laptop_url), ("laptop_secret", laptop_secret), ("pass_root", pass_root)):
             if v is not None:
                 cur[k] = v
         with self.lock:
@@ -171,13 +186,15 @@ class Api:
         self.base, self.token_fn, self.timeout = base, token_fn, timeout
         self.open = opener or urllib.request.urlopen
 
-    def _call(self, method, path, body=None, raw=None, auth=True):
+    def _call(self, method, path, body=None, raw=None, auth=True, authorization=None):
         data, headers = None, {"User-Agent": "ProtoProbe-drop"}
         if raw is not None:
             data, headers["Content-Type"] = raw, "application/octet-stream"
         elif body is not None:
             data, headers["Content-Type"] = json.dumps(body).encode("utf-8"), "application/json"
-        if auth:
+        if authorization:
+            headers["Authorization"] = authorization
+        elif auth:
             headers["Authorization"] = "Bearer " + self.token_fn()
         req = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
         try:
@@ -197,6 +214,10 @@ class Api:
             return v if isinstance(v, dict) else {}
         except ValueError:
             return {}
+
+    def laptop_visit(self, secret, label=""):
+        """An enrolled laptop opens a new visit: {visit:{code, ends_at}, token}. The secret is sent only in this header."""
+        return self._call("POST", "/drop/v1/laptop/visit", {"label": label} if label else {}, authorization="Laptop " + secret)[1]
 
     def ping(self):
         return self._call("GET", "/drop/v1/ping", auth=False)[1]
@@ -499,6 +520,7 @@ class Worker:
         self._thread = None
         self._last_renew = 0.0
         self._last_scan = 0.0
+        self._last_open = -1e9
         self.note = ""
         self.lock = threading.Lock()
 
@@ -528,6 +550,9 @@ class Worker:
         """The outbox of the CURRENT visit folder (a new folder = a new outbox). None when there is no folder or no pass."""
         cfg = self.store.load()
         root = self.root_fn()
+        if root and cfg["laptop_secret"] and cfg["laptop_url"] and self._needs_visit(cfg, root):
+            self._open_visit(cfg, root)
+            cfg = self.store.load()
         if not root or not cfg["url"] or not cfg["token"]:
             return None, cfg
         with self.lock:
@@ -539,6 +564,30 @@ class Worker:
                 api = self.api_factory(cfg["url"], lambda: self.store.load()["token"])
                 self.sender = Sender(api, self.outbox, clock=self.clock)
         return root, cfg
+
+    def _needs_visit(self, cfg, root):
+        """An enrolled laptop needs a new visit when it has no pass, the pass is for another visit folder, or the pass is about to end."""
+        if not cfg["token"] or cfg["pass_root"] != root:
+            return True
+        exp = decode_pass(cfg["token"]).get("exp", 0)
+        return bool(exp) and exp - self.clock() < 3600
+
+    def _open_visit(self, cfg, root):
+        """Asks the server for a visit of its own (the engineer pastes nothing). At most once a minute; offline just waits; a switched-off laptop says so."""
+        if self.clock() - self._last_open < 60:
+            return
+        self._last_open = self.clock()
+        try:
+            api = self.api_factory(cfg["laptop_url"], lambda: "")
+            r = api.laptop_visit(cfg["laptop_secret"])
+        except DropError as e:
+            if e.status != 0:
+                self.note = e.message
+            return
+        if r.get("token"):
+            self.store.save(url=cfg["laptop_url"], token=r["token"], enabled=True, pass_root=root)
+            self.unblock()
+            self.note = ""
 
     def queue_event(self, what, note, at=None):
         """Called from the screen when an event is pressed or arrives from the phone (works even before sending is switched on: it just waits)."""
@@ -592,7 +641,7 @@ class Worker:
     def status(self):
         cfg = self.store.load()
         counts = self.outbox.counts() if self.outbox else {"waiting": 0, "done": 0, "failed": 0, "bytes_left": 0}
-        return {"have_pass": bool(cfg["token"] and cfg["url"]), "enabled": cfg["enabled"], "pass": pass_text(cfg["token"], self.clock()) if cfg["token"] else "",
+        return {"have_pass": bool(cfg["token"] and cfg["url"]), "enrolled": bool(cfg["laptop_secret"]), "enabled": cfg["enabled"], "pass": pass_text(cfg["token"], self.clock()) if cfg["token"] else "",
                 "url": cfg["url"], "counts": counts, "blocked": self.sender.blocked if self.sender else "", "current": self.sender.current if self.sender else "",
                 "progress": self.sender.progress if self.sender else 0.0, "last_error": (self.sender.last_error if self.sender else "") or self.note}
 
@@ -606,6 +655,8 @@ def _iso_to_epoch(text):
 
 def describe(status):
     """One or two plain lines for the Guided checklist."""
+    if not status["have_pass"] and status.get("enrolled"):
+        return "This laptop is enrolled: the visit opens by itself once a visit folder is chosen (step 4). Nothing to paste." + (" " + status["last_error"] if status["last_error"] else "")
     if not status["have_pass"]:
         return "No visit key yet. Everything you collect is saved on this PC and is sent by itself as soon as you add the key (later is fine, even after the visit)."
     c = status["counts"]
