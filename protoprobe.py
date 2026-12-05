@@ -35,7 +35,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.6.12"
+APP_VERSION = "0.6.13"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -83,6 +83,7 @@ import ui_style
 import themes
 import capture
 import tshark_tools
+import wireshark_tools
 
 NAV_ITEMS = [
     ("dashboard", "Dashboard"),
@@ -2533,6 +2534,13 @@ class ConnectionsScreen(ttk.Frame):
             return cap
         win.capture_open = open_file
 
+        def open_in_wireshark():
+            """Open the real Wireshark on the selected adapter, already capturing, filtered to this PLC when 'only the PLC' is chosen. Closes nothing here."""
+            chosen = lst.selection()
+            adapter = adapters[int(chosen[0])]["name"] if chosen and adapters else ""
+            started, text = wireshark_tools.launch(adapter, ip if (mode.get() == "plc" and ip) else "", hidden_kwargs=hidden_subprocess_kwargs())
+            (messagebox.showinfo if started else messagebox.showwarning)("Capture in Wireshark", text, parent=win)
+
         def wireshark_analysis():
             """Run Wireshark's own tshark (if installed) over what was captured or opened, and show its Expert Information and conversations."""
             cap = state.get("done") or state["cap"]
@@ -2568,6 +2576,7 @@ class ConnectionsScreen(ttk.Frame):
                     analysis_box.insert("end", error or ("Wireshark's own analysis (tshark):\n\n" + text))
             poll()
         win.capture_wireshark = wireshark_analysis
+        win.capture_in_wireshark = open_in_wireshark
 
         row = ttk.Frame(win)
         row.pack(fill="x", padx=8, pady=(0, 4))
@@ -2578,6 +2587,7 @@ class ConnectionsScreen(ttk.Frame):
         row.pack(fill="x", padx=8, pady=(0, 8))
         ttk.Button(row, text="Start", command=start).pack(side="left", padx=2)
         ttk.Button(row, text="Analyse with Wireshark (tshark)", command=wireshark_analysis).pack(side="left", padx=2)
+        ttk.Button(row, text="Capture in Wireshark", command=open_in_wireshark).pack(side="left", padx=2)
         ttk.Button(row, text="Stop", command=stop).pack(side="left", padx=2)
         ttk.Button(row, text="Send a test read", command=test_read).pack(side="left", padx=2)
         ttk.Button(row, text="Save .pcap (for Wireshark)", command=save_pcap).pack(side="left", padx=2)
