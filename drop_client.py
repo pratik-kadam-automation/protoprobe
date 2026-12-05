@@ -37,6 +37,19 @@ class DropError(Exception):
 
 # ------------------------------------------------------------------------------------------------------------------ the pass and the address
 
+def parse_visit_key(text):
+    """(address, pass) from a one-piece visit key 'PPV1.<base64url of {"u":address,"t":pass}>' made by the dashboard, else None. The address still goes through normalise_url."""
+    t = (text or "").strip()
+    if not t.startswith("PPV1."):
+        return None
+    try:
+        part = t[5:]
+        d = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)).decode("utf-8"))
+        return (str(d["u"]), str(d["t"])) if isinstance(d, dict) and d.get("u") and d.get("t") else None
+    except (ValueError, KeyError, UnicodeDecodeError):
+        return None
+
+
 def normalise_url(address):
     """'https://host:8443' -> the base address without a trailing slash. Plain http is accepted only for this PC (tests); anything else must be https. Raises ValueError in words."""
     a = (address or "").strip().rstrip("/")
@@ -594,13 +607,13 @@ def _iso_to_epoch(text):
 def describe(status):
     """One or two plain lines for the Guided checklist."""
     if not status["have_pass"]:
-        return "No visit pass yet: sending is off. Get a pass from the dashboard and press Set visit pass."
+        return "No visit key yet. Everything you collect is saved on this PC and is sent by itself as soon as you add the key (later is fine, even after the visit)."
     c = status["counts"]
     parts = [status["pass"]]
     if status["blocked"]:
         parts.append("STOPPED: " + status["blocked"])
     elif not status["enabled"]:
-        parts.append(f"not sending (press Start sending); {c['waiting']} waiting")
+        parts.append(f"paused; {c['waiting']} waiting (press Start sending)")
     elif c["waiting"]:
         mb = c["bytes_left"] / 1048576
         parts.append(f"sending: {c['waiting']} waiting ({mb:.1f} MB left)" + (f", now {status['current']} {int(status['progress'] * 100)}%" if status["current"] else ""))

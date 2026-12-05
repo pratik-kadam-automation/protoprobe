@@ -226,6 +226,49 @@ def import_files(state, root, paths, now=None):
     return copied, problems, warnings
 
 
+def import_labelled(state, root, paths, label, now=None):
+    """Like import_files, but each copy is named `<label>_<HHMMSS>_<name>` (the name the phone page uses), so interview.coverage and the sender know which interview line it is for.
+    Returns (copied names, problems)."""
+    import shutil
+    copied, problems = [], []
+    stamp = time.strftime("%H%M%S", time.localtime(now if now is not None else time.time()))
+    for src in paths:
+        name = os.path.basename(src)
+        kind = file_kind(name)
+        folder = os.path.join(root, kind)
+        try:
+            os.makedirs(folder, exist_ok=True)
+            base, ext = os.path.splitext(safe_name(name) or "file")
+            base = base.replace(" ", "_")
+            dest, n = os.path.join(folder, f"{label}_{stamp}_{base}{ext}"), 2
+            while os.path.exists(dest):
+                dest, n = os.path.join(folder, f"{label}_{stamp}_{base}_{n}{ext}"), n + 1
+            shutil.copy2(src, dest)
+            size = os.path.getsize(dest)
+        except OSError as e:
+            problems.append(f"{name}: {e}")
+            continue
+        copied.append(os.path.basename(dest))
+        state.setdefault("files", []).append({"name": os.path.basename(dest), "kind": kind, "bytes": size, "at": time.time() if now is None else now})
+    return copied, problems
+
+
+def save_note(root, label, text, now=None):
+    """A typed answer as `note_<label>_<HHMMSS>.txt` in logs/. '' when saved, else the reason."""
+    try:
+        folder = os.path.join(root, "logs")
+        os.makedirs(folder, exist_ok=True)
+        stamp = time.strftime("%H%M%S", time.localtime(now if now is not None else time.time()))
+        path, n = os.path.join(folder, f"note_{label}_{stamp}.txt"), 2
+        while os.path.exists(path):
+            path, n = os.path.join(folder, f"note_{label}_{stamp}_{n}.txt"), n + 1
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.strip()[:20000])
+    except OSError as e:
+        return str(e)
+    return ""
+
+
 def hints(facts):
     """What the app has noticed, as short texts per step (the engineer still decides). facts: connections (int), reads_ok (bool), tags (bool), polling (int), answers_missing (int or None),
     ports_found (bool). Never claims a step is done."""
