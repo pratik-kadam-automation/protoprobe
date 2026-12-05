@@ -6,6 +6,7 @@ Sources: Node.js from nodejs.org (its index.json and SHASUMS256.txt), Node-RED f
 import hashlib
 import json
 import os
+import time
 import re
 import shutil
 import subprocess
@@ -29,13 +30,21 @@ def tools_dir(base):
     return os.path.join(base, "tools")
 
 
-def get_bytes(url, timeout=30):
+def get_bytes(url, timeout=30, deadline_s=600):
     host = re.match(r"https://([^/]+)/", url)
     if not host or host.group(1) not in ALLOWED_HOSTS:
         raise SetupError("refused to download from " + url)
     req = urllib.request.Request(url, headers={"User-Agent": "ProtoProbe-lab"})
+    end = time.monotonic() + deadline_s
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+        parts = []
+        while True:                               # read in pieces: a slow link must not keep the installer waiting for ever
+            piece = r.read(1 << 20)
+            if not piece:
+                return b"".join(parts)
+            parts.append(piece)
+            if time.monotonic() > end:
+                raise SetupError(f"the download of {url} took longer than {deadline_s // 60} minutes: stopped (try Set up for me in the Test lab later)")
 
 
 def download(url, dest, fetch=get_bytes, say=lambda t: None):
