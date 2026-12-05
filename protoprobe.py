@@ -5226,10 +5226,11 @@ class App(tk.Tk):
             self.after_cancel(self._zoom_job)
         self._zoom_job = self.after(250, self.apply_zoom)
 
-    def apply_zoom(self):
+    def apply_zoom(self, width=None, height=None):
+        """width / height: the window size to zoom for (tests give them: a Windows runner's small virtual screen will not let a window grow)."""
         self._zoom_job = None
         try:
-            wanted = self._autoscale.zoom_for(self.winfo_width(), self.winfo_height())
+            wanted = self._autoscale.zoom_for(width or self.winfo_width(), height or self.winfo_height())
             if self._autoscale.worth_changing(self._zoom, wanted):
                 self._zoom = wanted
                 self.tk.call("tk", "scaling", self._base_scaling * wanted)
@@ -5339,14 +5340,16 @@ class App(tk.Tk):
         self._update_window = update_ui.UpdateWindow(self, APP_VERSION)
         return self._update_window
 
-    def enable_update_check(self):
-        """Opt-in from main(): at most once a day, in the background, tell the person in the status bar when a newer version exists.
+    def enable_update_check(self, popup=None):
+        """Opt-in from main(): at most every few hours, in the background, tell the person in the status bar when a newer version exists.
         Switch off with "update_check": false in prefs.json. A plain App() in a test never calls the internet."""
         if not self.prefs_path:
             return
         data = prefs.load(self.prefs_path)
         if not data["update_check"]:
             return
+        self._update_popup = popup                       # main() passes a function that asks the person; None (tests, a plain App) = status bar text only
+        self._update_offered = False                     # the pop-up appears once per start of the app
         self._show_update_notice(data["update_available"])          # a newer version found earlier is shown at every start until it is installed
         if time.time() - data["last_update_check"] < updater.CHECK_EVERY_S:
             return
@@ -5380,6 +5383,17 @@ class App(tk.Tk):
         lbl.configure(text=f"Update available: {tag}  (click here to update)" if newer else "", foreground=themes.colour("warn"),
                       cursor="hand2" if newer else "")
         lbl.bind("<Button-1>", lambda _e: self.check_for_updates() if newer else None)
+        if newer and getattr(self, "_update_popup", None) and not getattr(self, "_update_offered", True):
+            self._update_offered = True
+            self.after(1500, self._offer_update, tag)
+
+    def _offer_update(self, tag):
+        """Once per start: a small question when a newer version exists, so nobody has to remember to look. Later keeps the status bar text."""
+        try:
+            if self._update_popup(f"A newer ProtoProbe is available: {tag} (you have {APP_VERSION}).\n\nSee what is new and update now?"):
+                self.check_for_updates()
+        except tk.TclError:
+            pass
 
     def show_about(self):
         win = tk.Toplevel(self)
@@ -5880,5 +5894,5 @@ if __name__ == "__main__":
     app.enable_workspace()
     app.enable_autoscale()
     app.after(900, app.maybe_start_tour)
-    app.enable_update_check()
+    app.enable_update_check(popup=lambda text: messagebox.askyesno("ProtoProbe update", text, parent=app))
     app.mainloop()
