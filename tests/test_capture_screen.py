@@ -34,6 +34,28 @@ class CaptureWindow(unittest.TestCase):
             app.destroy()
             __import__('gc').collect()    # finalise Tk variables on the main thread (see test_guided_s7_tag.collect_tk_garbage)
 
+    def test_capture_in_wireshark_button_passes_the_adapter_and_the_plc(self):
+        import wireshark_tools
+        app = pp.App()
+        try:
+            app.connections["c"] = pp.Connection("c", "mc_protocol_3e", {"ip": "192.168.3.39", "port": 1388, "transport": "udp"})
+            screen = app.screens["connections"]
+            screen.refresh()
+            screen.conn_tree.selection_set("c")
+            calls = []
+            fake_adapters = [{"name": "Ethernet 9", "kind": "Ethernet", "ip": "192.168.3.50", "mask": "255.255.255.0"}]
+            with mock.patch.object(pp.netcheck, "named_adapters", return_value=fake_adapters), \
+                    mock.patch.object(wireshark_tools, "launch", side_effect=lambda a, i, **k: calls.append((a, i)) or (True, "ok")), \
+                    mock.patch.object(pp.messagebox, "showinfo"):
+                top = screen.open_capture()
+                app.update()
+                top.capture_in_wireshark()
+            self.assertEqual(calls, [("Ethernet 9", "192.168.3.39")])
+            top.destroy()
+        finally:
+            app.destroy()
+            __import__('gc').collect()
+
     def test_open_a_capture_file_gives_the_verdict(self):
         import struct, socket, tempfile
 

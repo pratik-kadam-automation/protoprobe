@@ -49,7 +49,9 @@ class OnTheApp(unittest.TestCase):
             base = app._base_scaling
             app.apply_zoom(1900, 1000)                              # sizes given: a CI runner's small screen would not let the window grow
             self.assertGreater(app._zoom, 1.0)
-            self.assertAlmostEqual(float(app.tk.call("tk", "scaling")), base * app._zoom, places=3)
+            # Tk stores scaling as whole pixels per inch (Windows runner: 1.7367 became 1.7329), so allow 1 %
+            want = base * app._zoom
+            self.assertAlmostEqual(float(app.tk.call("tk", "scaling")), want, delta=want * 0.01)
             app.apply_zoom(1000, 640)
             self.assertEqual(app._zoom, 1.0)
         finally:

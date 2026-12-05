@@ -271,6 +271,7 @@ class Screen(unittest.TestCase):
         dev = FakeRtuDevice()
         try:
             s = self.app.screens["modbus_test"]
+            self.app.show_screen("modbus_test")                     # only the visible screen is mapped
             s.mode.current(1); s._mode_changed(); self.app.update()
             self.assertTrue(s.ser.winfo_ismapped())
             self.assertFalse(s.net.winfo_ismapped())

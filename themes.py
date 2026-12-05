@@ -45,6 +45,12 @@ PALETTES = {
         bg="#000000", panel="#141414", field="#000000", fg="#ffffff", muted="#d6d6d6", border="#ffffff",
         accent="#ffd400", accent_fg="#000000", select_bg="#ffd400", select_fg="#000000",
         ok="#3dff7a", warn="#ffd400", fail="#ff5c5c", text_bg="#000000", text_fg="#ffffff"),
+    # a frosted-glass look: pale ice-blue panes, white hairline borders, a teal accent. Tk cannot blur what is behind a window, so this is the COLOUR look of glass only.
+    "glass": dict(
+        label="Glass (frosted ice blue)", engine="clam", dark=False,
+        bg="#d9e6f0", panel="#f2f8fc", field="#fcfeff", fg="#14263a", muted="#4a5f73", border="#a9c1d6",
+        accent="#00718f", accent_fg="#ffffff", select_bg="#b6dff0", select_fg="#0d2236",
+        ok="#14603a", warn="#7d5200", fail="#a82b25", text_bg="#fcfeff", text_fg="#14263a"),
     # the Windows 11 look from the sv-ttk package (only offered when that package is installed); its accent is fixed blue
     "modern_dark": dict(label="Modern dark (Windows 11 style)", engine="sv", dark=True,
                         bg="#1c1c1c", panel="#2b2b2b", field="#1c1c1c", fg="#fafafa", muted="#a0a0a0", border="#454545",

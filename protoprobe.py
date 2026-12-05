@@ -35,7 +35,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.6.12"
+APP_VERSION = "0.6.13"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -83,6 +83,9 @@ import ui_style
 import themes
 import capture
 import tshark_tools
+import wireshark_tools
+import tshark_live
+import netstat_tools
 
 NAV_ITEMS = [
     ("dashboard", "Dashboard"),
@@ -1505,6 +1508,7 @@ class ConnectionsScreen(ttk.Frame):
         ttk.Button(btn_row2, text="Find my PLC", command=self.open_find_plc, style="Accent.TButton").pack(side="left", padx=2)
         ttk.Button(btn_row2, text="Connection doctor", command=self.open_doctor).pack(side="left", padx=2)
         ttk.Button(btn_row2, text="Capture traffic", command=self.open_capture).pack(side="left", padx=2)
+        ttk.Button(btn_row2, text="Connection states", command=self.open_netstat).pack(side="left", padx=2)
         ttk.Button(btn_row2, text="Import tags from file...", command=self.open_import_dialog).pack(side="left", padx=2)
 
         self.conn_tree = ttk.Treeview(
@@ -2382,6 +2386,12 @@ class ConnectionsScreen(ttk.Frame):
         ttk.Radiobutton(mrow, text=f"Only traffic with the PLC {ip}" if ip else "Only traffic with the PLC (no connection with an IP yet)", variable=mode, value="plc",
                         state="normal" if ip else "disabled").pack(side="left")
         ttk.Radiobutton(mrow, text="Everything this adapter delivers to this PC (IPv4)", variable=mode, value="all").pack(side="left", padx=14)
+        erow = ttk.Frame(win)
+        erow.pack(fill="x", padx=8)
+        engine = tk.StringVar(value="own")
+        ttk.Label(erow, text="Capture with:").pack(side="left")
+        ttk.Radiobutton(erow, text="ProtoProbe (needs administrator, IPv4, MC / S7 / Modbus verdicts)", variable=engine, value="own").pack(side="left", padx=6)
+        ttk.Radiobutton(erow, text="Wireshark's engine (needs Wireshark installed: every protocol, then our verdict)", variable=engine, value="tshark").pack(side="left", padx=6)
         if ip:                                                    # choose the adapter that is on the PLC's network, like Wireshark's busy interface
             for i, a in enumerate(adapters):
                 if netcheck.same_network(a["ip"], ip, a["mask"]):
@@ -2447,7 +2457,79 @@ class ConnectionsScreen(ttk.Frame):
                 counter.configure(text=f"{len(state['cap'].packets)} packet(s) captured" + (" (only the first 5000 are shown, all are kept for the .pcap)" if len(state["lines"]) > 5000 else ""))
                 win.after(200, drain)
 
+        def start_tshark():
+            """Wireshark's own engine in the background (tshark); its lines are shown here, and on Stop the saved .pcap gets ProtoProbe's verdict."""
+            tshark = tshark_tools.find_tshark()
+            if not tshark:
+                analysis_box.delete("1.0", "end")
+                analysis_box.insert("end", wireshark_tools.DOWNLOAD_HINT)
+                return
+            chosen = lst.selection()
+            adapter = adapters[int(chosen[0])]["name"] if chosen and adapters else ""
+            number = wireshark_tools.resolve_interface(adapter, wireshark_tools.list_interfaces(tshark, hidden_kwargs=hidden_subprocess_kwargs()))
+            if not number:
+                analysis_box.delete("1.0", "end")
+                analysis_box.insert("end", f"Wireshark does not list an adapter called '{adapter}'. Run `tshark -D` and compare, or use ProtoProbe's own capture.")
+                return
+            import tempfile
+            path = os.path.join(tempfile.mkdtemp(prefix="protoprobe-"), "capture.pcap")
+            only_plc = bool(mode.get() == "plc" and ip)
+            try:
+                live = tshark_live.LiveCapture(tshark, number, path, ip if only_plc else "", hidden_kwargs=hidden_subprocess_kwargs())
+            except ValueError as exc:
+                analysis_box.delete("1.0", "end")
+                analysis_box.insert("end", str(exc))
+                return
+            error = live.start()
+            if error:
+                analysis_box.delete("1.0", "end")
+                analysis_box.insert("end", error)
+                return
+            state.update(live=live, live_path=path, live_n=0, mode="plc" if only_plc else "all", done=None, shown=[], lines=[])
+            packets_box.delete("1.0", "end")
+            analysis_box.delete("1.0", "end")
+            analysis_box.insert("end", "Wireshark's engine (tshark) is capturing on " + adapter + " ... press Stop when you are done. The lines are Wireshark's own decoding.")
+            drain_live()
+
+        def drain_live():
+            live = state.get("live")
+            if live is None or not win.winfo_exists():
+                return
+            try:
+                for _ in range(300):                                       # a burst must not freeze the window: the rest waits for the next round
+                    text = tshark_live.format_line(live.lines.get_nowait())
+                    state["live_n"] += 1
+                    if state["live_n"] <= 5000 and all(w in text.lower() for w in filt.get().lower().split()):
+                        packets_box.insert("end", text + "\n")
+                        packets_box.see("end")
+            except queue.Empty:
+                pass
+            counter.configure(text=f"{state['live_n']} packet(s) seen by Wireshark's engine")
+            failure = live.failure()
+            if failure:
+                state["live"] = None
+                analysis_box.delete("1.0", "end")
+                analysis_box.insert("end", failure)
+                return
+            win.after(100, drain_live)
+
+        def stop_tshark():
+            live = state.get("live")
+            if live is None:
+                return
+            state["live"] = None
+            live.stop()
+            analysis_box.delete("1.0", "end")
+            if os.path.exists(state["live_path"]) and os.path.getsize(state["live_path"]) > 24:
+                open_file(state["live_path"])                                  # ProtoProbe's own verdict over what Wireshark's engine saved
+            else:
+                analysis_box.insert("end", "Nothing was captured. " + live.stderr_text())
+
         def start():
+            if engine.get() == "tshark":
+                if state.get("live") is None:
+                    start_tshark()
+                return
             if state["cap"] is not None:
                 return
             chosen = lst.selection()
@@ -2466,6 +2548,9 @@ class ConnectionsScreen(ttk.Frame):
             drain()
 
         def stop():
+            if state.get("live") is not None:
+                stop_tshark()
+                return
             cap = state["cap"]
             if cap is None:
                 return
@@ -2533,6 +2618,13 @@ class ConnectionsScreen(ttk.Frame):
             return cap
         win.capture_open = open_file
 
+        def open_in_wireshark():
+            """Open the real Wireshark on the selected adapter, already capturing, filtered to this PLC when 'only the PLC' is chosen. Closes nothing here."""
+            chosen = lst.selection()
+            adapter = adapters[int(chosen[0])]["name"] if chosen and adapters else ""
+            started, text = wireshark_tools.launch(adapter, ip if (mode.get() == "plc" and ip) else "", hidden_kwargs=hidden_subprocess_kwargs())
+            (messagebox.showinfo if started else messagebox.showwarning)("Capture in Wireshark", text, parent=win)
+
         def wireshark_analysis():
             """Run Wireshark's own tshark (if installed) over what was captured or opened, and show its Expert Information and conversations."""
             cap = state.get("done") or state["cap"]
@@ -2568,6 +2660,7 @@ class ConnectionsScreen(ttk.Frame):
                     analysis_box.insert("end", error or ("Wireshark's own analysis (tshark):\n\n" + text))
             poll()
         win.capture_wireshark = wireshark_analysis
+        win.capture_in_wireshark = open_in_wireshark
 
         row = ttk.Frame(win)
         row.pack(fill="x", padx=8, pady=(0, 4))
@@ -2578,16 +2671,111 @@ class ConnectionsScreen(ttk.Frame):
         row.pack(fill="x", padx=8, pady=(0, 8))
         ttk.Button(row, text="Start", command=start).pack(side="left", padx=2)
         ttk.Button(row, text="Analyse with Wireshark (tshark)", command=wireshark_analysis).pack(side="left", padx=2)
+        ttk.Button(row, text="Capture in Wireshark", command=open_in_wireshark).pack(side="left", padx=2)
         ttk.Button(row, text="Stop", command=stop).pack(side="left", padx=2)
         ttk.Button(row, text="Send a test read", command=test_read).pack(side="left", padx=2)
         ttk.Button(row, text="Save .pcap (for Wireshark)", command=save_pcap).pack(side="left", padx=2)
         ttk.Button(row, text="Open a capture file...", command=open_file).pack(side="left", padx=2)
+        ttk.Button(row, text="Connection states", command=self.open_netstat).pack(side="left", padx=2)
         ttk.Button(row, text="Copy text", command=copy_text).pack(side="left", padx=2)
         ttk.Button(row, text="Close", command=lambda: (stop(), win.destroy())).pack(side="right", padx=2)
         win.protocol("WM_DELETE_WINDOW", lambda: (stop(), win.destroy()))
         win.capture_state = state
         win.capture_start = start
         win.capture_stop = stop
+        win.capture_engine = engine
+        return win
+
+    def open_netstat(self):
+        """The connection-state view: this PC's TCP connections (state, program), filterable to the selected PLC, with a plain-words verdict for it. Read-only."""
+        sel = self._conn_selection()
+        conn = self.app.connections[sel[0]] if sel else (next(iter(self.app.connections.values()), None))
+        ip = (conn.interface.get("ip") or conn.interface.get("device_ip")) if conn else ""
+        win = tk.Toplevel(self)
+        win.title("Connection states" + (f" -- {conn.name} ({ip})" if ip else ""))
+        win.geometry("900x560")
+        ttk.Label(win, text="The TCP connections this PC has right now (like netstat). A healthy PLC read shows ESTABLISHED; SYN_SENT that never goes away means the PLC "
+                  "does not answer. UDP has no connections, so a Mitsubishi connection over UDP shows nothing here. Read-only.", wraplength=860,
+                  foreground=themes.colour("muted")).pack(anchor="w", padx=8, pady=(8, 2))
+        top = ttk.Frame(win)
+        top.pack(fill="x", padx=8)
+        only = tk.BooleanVar(value=bool(ip))
+        ttk.Checkbutton(top, text=f"Only this PLC ({ip})" if ip else "Only this PLC (no connection with an IP yet)", variable=only, state="normal" if ip else "disabled").pack(side="left")
+        ttk.Label(top, text="Show only (words):").pack(side="left", padx=(14, 4))
+        words = tk.StringVar()
+        ttk.Entry(top, textvariable=words, width=22).pack(side="left")
+        auto = tk.BooleanVar(value=False)
+        ttk.Checkbutton(top, text="Refresh every 2 s", variable=auto).pack(side="left", padx=14)
+        tree = ttk.Treeview(win, columns=("local", "remote", "state", "process", "pid"), show="headings", height=14)
+        for c, t, w in (("local", "This PC", 200), ("remote", "Other side", 200), ("state", "State", 120), ("process", "Program", 200), ("pid", "PID", 60)):
+            tree.heading(c, text=t)
+            tree.column(c, width=w)
+        tree.pack(fill="both", expand=True, padx=8, pady=6)
+        verdict = tk.Text(win, wrap="word", height=6, font=("Segoe UI", 10))
+        verdict.pack(fill="x", padx=8, pady=(0, 4))
+        status = ttk.Label(win, text="", foreground=themes.colour("muted"))
+        status.pack(anchor="w", padx=8)
+        state = {"rows": [], "busy": False}
+        hidden = hidden_subprocess_kwargs()
+        results = queue.Queue()
+
+        def show():
+            tree.delete(*tree.get_children())
+            shown = [r for r in state["rows"] if netstat_tools.matches(r, words.get(), ip if (only.get() and ip) else "")]
+            for r in shown:
+                tree.insert("", "end", values=(r["local"], r["remote"], r["state"], r["process"], r["pid"]))
+            status.configure(text=f"Showing {len(shown)} of {len(state['rows'])} TCP connection(s)")
+            verdict.delete("1.0", "end")
+            if ip:
+                verdict.insert("end", netstat_tools.plc_verdict(state["rows"], ip))
+
+        def refresh():
+            if state["busy"]:
+                return
+            state["busy"] = True
+
+            def work():
+                results.put(netstat_tools.read_connections(hidden_kwargs=hidden))
+            threading.Thread(target=work, daemon=True).start()
+
+        def poll():
+            if not win.winfo_exists():
+                return
+            try:
+                rows, error = results.get_nowait()
+                state.update(rows=rows, busy=False)
+                show()
+                if error:
+                    verdict.delete("1.0", "end")
+                    verdict.insert("end", error)
+            except queue.Empty:
+                pass
+            win.after(200, poll)
+
+        def tick():
+            if win.winfo_exists():
+                if auto.get():
+                    refresh()
+                win.after(2000, tick)
+
+        def select_state(_e=None):
+            chosen = tree.selection()
+            if chosen:
+                st = tree.item(chosen[0], "values")[2]
+                verdict.delete("1.0", "end")
+                verdict.insert("end", f"{st}: {netstat_tools.explain(st) or 'no description'}")
+
+        words.trace_add("write", lambda *_: show())
+        only.trace_add("write", lambda *_: show())
+        tree.bind("<<TreeviewSelect>>", select_state)
+        row = ttk.Frame(win)
+        row.pack(fill="x", padx=8, pady=(0, 8))
+        ttk.Button(row, text="Refresh now", command=refresh).pack(side="left", padx=2)
+        ttk.Button(row, text="Close", command=win.destroy).pack(side="right", padx=2)
+        win.netstat_refresh, win.netstat_state, win.netstat_tree = refresh, state, tree
+        poll()
+        tick()
+        refresh()
         return win
 
     def open_doctor(self):
@@ -3556,16 +3744,27 @@ class LiveValuesScreen(ttk.Frame):
         if not hasattr(self, "_empty_hint"):
             self._empty_hint = help_ui.make_empty_hint(self.live_tree, "No tags yet.\nAdd tags on Connections (Manage Tags or Scan for Live Tags), then press Start All.")
         help_ui.toggle_hint(self._empty_hint, not any(c.tags for c in self.app.connections.values()))
-        for child in self.health_frame.winfo_children():
-            child.destroy()
         kept = self.live_tree.selection()            # a refresh must not drop the rows the user just selected
-        self.live_tree.delete(*self.live_tree.get_children())
+        existing = set(self.live_tree.get_children())
+        wanted = []
+        labels = []
         for conn in self.app.connections.values():
             colour, text = connection_health(conn.status, getattr(conn, "health", None), len(conn.tags))
             health = getattr(conn, "health", None) or {}
             extra = f"   polls {health['polls']}, failed reads {health['errors']}" if health.get("polls") else ""
-            ttk.Label(self.health_frame, text=f"\u25cf {conn.name}: {text}{extra}",
-                      foreground=HEALTH_COLOURS[colour]).pack(anchor="w")
+            labels.append((f"\u25cf {conn.name}: {text}{extra}", HEALTH_COLOURS[colour]))
+            wanted += [f"{conn.name}::{t['name']}" for t in conn.tags]
+        if labels != getattr(self, "_health_labels", None):          # redraw the status lines only when their text changed
+            for child in self.health_frame.winfo_children():
+                child.destroy()
+            for text, colour_hex in labels:
+                ttk.Label(self.health_frame, text=text, foreground=colour_hex).pack(anchor="w")
+            self._health_labels = labels
+        in_place = set(wanted) == existing and len(wanted) == len(existing)          # same rows: change their cells, do not rebuild the table
+        if not in_place:
+            self.live_tree.delete(*self.live_tree.get_children())
+        for conn in self.app.connections.values():
+            health = getattr(conn, "health", None) or {}
             bad = health.get("bad", {})
             for tag_fields in conn.tags:                     # every tag, also the ones that have no value yet or cannot be read
                 tag_name = tag_fields["name"]
@@ -3573,12 +3772,18 @@ class LiveValuesScreen(ttk.Frame):
                 quality = "Good" if has_value else ("Bad" if (tag_name in bad or health.get("polls")) else "--")
                 hit = self._cmp_result.get(f"{conn.name}::{tag_name}")
                 hit_text = f"{hit[0]}  (seen {hit[1]}x with different values)" if hit and hit[1] > 1 else (hit[0] if hit else "")
-                self.live_tree.insert("", "end", iid=f"{conn.name}::{tag_name}",
-                                      tags=(("hit",) if hit else (("green" if has_value else "red" if quality == "Bad" else "grey"),)), values=(
+                row_iid = f"{conn.name}::{tag_name}"
+                row_tags = ("hit",) if hit else (("green" if has_value else "red" if quality == "Bad" else "grey"),)
+                row_values = (
                     ("\u2713 " + tag_fields["output"]) if tag_fields.get("output") else "",
                     conn.name, tag_name, format_address(conn.protocol, tag_fields), tag_fields.get("data_type", ""),
                     show_value(conn.latest_values.get(tag_name, "")) if has_value else "", hit_text, quality,
-                    conn.last_updated.get(tag_name, ""), bad.get(tag_name, "")))
+                    conn.last_updated.get(tag_name, ""), bad.get(tag_name, ""))
+                if in_place:
+                    if tuple(self.live_tree.item(row_iid, "values")) != tuple(str(v) for v in row_values) or tuple(self.live_tree.item(row_iid, "tags")) != row_tags:
+                        self.live_tree.item(row_iid, values=row_values, tags=row_tags)
+                else:
+                    self.live_tree.insert("", "end", iid=row_iid, tags=row_tags, values=row_values)
         still = [i for i in kept if self.live_tree.exists(i)]
         if still:
             self.live_tree.selection_set(still)
@@ -4956,11 +5161,14 @@ class ModbusTestScreen(ttk.Frame):
         except queue.Empty:
             pass
         if self._polling and not self._busy:
-            self.read_once()
-        try:
-            self.after(max(150, int(float(self.every.get() or 1) * 1000)) if self._polling else 150, self._pump)
-        except ValueError:
-            self.after(1000, self._pump)
+            try:
+                gap = max(0.15, float(self.every.get() or 1))
+            except ValueError:
+                gap = 1.0
+            if time.monotonic() - getattr(self, "_last_read_at", 0.0) >= gap:        # the screen is redrawn every 150 ms; only the READS follow the poll interval
+                self._last_read_at = time.monotonic()
+                self.read_once()
+        self.after(150, self._pump)
 
     def _show_raw(self, req, resp):
         self.raw.delete("1.0", "end")
@@ -5224,7 +5432,7 @@ class App(tk.Tk):
             return
         if self._zoom_job is not None:
             self.after_cancel(self._zoom_job)
-        self._zoom_job = self.after(250, self.apply_zoom)
+        self._zoom_job = self.after(400, self.apply_zoom)
 
     def apply_zoom(self, width=None, height=None):
         """width / height: the window size to zoom for (tests give them: a Windows runner's small virtual screen will not let a window grow)."""
@@ -5263,10 +5471,34 @@ class App(tk.Tk):
             hook = getattr(screen, "apply_palette", None)
             if hook:
                 hook()
+        self._theme_stamp = getattr(self, "_theme_stamp", 0) + 1
+        self._restyle_visible()
         if persist and self.prefs_path:
             data = prefs.load(self.prefs_path)
             data["palette"] = self.palette_key
             prefs.save(self.prefs_path, data)
+
+    def _restyle_visible(self):
+        """Make every ttk widget that is on screen draw itself again with the new scheme (re-assigning its style forces the redraw). Seen on Windows after a
+        switch: labels kept the OLD scheme's background (white boxes on the dark scheme) until something repainted them. Screens that are not shown are done
+        when they are shown (show_screen), so a switch only pays for what is visible."""
+        shown = self.screens.get(getattr(self, "_placed_screen", None) or "")
+        hidden = {id(sc) for sc in self.screens.values() if sc is not shown}
+
+        def walk(widget):
+            for child in widget.winfo_children():
+                if id(child) in hidden:
+                    continue
+                try:
+                    if child.winfo_class().startswith("T"):
+                        child.configure(style=child.cget("style"))
+                except tk.TclError:
+                    pass
+                walk(child)
+        walk(self)
+        if shown is not None:
+            shown._theme_done = self._theme_stamp
+        self.update_idletasks()
 
     def apply_theme(self, theme_name: str):
         """Kept for old callers: 'dark' or 'light' -> the matching scheme."""
@@ -5493,14 +5725,22 @@ class App(tk.Tk):
         self.screens["modbus_test"] = ModbusTestScreen(content, self)
         self.screens["settings"] = SettingsScreen(content, self)
 
-        for screen in self.screens.values():
-            screen.place(x=0, y=0, relwidth=1, relheight=1)
+        # Only the screen being looked at is placed (mapped). Before, all of them were stacked and only raised, so a theme switch, a zoom or a resize
+        # re-laid-out and repainted every hidden screen too: slow, and half-drawn widgets showed through while it ran.
+        self._placed_screen = None
 
     def show_screen(self, key):
         self.current_screen = key
         if hasattr(self, "crumb"):
             self.crumb.configure(text=f"{help_content.group_of(key)}  >  {help_content.SCREENS[key]['title']}")
+        previous = getattr(self, "_placed_screen", None)
+        if previous is not None and previous != key and previous in self.screens:
+            self.screens[previous].place_forget()
+        self.screens[key].place(x=0, y=0, relwidth=1, relheight=1)
         self.screens[key].tkraise()
+        self._placed_screen = key
+        if getattr(self.screens[key], "_theme_done", 0) != getattr(self, "_theme_stamp", 0):          # the scheme changed while this screen was hidden
+            self._restyle_visible()
         for k, btn in self.nav_buttons.items():
             btn.state(["pressed"] if k == key else ["!pressed"])
         if key == "nodered":
@@ -5755,6 +5995,9 @@ class App(tk.Tk):
         return True
 
     def _poll_queue(self):
+        """Drain everything the pollers queued, then redraw each screen ONCE (before, every message redrew the Live values table, the dashboard, Connections and OEE,
+        so a busy poller made the window feel slow and a burst of messages piled up behind the redraws)."""
+        live = dash = conns = False
         try:
             while True:
                 kind, data = self.out_queue.get_nowait()
@@ -5762,13 +6005,12 @@ class App(tk.Tk):
                     name, status = data
                     if name in self.connections:
                         self.connections[name].status = status
-                        self.refresh_dashboard()
+                        dash = True
                 elif kind == "health":
                     name, report = data
                     if name in self.connections:
                         self.connections[name].health = report
-                        if "connections" in self.screens:
-                            self.screens["connections"].refresh()
+                        conns = True
                 elif kind == "values":
                     name, values, ts = data
                     if name in self.connections:
@@ -5776,12 +6018,17 @@ class App(tk.Tk):
                         conn.latest_values.update(values)
                         for tag_name in values:
                             conn.last_updated[tag_name] = ts
-                        self.screens["live_values"].refresh()
                         self.update_oee_runtime()
-                        self.refresh_dashboard()
+                        live = dash = True
         except queue.Empty:
             pass
-        self.after(150, self._poll_queue)
+        if live:
+            self.screens["live_values"].refresh()
+        if dash:
+            self.refresh_dashboard()
+        elif conns and "connections" in self.screens:
+            self.screens["connections"].refresh()
+        self.after(100, self._poll_queue)
 
     def update_oee_runtime(self):
         """Called on every new poll reading. Accumulates real run time
