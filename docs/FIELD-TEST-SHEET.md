@@ -90,10 +90,10 @@ PLC under test: [ ] Siemens ______ [ ] Mitsubishi ______ [ ] Modbus device _____
 | 7.5 | Test lab: start the built-in broker, the simulated PLC and Node-RED (Set up for me first) | Each shows running; Node-RED page opens | | |
 | 7.6 | Test lab: Grafana (Set up for me) | Starts, or the log says why (send `lab\logs\grafana.log`) | | |
 
-## 8. Phone page (only after the Start button is built; skip until then)
+## 8. Phone page (Guided checklist, step 4: Use my phone; needs the `phone-ui` branch, version 0.6.10)
 | # | Do this | Expect | Result | Notes |
 |---|---|---|---|---|
-| 8.1 | Start the phone page, scan the QR code with a phone on the same Wi-Fi or hotspot | The page opens on the phone | | |
+| 8.1 | Press Use my phone (QR code); allow Private networks if Windows asks; scan the QR code with a phone on the same Wi-Fi or hotspot | The page opens on the phone | | |
 | 8.2 | Send a photo, a clip and a voice note | They arrive in the visit folder with the laptop's time | | |
 | 8.3 | Office Wi-Fi that blocks device-to-device traffic | Say whether the phone could reach the laptop; if not, use the phone's hotspot | | |
 
@@ -111,5 +111,5 @@ PLC under test: [ ] Siemens ______ [ ] Mitsubishi ______ [ ] Modbus device _____
 | 10.3 | Any black console window appearing at any point | None | | |
 
 ## What this sheet does NOT cover (not built yet, so not testable)
-Capture with a real packet driver (Npcap) or of ARP / IPv6, serial-line sniffing, PROFINET and EtherNet/IP discovery, OPC UA and BACnet discovery, the phone page's Start button and QR code,
+Capture with a real packet driver (Npcap) or of ARP / IPv6, serial-line sniffing, PROFINET and EtherNet/IP discovery, OPC UA and BACnet discovery,
 built-in browser window for Node-RED, sending files from the checklist to the dashboard.
