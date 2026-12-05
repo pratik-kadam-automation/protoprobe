@@ -64,3 +64,11 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 - [ ] **Copy JSON to test** pastes the JSON with live values; **Copy template for the M300 report** pastes only `deployment_id`, `gateway_id` and `data` with each name as its own value: paste it into the M300's report page and compare with a flow you know works.
 - [ ] Node-RED flow tab: **Suggest from names** fills run / count guesses (check each); the tick box "Keep data while the internet is down" asks the dashboard for the queue + drain nodes. **Needs the backend branch `flow-store-forward` merged and tagged**: before that the dashboard ignores the option.
 - [ ] Not tried on Windows or a real gateway.
+
+
+## Installer components (0.6.5)
+- [ ] Run `ProtoProbe-Setup-0.6.5.exe`: a page asks Standard / With the Test lab add-ons / Custom. Standard installs only ProtoProbe (small, nothing else downloaded).
+- [ ] Choose the Test lab add-ons: after copying, the install shows "Downloading and setting up Node-RED..." (a few minutes), then Grafana. No window pops up, no administrator prompt. Look at `%APPDATA%\ProtoProbe\lab\install-components.log` for what happened.
+- [ ] If a download fails the install still finishes; Test lab > Set up for me adds the part later.
+- [ ] Update from the app (Help > Check for updates) must NOT start any download (an old install has no add-ons chosen).
+- [ ] **Never run on Windows before**: the Inno [Components] page and the hidden run step. The Grafana version (11.3.0) is still a guess.

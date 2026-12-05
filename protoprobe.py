@@ -34,7 +34,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.6.4"
+APP_VERSION = "0.6.5"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -5787,6 +5787,9 @@ class App(tk.Tk):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--install-components":     # run by the installer, no window
+        import install_components
+        sys.exit(install_components.main(sys.argv[2:]))
     app = App()
     app.enable_workspace()
     app.after(900, app.maybe_start_tour)
