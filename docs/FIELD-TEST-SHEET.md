@@ -142,6 +142,7 @@ PLC under test: [ ] Siemens ______ [ ] Mitsubishi ______ [ ] Modbus device _____
 | 12.11 | Put the phone in flight mode, press Stop and Alarm, take a photo, then reload the page, then switch flight mode off | The page still opens; the items wait ("Waiting on this phone"); they arrive once after the signal returns | | |
 | 12.12 | Ask the dashboard person to switch PH-1 off | The phone shows one sentence and keeps what it recorded; scanning a newly made link works again | | |
 | 12.13 | Do 12.10 with an iPhone (Safari) and with an Android (Chrome) | Camera / video / voice pickers work; note which one pauses the page when the screen locks | | |
+| 12.14 | Press What is still missing? before anyone shared a review, then after the dashboard's admin pressed Share on a review | First: a sentence that nothing was shared. Then: a window with the missing lines and the questions, nothing else (no facts or summary) | | |
 
 ## What this sheet does NOT cover (not built yet, so not testable)
 Capture with a real packet driver (Npcap) or of ARP / IPv6, serial-line sniffing, PROFINET and EtherNet/IP discovery, OPC UA and BACnet discovery,

@@ -28,6 +28,7 @@ class FakeServer:
     def __init__(self):
         self.items, self.notes, self.calls = {}, {}, []
         self.phones_made, self.no_phone_host = 0, False
+        self.review = None
         self.fail_next = []                    # [(path-prefix, status, body)] answered once, in order
         self.visit_ends = None
         self.token = None
@@ -65,6 +66,8 @@ class FakeServer:
                 seg = u.path.split("/")[3:]
                 if self.command == "GET" and seg == ["me"]:
                     return self._send(200, {"ok": True, "visit_ends_at": outer.visit_ends or "2020-01-01T00:00:00.000Z"})
+                if self.command == "GET" and seg == ["review"]:
+                    return self._send(200, {"ok": True, "review": outer.review})
                 if self.command == "POST" and seg == ["phones"]:
                     if outer.no_phone_host:
                         return self._send(200, {"ok": True, "token": "PT", "dev": "PH-1", "page_url": None})

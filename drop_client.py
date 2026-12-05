@@ -136,6 +136,20 @@ def phone_link(api, store, now=None):
     return url, ""
 
 
+def visit_review(api):
+    """(review text lines, error). Only the questions and the list of what is missing come from the server; an empty answer means nobody has shared a review yet."""
+    try:
+        r = api.review()
+    except DropError as exc:
+        return None, str(exc)
+    if not r:
+        return None, ""
+    clean = lambda v: str(v or "")[:300]
+    return {"id": r.get("id"), "generated_at": clean(r.get("generated_at")),
+            "missing": [clean(m) for m in (r.get("missing") or [])[:20]],
+            "questions": [{"text": clean(q.get("text")), "why": clean(q.get("why"))} for q in (r.get("questions") or [])[:12] if isinstance(q, dict)]}, ""
+
+
 # ------------------------------------------------------------------------------------------------------------------ the calls
 
 class Api:
@@ -183,6 +197,11 @@ class Api:
     def phones(self, dev=None, label=None):
         body = {k: v for k, v in (("dev", dev), ("label", label)) if v}
         return self._call("POST", "/drop/v1/phones", body)[1]
+
+    def review(self):
+        """The review an administrator shared with this laptop: None, or {id, generated_at, missing[], questions[{text, why}]} (a phone pass gets 403)."""
+        r = self._call("GET", "/drop/v1/review")[1].get("review")
+        return r if isinstance(r, dict) else None
 
     def inventory(self):
         return self._call("GET", "/drop/v1/inventory")[1].get("items", [])

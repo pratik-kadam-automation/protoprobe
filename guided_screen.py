@@ -371,6 +371,7 @@ class GuidedScreen(ttk.Frame):
         ttk.Button(row, text="Try failed ones again", command=self.drop_retry).pack(side="left")
         ttk.Button(row, text="Forget pass", command=self.drop_forget).pack(side="left", padx=6)
         ttk.Button(row, text="Phone over the internet (QR)", command=self.drop_phone_link).pack(side="left")
+        ttk.Button(row, text="What is still missing?", command=self.drop_visit_review).pack(side="left", padx=6)
         autowrap(ttk.Label(box, text="Sends the photos, clips, audio and logs of this visit folder, in small pieces that carry on after a break, and your event buttons. Nothing is sent "
                                      "until you press Start sending. The pass and the address come from the person who runs the dashboard.",
                            foreground=themes.colour("muted"), justify="left"), box, 40).pack(anchor="w", pady=(4, 0))
@@ -482,6 +483,43 @@ class GuidedScreen(ttk.Frame):
         threading.Thread(target=work, daemon=True).start()
         return True
 
+    def drop_visit_review(self, show=None):
+        """Asks the drop box for the review an administrator chose to share (questions and the list of what is missing, nothing else), in a thread; shown by _tick."""
+        if self.drop is None or not self.drop.store.load()["token"]:
+            self.msg.configure(text="Set the visit pass first (Set visit pass...).", foreground=themes.colour("warn"))
+            return False
+        cfg = self.drop.store.load()
+        api = drop_client.Api(cfg["url"], lambda: self.drop.store.load()["token"], timeout=20)
+        self.msg.configure(text="Asking the drop box what is still missing...", foreground=themes.colour("muted"))
+        self._review_show = show
+
+        def work():
+            self.phone_q.put(("visitreview",) + drop_client.visit_review(api))
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def _drop_review_window(self, review, error):
+        if error:
+            self.msg.configure(text="No review: " + error, foreground=themes.colour("warn"))
+            return None
+        if not review:
+            self.msg.configure(text="No review has been shared with this laptop yet (the person who runs the dashboard shares it after reading what you sent).", foreground=themes.colour("muted"))
+            return None
+        self.msg.configure(text="Review received.", foreground=themes.colour("ok"))
+        if getattr(self, "_review_show", None):
+            return self._review_show(review)
+        win = tk.Toplevel(self)
+        win.title("What is still missing")
+        win.transient(self.winfo_toplevel())
+        box = tk.Text(win, width=70, height=22, wrap="word")
+        box.pack(padx=10, pady=10)
+        lines = ["Still missing from this visit:"] + ["  - " + m for m in review["missing"]] + ["", "Questions to ask on site:"]
+        lines += [f"  {i}. {q['text']}" + (f"  ({q['why']})" if q["why"] else "") for i, q in enumerate(review["questions"], 1)]
+        lines += ["", "This is a suggestion from a review of what you sent, not a check of the machine. Confirm on site."]
+        box.insert("1.0", "\n".join(lines))
+        box.configure(state="disabled")
+        return win
+
     def _drop_phone_window(self, url, error):
         if error:
             self.msg.configure(text="No phone link: " + error, foreground=themes.colour("warn"))
@@ -565,6 +603,9 @@ class GuidedScreen(ttk.Frame):
         try:
             while True:
                 item = self.phone_q.get_nowait()
+                if item[0] == "visitreview":
+                    self._drop_review_window(item[1], item[2])
+                    continue
                 if item[0] == "phonelink":
                     self._drop_phone_window(item[1], item[2])
                     continue

@@ -142,6 +142,21 @@ class DropScreen(unittest.TestCase):
         s.drop_phone_link(show=shown.append)
         self.pump(lambda: "No phone link" in s.msg.cget("text"))
 
+    def test_the_missing_list_button_shows_a_shared_review_and_says_so_when_there_is_none(self):
+        s = self.scr
+        self.assertFalse(s.drop_visit_review())
+        s.drop_set_pass(self.srv.url, self.good_pass())
+        shown = []
+        s.drop_visit_review(show=shown.append)
+        self.pump(lambda: (self.app.update() or True) and "No review has been shared" in s.msg.cget("text"))
+        self.assertEqual(shown, [])
+        self.srv.review = {"id": 3, "generated_at": "2026-12-06T10:00:00Z", "missing": ["Nameplate", "Alarm list"], "questions": [{"text": "What counts as a piece?", "why": "OEE"}], "facts": {"x": "must not be shown"}}
+        s.drop_visit_review(show=shown.append)
+        self.pump(lambda: (self.app.update() or True) and shown)
+        self.assertEqual(shown[0]["missing"], ["Nameplate", "Alarm list"])
+        self.assertEqual(shown[0]["questions"][0]["text"], "What counts as a piece?")
+        self.assertNotIn("facts", shown[0])                                  # only questions and the missing list are kept
+
     def test_the_pass_dialog_opens_and_shows_the_token_as_dots(self):
         win = self.scr.drop_pass_dialog()
         self.app.update()
