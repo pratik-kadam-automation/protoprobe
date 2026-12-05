@@ -150,3 +150,18 @@ class LiveValues(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OneScreen(unittest.TestCase):
+    def test_only_the_visible_screen_is_mapped(self):
+        app = pp.App()
+        try:
+            app.show_screen("connections")
+            app.update()
+            mapped = [k for k, s in app.screens.items() if s.winfo_ismapped()]
+            self.assertEqual(mapped, ["connections"])
+            app.show_screen("settings")
+            app.update()
+            self.assertEqual([k for k, s in app.screens.items() if s.winfo_ismapped()], ["settings"])
+        finally:
+            collect(app)

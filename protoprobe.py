@@ -5432,7 +5432,7 @@ class App(tk.Tk):
             return
         if self._zoom_job is not None:
             self.after_cancel(self._zoom_job)
-        self._zoom_job = self.after(250, self.apply_zoom)
+        self._zoom_job = self.after(400, self.apply_zoom)
 
     def apply_zoom(self, width=None, height=None):
         """width / height: the window size to zoom for (tests give them: a Windows runner's small virtual screen will not let a window grow)."""
@@ -5471,10 +5471,34 @@ class App(tk.Tk):
             hook = getattr(screen, "apply_palette", None)
             if hook:
                 hook()
+        self._theme_stamp = getattr(self, "_theme_stamp", 0) + 1
+        self._restyle_visible()
         if persist and self.prefs_path:
             data = prefs.load(self.prefs_path)
             data["palette"] = self.palette_key
             prefs.save(self.prefs_path, data)
+
+    def _restyle_visible(self):
+        """Make every ttk widget that is on screen draw itself again with the new scheme (re-assigning its style forces the redraw). Seen on Windows after a
+        switch: labels kept the OLD scheme's background (white boxes on the dark scheme) until something repainted them. Screens that are not shown are done
+        when they are shown (show_screen), so a switch only pays for what is visible."""
+        shown = self.screens.get(getattr(self, "_placed_screen", None) or "")
+        hidden = {id(sc) for sc in self.screens.values() if sc is not shown}
+
+        def walk(widget):
+            for child in widget.winfo_children():
+                if id(child) in hidden:
+                    continue
+                try:
+                    if child.winfo_class().startswith("T"):
+                        child.configure(style=child.cget("style"))
+                except tk.TclError:
+                    pass
+                walk(child)
+        walk(self)
+        if shown is not None:
+            shown._theme_done = self._theme_stamp
+        self.update_idletasks()
 
     def apply_theme(self, theme_name: str):
         """Kept for old callers: 'dark' or 'light' -> the matching scheme."""
@@ -5701,14 +5725,22 @@ class App(tk.Tk):
         self.screens["modbus_test"] = ModbusTestScreen(content, self)
         self.screens["settings"] = SettingsScreen(content, self)
 
-        for screen in self.screens.values():
-            screen.place(x=0, y=0, relwidth=1, relheight=1)
+        # Only the screen being looked at is placed (mapped). Before, all of them were stacked and only raised, so a theme switch, a zoom or a resize
+        # re-laid-out and repainted every hidden screen too: slow, and half-drawn widgets showed through while it ran.
+        self._placed_screen = None
 
     def show_screen(self, key):
         self.current_screen = key
         if hasattr(self, "crumb"):
             self.crumb.configure(text=f"{help_content.group_of(key)}  >  {help_content.SCREENS[key]['title']}")
+        previous = getattr(self, "_placed_screen", None)
+        if previous is not None and previous != key and previous in self.screens:
+            self.screens[previous].place_forget()
+        self.screens[key].place(x=0, y=0, relwidth=1, relheight=1)
         self.screens[key].tkraise()
+        self._placed_screen = key
+        if getattr(self.screens[key], "_theme_done", 0) != getattr(self, "_theme_stamp", 0):          # the scheme changed while this screen was hidden
+            self._restyle_visible()
         for k, btn in self.nav_buttons.items():
             btn.state(["pressed"] if k == key else ["!pressed"])
         if key == "nodered":
