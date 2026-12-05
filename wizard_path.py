@@ -1,4 +1,4 @@
-"""workflow.py -- the commissioning path from the first connection to the finished Node-RED flow, in order, worked out from what the person has really done.
+"""wizard_path.py -- the commissioning path from the first connection to the finished Node-RED flow, in order, worked out from what the person has really done.
 Pure logic (the screen is workflow_screen.py). Nothing is ticked for the engineer: a step is done only when the app state shows it. The last step is a pointer, never ticked."""
 
 STEPS = [

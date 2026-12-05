@@ -5,7 +5,7 @@ from tkinter import messagebox, ttk
 
 import output_json
 import themes
-import workflow
+import wizard_path as workflow
 
 
 class WorkflowScreen(ttk.Frame):
