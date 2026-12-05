@@ -3,6 +3,7 @@ import gc
 import os
 import re
 import sys
+import tempfile
 import time
 import unittest
 
@@ -106,7 +107,7 @@ class Window(unittest.TestCase):
         added = []
         result = {"devices": [{"ip": f"{NET}.5", "mac": "", "vendor": "", "status": "", "open_ports": [102], "slmp": None,
                                "suggestions": fp.suggest(f"{NET}.5", [102])}], "skipped": 0}
-        w = find_plc_ui.FindPlcWindow(self.app, [(f"{NET}.50", "255.255.255.0")], lambda pre, a, b, prog, stop: result,
+        w = find_plc_ui.FindPlcWindow(self.app, [(f"{NET}.50", "255.255.255.0")], lambda pre, a, b, prog, stop, **kw: result,
                                       lambda ip, s: added.append((ip, s["protocol"])) or "plc_5")
         self.assertEqual(w.prefix.get(), NET)                         # the PC's own network is filled in
         w.start()
@@ -127,6 +128,36 @@ class Window(unittest.TestCase):
         c = self.app.connections["plc_5"]
         self.assertEqual((c.protocol, c.plc_type, c.interface["rack"], c.interface["slot"]), ("s7comm", "S7_1200", "0", "1"))
         self.assertEqual(c.interface["ip"], f"{NET}.5")
+
+    def test_options_extra_services_titles_and_a_second_try(self):
+        calls = []
+
+        def ping(ip):
+            calls.append(ip)
+            return ip.endswith(".7") and calls.count(ip) > 1        # answers only the second time
+        def tcp(ip, port):
+            return port in (102, 80, 8080)
+        res = fp.scan(NET, 5, 9, ping, tcp, lambda: [], progress=None, options={"accurate": True, "services": ["http", "ftp"], "custom_ports": "8080, x, 9000-9001", "web_titles": True},
+                      web_title=lambda ip, port: "Gateway page" if port == 80 else "")
+        self.assertEqual([d["ip"] for d in res["devices"]], [f"{NET}.7"])         # the second try found it
+        d = res["devices"][0]
+        self.assertEqual(d["open_ports"], [102])                                     # the PLC ports stay separate
+        self.assertEqual([(x["port"], x["label"], x["title"]) for x in d["services"]], [(80, "HTTP", "Gateway page"), (8080, "port 8080", "")])
+        self.assertEqual(fp.custom_ports("8080, x, 9000-9002, 99999"), [8080, 9000, 9001, 9002])
+
+    def test_options_window_saves_and_the_comment_lists_services(self):
+        import find_plc_ui, prefs
+        self.app.prefs_path = os.path.join(tempfile.mkdtemp(), "prefs.json")
+        w = find_plc_ui.FindPlcWindow(self.app, [], lambda *a, **k: {"devices": [], "skipped": 0}, lambda *a: "x")
+        win = w.open_options()
+        self.app.update()
+        win.destroy()
+        w.options["services"] = ["http"]
+        w._save_options()
+        w2 = find_plc_ui.FindPlcWindow(self.app, [], lambda *a, **k: {"devices": [], "skipped": 0}, lambda *a: "x")
+        self.assertEqual(w2.options["services"], ["http"])
+        d = {"ip": f"{NET}.5", "suggestions": fp.suggest(f"{NET}.5", []), "services": [{"port": 80, "label": "HTTP", "title": "My gateway"}], "open_ports": []}
+        self.assertIn('HTTP "My gateway"', find_plc_ui.FindPlcWindow._comment(d))
 
     def test_a_bad_network_text_is_refused_in_words(self):
         import find_plc_ui

@@ -16,6 +16,9 @@ import slmp_probe
 
 TCP_PORTS = (102, 502, 4840, 44818)
 MC_PORTS = (1388, 5000, 5001, 5002, 5003, 5004, 5005, 5006, 5007, 5010)
+EXTRA_SERVICES = (("http", 80, "HTTP"), ("https", 443, "HTTPS"), ("ftp", 21, "FTP"), ("ssh", 22, "SSH"), ("rdp", 3389, "RDP"), ("vnc", 5900, "VNC"))   # like a scanner's "Resources" tab
+SPEED_WORKERS = {1: 8, 2: 16, 3: 32, 4: 64, 5: 128}      # the "Scanning speed" slider: how many addresses are asked at the same time
+DEFAULT_OPTIONS = {"speed": 3, "accurate": False, "services": [], "custom_ports": "", "web_titles": False}
 MAX_HOSTS = 64                       # a /24 full of PCs and printers: stop after this many devices (the rest is said, not hidden)
 
 
@@ -69,17 +72,42 @@ def check_mitsubishi(ip, probe=slmp_probe.probe, ports=MC_PORTS):
     return slmp_probe.best(probe(ip, ports=ports, timeout=0.8))
 
 
-def scan(prefix, start, end, ping, tcp_open, read_arp, oui=None, probe=slmp_probe.probe, progress=None, stop=None, resolve=None):
-    """-> {"devices": [ {ip, mac, vendor, status, open_ports, slmp, suggestions} ], "skipped": n}.
-    ping(ip)->bool, tcp_open(ip, port)->bool, read_arp()->[{ip, mac}], progress(text) optional, stop() -> True to give up early."""
+def custom_ports(text):
+    """'8080, 9000-9002' -> [8080, 9000, 9001, 9002] (at most 20 numbers, 1-65535; anything else is ignored)."""
+    out = []
+    for part in str(text or "").replace(";", ",").split(","):
+        part = part.strip()
+        try:
+            if "-" in part:
+                a, b = (int(x) for x in part.split("-", 1))
+                out += [n for n in range(a, min(b, a + 19) + 1)]
+            elif part:
+                out.append(int(part))
+        except ValueError:
+            continue
+    return [n for n in dict.fromkeys(out) if 1 <= n <= 65535][:20]
+
+
+def scan(prefix, start, end, ping, tcp_open, read_arp, oui=None, probe=slmp_probe.probe, progress=None, stop=None, resolve=None, options=None, web_title=None):
+    """-> {"devices": [ {ip, mac, vendor, status, open_ports, services, slmp, suggestions} ], "skipped": n}.
+    ping(ip)->bool, tcp_open(ip, port)->bool, read_arp()->[{ip, mac}], progress(text) optional, stop() -> True to give up early.
+    options (DEFAULT_OPTIONS): speed 1-5, accurate (ask twice), services (keys of EXTRA_SERVICES to try), custom_ports, web_titles (read the page title of an open
+    web port with web_title(ip, port) -> text); the extra ports are listed as `services` and never change the PLC suggestions."""
+    opts = dict(DEFAULT_OPTIONS, **(options or {}))
     say = progress or (lambda text: None)
     stopped = stop or (lambda: False)
     pinged = {}
+    extra = [(port, label) for key, port, label in EXTRA_SERVICES if key in opts["services"]] + [(n, f"port {n}") for n in custom_ports(opts["custom_ports"])]
     say(f"Step 1 of 3: asking {end - start + 1} addresses to answer...")
-    with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=SPEED_WORKERS.get(int(opts["speed"]), 32)) as pool:
         futs = {pool.submit(ping, f"{prefix}.{n}"): f"{prefix}.{n}" for n in range(start, end + 1)}
         for f in concurrent.futures.as_completed(futs):
             pinged[futs[f]] = bool(f.result())
+        if opts["accurate"]:                                           # "high accuracy": a second try for every address that did not answer (slower)
+            say("Asking the silent addresses a second time...")
+            again = {pool.submit(ping, ip): ip for ip, ok in pinged.items() if not ok}
+            for f in concurrent.futures.as_completed(again):
+                pinged[again[f]] = bool(f.result())
     rows = arpscan.merge(pinged, read_arp(), oui or {}, prefix + ".")
     skipped = max(0, len(rows) - MAX_HOSTS)
     rows = rows[:MAX_HOSTS]
@@ -98,12 +126,23 @@ def scan(prefix, start, end, ping, tcp_open, read_arp, oui=None, probe=slmp_prob
             break
         say(f"Step 2 of 3: looking at {row['ip']} ({i} of {len(rows)})...")
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-            ports = list(TCP_PORTS) + list(MC_PORTS)
-            opened = [p for p, ok in zip(ports, pool.map(lambda p: tcp_open(row["ip"], p), ports)) if ok]
+            ports = list(TCP_PORTS) + list(MC_PORTS) + [p for p, _l in extra]
+            found = [p for p, ok in zip(ports, pool.map(lambda p: tcp_open(row["ip"], p), ports)) if ok]
+        opened = [p for p in found if p in TCP_PORTS or p in MC_PORTS]
+        services = []
+        for p, label in extra:
+            if p in found:
+                title = ""
+                if opts["web_titles"] and web_title and p in (80, 443, 8080, 8443):
+                    try:
+                        title = web_title(row["ip"], p) or ""
+                    except Exception:
+                        title = ""
+                services.append({"port": p, "label": label, "title": title})
         slmp = None
         if "mitsubishi" in (row["vendor"] + row["hint"]).lower() or any(p in opened for p in MC_PORTS):
             say(f"Step 3 of 3: asking {row['ip']} for one Mitsubishi value...")
             slmp = slmp_probe.best(probe(row["ip"], ports=MC_PORTS, timeout=0.8))
-        devices.append({"ip": row["ip"], "name": names.get(row["ip"], ""), "mac": row["mac"], "vendor": row["vendor"], "status": row["status"], "open_ports": opened, "slmp": slmp,
+        devices.append({"ip": row["ip"], "name": names.get(row["ip"], ""), "mac": row["mac"], "vendor": row["vendor"], "status": row["status"], "open_ports": opened, "services": services, "slmp": slmp,
                         "suggestions": suggest(row["ip"], opened, slmp, row["hint"])})
     return {"devices": devices, "skipped": skipped}

@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 import find_plc
+import prefs
 import themes
 
 
@@ -17,6 +18,7 @@ class FindPlcWindow(tk.Toplevel):
         super().__init__(app)
         self.app, self.scan_fn, self.add_fn, self.check_fn, self.vendor_fn = app, scan_fn, add_fn, check_fn, vendor_fn
         self.q = queue.Queue()
+        self.options = self._load_options()
         self.stop = threading.Event()
         self.devices = []
         self.title("Find my PLC")
@@ -40,6 +42,7 @@ class FindPlcWindow(tk.Toplevel):
             self.vendor_btn = ttk.Button(tools, text="Get vendor names", command=self.get_vendors)
             self.vendor_btn.pack(side="left")
         ttk.Button(tools, text="Close", command=self.destroy).pack(side="right")
+        ttk.Button(tools, text="Options...", command=self.open_options).pack(side="right", padx=6)
         rng = ttk.Frame(self, padding=(8, 0, 8, 6))
         rng.pack(fill="x")
         ttk.Label(rng, text="IP range:").pack(side="left")
@@ -63,6 +66,13 @@ class FindPlcWindow(tk.Toplevel):
         sb.pack(side="right", fill="y")
         self.tree.pack(side="left", fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self.show_selected())
+        self.menu = tk.Menu(self, tearoff=0)
+        self.menu.add_command(label="Add as connection", command=self.add)
+        self.menu.add_command(label="Copy IP address", command=lambda: self.copy("ip"))
+        self.menu.add_command(label="Copy MAC address", command=lambda: self.copy("mac"))
+        self.menu.add_command(label="Open in web browser (http)", command=self.open_web)
+        self.tree.bind("<Button-3>", self.popup)
+        self.tree.bind("<Button-2>", self.popup)
         self.detail = tk.Text(self, height=7, wrap="word", state="disabled")
         self.detail.pack(fill="x", padx=8)
         bar = ttk.Frame(self, padding=(8, 4))
@@ -102,7 +112,8 @@ class FindPlcWindow(tk.Toplevel):
         self.set_detail("")
         self.stop.clear()
         self.status.configure(text="Starting...", foreground=themes.colour("muted"))
-        self._run(lambda: self.scan_fn(prefix, 1, 254, lambda t: self.q.put(("progress", t, None)), self.stop.is_set), "scanned")
+        opts = dict(self.options)
+        self._run(lambda: self.scan_fn(prefix, 1, 254, lambda t: self.q.put(("progress", t, None)), self.stop.is_set, options=opts), "scanned")
 
     def _poll(self):
         if not self.winfo_exists():
@@ -149,6 +160,7 @@ class FindPlcWindow(tk.Toplevel):
         for i, d in enumerate(self.devices):
             top = d["suggestions"][0]
             self.tree.insert("", "end", iid=str(i), values=self._values(d), tags=self._tags(d))
+        self._apply_zebra()
         found = sum(1 for d in self.devices if any(s["can_add"] for s in d["suggestions"]))
         alive = sum(1 for d in self.devices if d["status"] == "Answers ping")
         other = len(self.devices) - alive
@@ -162,13 +174,121 @@ class FindPlcWindow(tk.Toplevel):
     @staticmethod
     def _values(d):
         dot = "\u25cf" if d["status"] == "Answers ping" else "\u25cb"            # filled = answers ping, hollow = only in the ARP table
-        return (dot, d.get("name", ""), d["ip"], d["vendor"] or "", d["mac"] or "", ", ".join(map(str, d["open_ports"])) or "-", d["suggestions"][0]["title"])
+        return (dot, d.get("name", ""), d["ip"], d["vendor"] or "", d["mac"] or "", ", ".join(str(p) for p in d["open_ports"] + [x["port"] for x in d.get("services", [])]) or "-", FindPlcWindow._comment(d))
+
+    @staticmethod
+    def _comment(d):
+        """The 'Comments' column: what it looks like, then the extra services found (with the web page title when asked for)."""
+        text = d["suggestions"][0]["title"]
+        extra = [x["label"] + (f' "{x["title"]}"' if x.get("title") else "") for x in d.get("services", [])]
+        return text + ("   |   " + ", ".join(extra) if extra else "")
 
     @staticmethod
     def _tags(d):
         if d.get("slmp") or any(s["proven"] for s in d["suggestions"]):
             return ("proven",)
         return ("plc",) if any(s["can_add"] for s in d["suggestions"]) else ()
+
+    # ---- options (like a scanner's Options window: speed, what else to look for, small conveniences) ----------------------------------------
+    def _load_options(self):
+        saved = {}
+        path = getattr(self.app, "prefs_path", None)
+        if path:
+            saved = prefs.load(path).get("find_options") or {}
+        out = dict(find_plc.DEFAULT_OPTIONS)
+        for k, default in find_plc.DEFAULT_OPTIONS.items():
+            if isinstance(saved.get(k), type(default)):
+                out[k] = saved[k]
+        out["speed"] = min(5, max(1, int(out["speed"])))
+        out["services"] = [k for k in out["services"] if k in {key for key, _p, _l in find_plc.EXTRA_SERVICES}]
+        self.zebra = bool(saved.get("zebra", False)) if isinstance(saved, dict) else False
+        return out
+
+    def _save_options(self):
+        path = getattr(self.app, "prefs_path", None)
+        if path:
+            data = prefs.load(path)
+            data["find_options"] = dict(self.options, zebra=self.zebra)
+            prefs.save(path, data)
+
+    def open_options(self):
+        win = tk.Toplevel(self)
+        win.title("Options")
+        win.transient(self)
+        nb = ttk.Notebook(win)
+        nb.pack(fill="both", expand=True, padx=10, pady=10)
+        o = self.options
+        perf = ttk.Frame(nb, padding=12)
+        nb.add(perf, text="Performance")
+        accurate = tk.BooleanVar(value=o["accurate"])
+        ttk.Checkbutton(perf, text="High-accuracy scanning (lower speed): ask a silent address a second time", variable=accurate).pack(anchor="w")
+        ttk.Label(perf, text="Scanning speed").pack(anchor="w", pady=(12, 0))
+        speed = tk.IntVar(value=o["speed"])
+        pos = tk.DoubleVar(value=float(o["speed"]))
+        ttk.Scale(perf, from_=1, to=5, orient="horizontal", length=320, variable=pos, command=lambda v: speed.set(round(float(v)))).pack(anchor="w")
+        ttk.Label(perf, text="left: slow, low load on the network    right: fast, more load (fine on a quiet plant LAN, slower is kinder to old devices)",
+                  foreground=themes.colour("muted"), wraplength=380, justify="left").pack(anchor="w")
+        res = ttk.Frame(nb, padding=12)
+        nb.add(res, text="Resources")
+        ttk.Label(res, text="Also look for these on every device found (read only: only a connect, nothing is sent except the page request for a title):").pack(anchor="w")
+        svc = {}
+        for key, port, label in find_plc.EXTRA_SERVICES:
+            svc[key] = tk.BooleanVar(value=key in o["services"])
+            ttk.Checkbutton(res, text=f"{label} (port {port})", variable=svc[key]).pack(anchor="w")
+        titles = tk.BooleanVar(value=o["web_titles"])
+        ttk.Checkbutton(res, text="Read the page title of a web port (many gateways and HMIs name themselves there)", variable=titles).pack(anchor="w", pady=(6, 0))
+        ttk.Label(res, text="Other TCP ports (for example 8080, 9000-9002):").pack(anchor="w", pady=(8, 0))
+        custom = tk.StringVar(value=o["custom_ports"])
+        ttk.Entry(res, textvariable=custom, width=30).pack(anchor="w")
+        misc = ttk.Frame(nb, padding=12)
+        nb.add(misc, text="Misc")
+        zebra = tk.BooleanVar(value=self.zebra)
+        ttk.Checkbutton(misc, text="Alternate background color in the table", variable=zebra).pack(anchor="w")
+        ttk.Label(misc, text="Right-click a device for: add as connection, copy IP or MAC, open in the web browser.", foreground=themes.colour("muted")).pack(anchor="w", pady=8)
+
+        def ok():
+            self.options = {"speed": int(speed.get()), "accurate": bool(accurate.get()), "services": [k for k, v in svc.items() if v.get()],
+                            "custom_ports": custom.get().strip(), "web_titles": bool(titles.get())}
+            self.zebra = bool(zebra.get())
+            self._apply_zebra()
+            self._save_options()
+            win.destroy()
+        row = ttk.Frame(win)
+        row.pack(fill="x", padx=10, pady=(0, 10))
+        ttk.Button(row, text="Cancel", command=win.destroy).pack(side="right")
+        ttk.Button(row, text="OK", command=ok, style="Accent.TButton").pack(side="right", padx=6)
+        self.options_window = win
+        return win
+
+    def _apply_zebra(self):
+        for i, iid in enumerate(self.tree.get_children()):
+            tags = [t for t in self.tree.item(iid, "tags") if t != "alt"]
+            if self.zebra and i % 2:
+                tags.append("alt")
+            self.tree.item(iid, tags=tags)
+        self.tree.tag_configure("alt", background=themes.get()["panel"])
+
+    # ---- right-click ------------------------------------------------------------------------------------------------------------
+    def popup(self, event):
+        iid = self.tree.identify_row(event.y)
+        if not iid:
+            return
+        self.tree.selection_set(iid)
+        self.show_selected()
+        self.menu.tk_popup(event.x_root, event.y_root)
+
+    def copy(self, what):
+        d = self.selected()
+        if d and d.get(what):
+            self.clipboard_clear()
+            self.clipboard_append(d[what])
+            self.status.configure(text=f"Copied {d[what]}.", foreground=themes.colour("ok"))
+
+    def open_web(self):
+        d = self.selected()
+        if d:
+            import webbrowser
+            webbrowser.open(f"http://{d['ip']}/")
 
     def get_vendors(self):
         self.vendor_btn.configure(state="disabled")
@@ -200,6 +320,8 @@ class FindPlcWindow(tk.Toplevel):
         for s in d["suggestions"]:
             lines.append(("* " if s["can_add"] else "- ") + s["title"] + (" -- proven by an answer" if s["proven"] else ""))
             lines.append("    " + s["why"])
+        for x in d.get("services", []):
+            lines.append(f"+ {x['label']} (port {x['port']} is open)" + (f': page title "{x["title"]}"' if x.get("title") else ""))
         lines += ["", "An open port is a hint, not proof. After adding, use Read a Value on the connection to prove it."]
         self.set_detail("\n".join(lines))
         self.add_btn.configure(state="normal" if any(s["can_add"] for s in d["suggestions"]) else "disabled")

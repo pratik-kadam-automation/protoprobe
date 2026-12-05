@@ -35,7 +35,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.6.11"
+APP_VERSION = "0.6.12"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -1588,9 +1588,25 @@ class ConnectionsScreen(ttk.Frame):
             except OSError:
                 return ""
 
-        def scan_fn(prefix, start, end, progress, stop):
+        def web_title(ip, port):
+            """The <title> of a device's start page (one GET, no redirects followed, first 8 KB). '' when there is none."""
+            import http.client
+            import re as _re
+            import ssl as _ssl
+            try:
+                conn = (http.client.HTTPSConnection(ip, port, timeout=2, context=_ssl._create_unverified_context()) if port in (443, 8443)
+                        else http.client.HTTPConnection(ip, port, timeout=2))
+                conn.request("GET", "/", headers={"User-Agent": "ProtoProbe", "Connection": "close"})
+                body = conn.getresponse().read(8192).decode("utf-8", "replace")
+                conn.close()
+            except Exception:
+                return ""
+            m = _re.search(r"<title[^>]*>(.*?)</title>", body, _re.I | _re.S)
+            return " ".join(m.group(1).split())[:80] if m else ""
+
+        def scan_fn(prefix, start, end, progress, stop, options=None):
             return find_plc.scan(prefix, start, end, ping_once, tcp_open, lambda: arpscan.read_arp_table(hidden_kwargs=hidden),
-                                 load_vendors(), progress=progress, stop=stop, resolve=resolve)
+                                 load_vendors(), progress=progress, stop=stop, resolve=resolve, options=options, web_title=web_title)
 
         def get_vendors():
             return arpscan.download_oui(os.path.join(ws_dir, "oui.csv"))
