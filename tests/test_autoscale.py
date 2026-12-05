@@ -47,14 +47,10 @@ class OnTheApp(unittest.TestCase):
             self.assertFalse(hasattr(app, "_autoscale"))            # not resized unless main() opts in
             app.enable_autoscale()
             base = app._base_scaling
-            app.geometry("1900x1000+0+0")
-            app.update()
-            app.apply_zoom()
+            app.apply_zoom(1900, 1000)                              # sizes given: a CI runner's small screen would not let the window grow
             self.assertGreater(app._zoom, 1.0)
             self.assertAlmostEqual(float(app.tk.call("tk", "scaling")), base * app._zoom, places=3)
-            app.geometry("1000x640+0+0")
-            app.update()
-            app.apply_zoom()
+            app.apply_zoom(1000, 640)
             self.assertEqual(app._zoom, 1.0)
         finally:
             app.destroy()

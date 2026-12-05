@@ -17,7 +17,7 @@ LATEST_URL = f"https://api.github.com/repos/{OWNER_REPO}/releases/latest"
 _ALLOWED_HOSTS = ("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
 _SETUP_RE = re.compile(r"^ProtoProbe-Setup-(\d+)\.(\d+)\.(\d+)\.exe$")
 _USER_AGENT = "ProtoProbe-update-check"
-CHECK_EVERY_S = 24 * 3600
+CHECK_EVERY_S = 4 * 3600          # one small GET; short enough that a new release is noticed the same day
 
 
 def parse_version(text):

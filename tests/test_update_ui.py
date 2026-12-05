@@ -138,6 +138,47 @@ class StartupNotice(unittest.TestCase):
         self.app.enable_update_check()
         self.assertEqual(self.app.status_labels["update"].cget("text"), "")
 
+    def test_a_newer_version_asks_once_per_start_and_yes_opens_the_update_window(self):
+        import prefs
+        d = tempfile.mkdtemp()
+        self.app.prefs_path = os.path.join(d, "prefs.json")
+        data = prefs.load(self.app.prefs_path)
+        data.update(last_update_check=time.time(), update_available="v99.0.0")
+        prefs.save(self.app.prefs_path, data)
+        asked, opened = [], []
+        self.app.check_for_updates = lambda: opened.append(1)
+        self.app.enable_update_check(popup=lambda text: asked.append(text) or True)
+        end = time.time() + 4
+        while time.time() < end and not asked:
+            self.app.update()
+            time.sleep(0.05)
+        self.assertEqual(len(asked), 1)
+        self.assertIn("v99.0.0", asked[0])
+        self.assertEqual(opened, [1])
+        self.app._show_update_notice("v99.0.0")                         # shown again in the same run: no second question
+        end = time.time() + 2.5
+        while time.time() < end:
+            self.app.update()
+            time.sleep(0.05)
+        self.assertEqual(len(asked), 1)
+
+    def test_later_keeps_the_status_text_and_a_plain_app_never_asks(self):
+        import prefs
+        d = tempfile.mkdtemp()
+        self.app.prefs_path = os.path.join(d, "prefs.json")
+        data = prefs.load(self.app.prefs_path)
+        data.update(last_update_check=time.time(), update_available="v99.0.0")
+        prefs.save(self.app.prefs_path, data)
+        self.app.check_for_updates = lambda: self.fail("Later must not open the window")
+        asked = []
+        self.app.enable_update_check(popup=lambda text: asked.append(1) and False)
+        end = time.time() + 3
+        while time.time() < end and not asked:
+            self.app.update()
+            time.sleep(0.05)
+        self.assertEqual(len(asked), 1)
+        self.assertIn("v99.0.0", self.app.status_labels["update"].cget("text"))
+
     def test_switched_off_in_prefs_stays_quiet(self):
         import prefs
         d = tempfile.mkdtemp()
