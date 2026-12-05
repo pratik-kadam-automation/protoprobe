@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import protoprobe as pp  # noqa: E402
-import workflow  # noqa: E402
+import wizard_path as workflow  # noqa: E402
 
 BASE = {"has_connection": False, "reads_ok": False, "tags": 0, "polling": False, "values_flowing": False, "mapped": 0, "roles_set": False, "flow_ready": False}
 
