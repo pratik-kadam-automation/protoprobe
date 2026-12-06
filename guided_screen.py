@@ -268,6 +268,8 @@ class GuidedScreen(ttk.Frame):
         autowrap(self.iv_detail, box, 40).pack(anchor="w", padx=6)
         row = ttk.Frame(box)
         row.pack(anchor="w", padx=6, pady=(2, 6))
+        ttk.Button(row, text="Add photo / file for this line...", command=self.iv_add_files).pack(side="left")
+        ttk.Button(row, text="Type the answer...", command=self.iv_type_answer).pack(side="left", padx=6)
         ttk.Button(row, text="Skip this one (give a reason)...", command=self.iv_skip).pack(side="left")
         ttk.Button(row, text="Undo skip", command=self.iv_unskip).pack(side="left", padx=6)
         self.iv_phone = ttk.Label(row, text="", foreground=themes.colour("muted"))
@@ -307,6 +309,71 @@ class GuidedScreen(ttk.Frame):
         r = self._iv_rows.get(sel[0]) if sel else None
         if r:
             self.iv_detail.configure(text=f"{r['title']}\nDo / ask: {r['ask']}\nWhy: {r['why']}" + (f"\nSkipped because: {r['reason']}" if r["state"] == "skipped" else ""))
+
+    def _iv_label(self):
+        sel = self.iv_tree.selection()
+        r = self._iv_rows.get(sel[0]) if sel else None
+        return (r["labels"][0], r) if r else (None, None)
+
+    def iv_add_files(self, paths=None):
+        """Copies the chosen photos / files into the visit folder named for the selected line (`<label>_<time>_<name>`), so the line turns to 'have' and the sender knows what each file is.
+        Returns an error sentence, or ''."""
+        label, r = self._iv_label()
+        if not label:
+            return "Pick a line first."
+        root = self.state.get("folder", "")
+        if not root:
+            return "Choose or create the visit folder first (step 4)."
+        if paths is None:
+            from tkinter import filedialog
+            paths = filedialog.askopenfilenames(parent=self, title="Photo or file for: " + r["title"])
+            if not paths:
+                return ""
+        copied, problems = guided.import_labelled(self.state, root, list(paths), label)
+        self._save()
+        self._iv_refresh()
+        self._drop_refresh()
+        self.msg.configure(text=(f"{len(copied)} file(s) added for: {r['title']}. " if copied else "") + ("; ".join(problems)),
+                           foreground=themes.colour("warn") if problems else themes.colour("ok"))
+        return "; ".join(problems)
+
+    def iv_type_answer(self, text=None):
+        """A typed answer for the selected line is saved as `note_<label>_<time>.txt` in the visit folder (the phone page does the same): it counts for the line and is sent like a note."""
+        label, r = self._iv_label()
+        if not label:
+            return "Pick a line first."
+        root = self.state.get("folder", "")
+        if not root:
+            return "Choose or create the visit folder first (step 4)."
+        if text is None:
+            from tkinter import simpledialog
+            text = simpledialog.askstring("Answer", r["ask"], parent=self)
+        if not text or not text.strip():
+            return ""
+        err = guided.save_note(root, label, text)
+        self._iv_refresh()
+        self._drop_refresh()
+        self.msg.configure(text=err or f"Answer saved for: {r['title']}.", foreground=themes.colour("warn") if err else themes.colour("ok"))
+        return err
+
+    def send_help_data(self, hide_ips=True):
+        """Writes the diagnostics text (IP and MAC hidden) into the visit folder as help_<time>.txt, so the automatic sender takes it to the dashboard. For when something does not work and
+        the person who runs the dashboard wants to look. Returns '' or a sentence."""
+        root = self.state.get("folder", "")
+        if not root:
+            return "Choose or create the visit folder first (step 4)."
+        try:
+            folder = os.path.join(root, "logs")
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, "help_" + time.strftime("%H%M%S") + "_diagnostics.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(self.app.diagnostics_text(hide_ips=hide_ips))
+        except (OSError, AttributeError) as e:
+            self.msg.configure(text="Could not save the help data: " + str(e), foreground=themes.colour("warn"))
+            return str(e)
+        self._drop_refresh()
+        self.msg.configure(text="Help data saved in the visit folder and sent with the visit (IP and MAC addresses hidden).", foreground=themes.colour("ok"))
+        return ""
 
     def iv_skip(self, reason=None):
         sel = self.iv_tree.selection()
@@ -365,12 +432,14 @@ class GuidedScreen(ttk.Frame):
         self.drop_label.pack(anchor="w", pady=(2, 4))
         row = ttk.Frame(box)
         row.pack(anchor="w")
-        ttk.Button(row, text="Set visit pass...", command=self.drop_pass_dialog).pack(side="left")
+        ttk.Button(row, text="Enrol this laptop...", command=self.drop_enrol_dialog).pack(side="left")
+        ttk.Button(row, text="Set visit key...", command=self.drop_pass_dialog).pack(side="left", padx=6)
         self.drop_btn = ttk.Button(row, text="Start sending", command=self.drop_toggle)
         self.drop_btn.pack(side="left", padx=6)
         ttk.Button(row, text="Try failed ones again", command=self.drop_retry).pack(side="left")
         ttk.Button(row, text="Forget pass", command=self.drop_forget).pack(side="left", padx=6)
         ttk.Button(row, text="Phone over the internet (QR)", command=self.drop_phone_link).pack(side="left")
+        ttk.Button(row, text="Send help data", command=self.send_help_data).pack(side="left", padx=6)
         ttk.Button(row, text="What is still missing?", command=self.drop_visit_review).pack(side="left", padx=6)
         ttk.Button(row, text="Ask for a review", command=self.drop_ask_review).pack(side="left")
         autowrap(ttk.Label(box, text="Sends the photos, clips, audio and logs of this visit folder, in small pieces that carry on after a break, and your event buttons. Nothing is sent "
@@ -395,33 +464,85 @@ class GuidedScreen(ttk.Frame):
                 pass                                      # an event is still in the checklist; the sender must never break the screen
 
     def drop_set_pass(self, address, token):
-        """'' when saved, else the reason in words. Setting a pass does not start sending."""
+        """'' when saved, else the reason in words. Setting a visit key (or an address and a pass) starts sending by itself: nothing else has to be pressed. Pause is still there."""
         if self.drop is None:
             return "The profile folder is not known yet."
+        key = drop_client.parse_visit_key(token) or drop_client.parse_visit_key(address)
+        if key:
+            address, token = key
         try:
             url = drop_client.normalise_url(address)
         except ValueError as exc:
             return str(exc)
         token = (token or "").strip()
         if not drop_client.decode_pass(token):
-            return "That does not look like a visit pass (it should be a long text with two dots, from the dashboard's Visits)."
-        if not self.drop.store.save(url=url, token=token, enabled=False):
-            return "The pass could not be saved in your profile folder."
+            return "That does not look like a visit key (it is one long text from the dashboard's Visits page)."
+        if not self.drop.store.save(url=url, token=token, enabled=True):
+            return "The key could not be saved in your profile folder."
         self.drop.unblock()
         self._drop_refresh()
         return ""
 
+    def drop_enrol(self, key, address=""):
+        """'' when saved, else the reason. Enrols THIS laptop once (the key comes from the dashboard's Visits > Laptops); after that each visit folder gets its own visit by itself."""
+        if self.drop is None:
+            return "The profile folder is not known yet."
+        got = drop_client.parse_enrol_key(key)
+        if got:
+            address, secret = got
+        else:
+            secret = (key or "").strip()
+            if not secret.startswith("lk_"):
+                return "That does not look like an enrolment key (one long text from the dashboard's Visits page, Laptops)."
+        try:
+            url = drop_client.normalise_url(address)
+        except ValueError as exc:
+            return str(exc)
+        if not self.drop.store.save(laptop_url=url, laptop_secret=secret, token="", pass_root="", enabled=True):
+            return "The key could not be saved in your profile folder."
+        self._drop_refresh()
+        return ""
+
+    def drop_enrol_dialog(self):
+        win = tk.Toplevel(self)
+        win.title("Enrol this laptop")
+        win.transient(self.winfo_toplevel())
+        ttk.Label(win, text="Enrolment key (paste the one long text from the dashboard, Visits > Laptops; shown as dots):").pack(anchor="w", padx=12, pady=(12, 2))
+        key = tk.StringVar()
+        ttk.Entry(win, textvariable=key, width=60, show="*").pack(anchor="w", padx=12)
+        ttk.Label(win, text="Only if the key has no address in it:", foreground=themes.colour("muted")).pack(anchor="w", padx=12, pady=(10, 2))
+        addr = tk.StringVar(value=os.environ.get("PROTOPROBE_DROP", ""))
+        ttk.Entry(win, textvariable=addr, width=60).pack(anchor="w", padx=12)
+        ttk.Label(win, text="Done once, at the desk of the person who runs the dashboard. After this, every visit folder you choose opens its own visit and what you collect is sent by itself.",
+                  foreground=themes.colour("muted"), justify="left", wraplength=440).pack(anchor="w", padx=12, pady=(8, 0))
+        msg = ttk.Label(win, text="", foreground=themes.colour("warn"), wraplength=420, justify="left")
+        msg.pack(anchor="w", padx=12, pady=(8, 0))
+
+        def save():
+            err = self.drop_enrol(key.get(), addr.get())
+            if err:
+                msg.configure(text=err)
+            else:
+                win.destroy()
+        row = ttk.Frame(win)
+        row.pack(anchor="e", padx=12, pady=12)
+        ttk.Button(row, text="Save", command=save).pack(side="left")
+        ttk.Button(row, text="Cancel", command=win.destroy).pack(side="left", padx=6)
+        return win
+
     def drop_pass_dialog(self):
         win = tk.Toplevel(self)
-        win.title("Visit pass")
+        win.title("Visit key")
         win.transient(self.winfo_toplevel())
-        ttk.Label(win, text="Address of the drop box (given with the pass):").pack(anchor="w", padx=12, pady=(12, 2))
-        addr = tk.StringVar(value=(self.drop.store.load()["url"] if self.drop else "") or os.environ.get("PROTOPROBE_DROP", ""))
-        ttk.Entry(win, textvariable=addr, width=52).pack(anchor="w", padx=12)
-        ttk.Label(win, text="Visit pass (paste it; it is shown as dots and kept only in your profile):").pack(anchor="w", padx=12, pady=(10, 2))
+        ttk.Label(win, text="Visit key (paste the one long text from the dashboard; it is kept only in your profile):").pack(anchor="w", padx=12, pady=(12, 2))
         tok = tk.StringVar()
-        ttk.Entry(win, textvariable=tok, width=52, show="*").pack(anchor="w", padx=12)
-        msg = ttk.Label(win, text="", foreground=themes.colour("warn"), wraplength=380, justify="left")
+        ttk.Entry(win, textvariable=tok, width=60, show="*").pack(anchor="w", padx=12)
+        ttk.Label(win, text="Only if you were given an address and a separate pass:", foreground=themes.colour("muted")).pack(anchor="w", padx=12, pady=(10, 2))
+        addr = tk.StringVar(value=(self.drop.store.load()["url"] if self.drop else "") or os.environ.get("PROTOPROBE_DROP", ""))
+        ttk.Entry(win, textvariable=addr, width=60).pack(anchor="w", padx=12)
+        ttk.Label(win, text="After this, what you collect on this visit is sent to the dashboard by itself. You do not need the key to collect: everything is saved on this PC first, "
+                            "so you can add the key later.", foreground=themes.colour("muted"), justify="left", wraplength=440).pack(anchor="w", padx=12, pady=(8, 0))
+        msg = ttk.Label(win, text="", foreground=themes.colour("warn"), wraplength=420, justify="left")
         msg.pack(anchor="w", padx=12, pady=(8, 0))
 
         def save():
@@ -436,20 +557,21 @@ class GuidedScreen(ttk.Frame):
         ttk.Button(row, text="Cancel", command=win.destroy).pack(side="left", padx=6)
         return win
 
+    def _drop_no_key_text(self):
+        if self.drop is not None and self.drop.store.load()["laptop_secret"]:
+            return "This laptop is enrolled: choose the visit folder first (step 4) and the visit opens by itself."
+        return "Set the visit key first (Set visit key...)."
+
     def drop_toggle(self, confirm=None):
-        """Start or pause sending. The first Start asks, in words, what will be sent and where."""
+        """Pause or resume sending. Setting the key already starts it; resuming asks nothing."""
         if self.drop is None:
             return None
         cfg = self.drop.store.load()
         if not cfg["token"]:
-            self.msg.configure(text="Set the visit pass first.", foreground=themes.colour("warn"))
+            self.msg.configure(text="Set the visit key first.", foreground=themes.colour("warn"))
             return None
         if not cfg["enabled"]:
-            ask = confirm or (lambda text: messagebox.askokcancel("Start sending", text, parent=self))
-            if not ask(f"Send the photos, clips, audio and logs of this visit folder, and your event buttons, to {cfg['url']}?\n\n"
-                       "Videos can be large: use Wi-Fi or a plan with enough data. You can pause at any time; what was sent stays on the dashboard until the person who runs it removes it."):
-                return None
-            self.drop.unblock()
+            self.drop.unblock()                                # no question: the key itself was the consent
         self.drop.store.save(enabled=not cfg["enabled"])
         self._drop_refresh()
         return not cfg["enabled"]
@@ -464,7 +586,7 @@ class GuidedScreen(ttk.Frame):
         if self.drop is None:
             return
         ask = confirm or (lambda text: messagebox.askokcancel("Forget pass", text, parent=self))
-        if ask("Forget the visit pass on this PC? What is still waiting stays in the visit folder and is not sent until you set a pass again."):
+        if ask("Forget the visit key and this laptop's enrolment on this PC? What is still waiting stays in the visit folder and is not sent until you set a pass again."):
             self.drop.store.forget()
             self._drop_refresh()
 
@@ -472,7 +594,7 @@ class GuidedScreen(ttk.Frame):
         """Asks the server for the phone's link (needs a pass and internet), in a thread; the answer is shown by _tick in a small window with a QR code. The link holds a phone token:
         it is shown only there and kept in the pass file in the profile, never in the progress file, a log or the report."""
         if self.drop is None or not self.drop.store.load()["token"]:
-            self.msg.configure(text="Set the visit pass first (Set visit pass...).", foreground=themes.colour("warn"))
+            self.msg.configure(text=self._drop_no_key_text(), foreground=themes.colour("warn"))
             return False
         cfg = self.drop.store.load()
         api = drop_client.Api(cfg["url"], lambda: self.drop.store.load()["token"], timeout=20)
@@ -487,7 +609,7 @@ class GuidedScreen(ttk.Frame):
     def drop_visit_review(self, show=None):
         """Asks the drop box for the review an administrator chose to share (questions and the list of what is missing, nothing else), in a thread; shown by _tick."""
         if self.drop is None or not self.drop.store.load()["token"]:
-            self.msg.configure(text="Set the visit pass first (Set visit pass...).", foreground=themes.colour("warn"))
+            self.msg.configure(text=self._drop_no_key_text(), foreground=themes.colour("warn"))
             return False
         cfg = self.drop.store.load()
         api = drop_client.Api(cfg["url"], lambda: self.drop.store.load()["token"], timeout=20)

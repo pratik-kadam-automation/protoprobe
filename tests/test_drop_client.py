@@ -29,6 +29,7 @@ class FakeServer:
         self.items, self.notes, self.calls = {}, {}, []
         self.phones_made, self.no_phone_host = 0, False
         self.review = None
+        self.laptop_secret, self.laptop_visits, self.laptop_status, self.issued = "lk_" + "a" * 43, [], 201, set()
         self.request_state, self.requests = "none", []
         self.fail_next = []                    # [(path-prefix, status, body)] answered once, in order
         self.visit_ends = None
@@ -58,7 +59,18 @@ class FakeServer:
                 outer.calls.append((self.command, u.path))
                 if u.path == "/drop/v1/ping":
                     return self._send(200, {"ok": True, "now_ms": int(time.time() * 1000)})
-                if self.headers.get("Authorization") != "Bearer " + (outer.token or TOKEN_OK):
+                if self.command == "POST" and u.path == "/drop/v1/laptop/visit":
+                    if self.headers.get("Authorization") != "Laptop " + outer.laptop_secret:
+                        return self._send(401, {"ok": False, "error": "This laptop is not enrolled."})
+                    if outer.laptop_status != 201:
+                        return self._send(outer.laptop_status, {"ok": False, "error": "This laptop was switched off by the dashboard."})
+                    outer.laptop_visits.append(json.loads(raw or b"{}"))
+                    code = "VIS-LAP%03d" % len(outer.laptop_visits)
+                    tok = make_pass(vis=code, exp=time.time() + 6 * 86400 + len(outer.laptop_visits))
+                    outer.issued.add(tok)
+                    return self._send(201, {"ok": True, "visit": {"code": code, "ends_at": "2030-01-01T00:00:00.000Z"}, "token": tok})
+                got = (self.headers.get("Authorization") or "")[7:]
+                if got not in outer.issued and self.headers.get("Authorization") != "Bearer " + (outer.token or TOKEN_OK):
                     return self._send(401, {"ok": False, "error": "A valid pass is required."})
                 for i, (prefix, code, body) in enumerate(outer.fail_next):
                     if u.path.startswith(prefix):
@@ -340,6 +352,73 @@ class Sending(Base):
         self.assertIn("gone", self.box.failed()[0][1])
 
 
+class Enrolment(Base):
+    def make(self, secret=None):
+        st = dc.PassStore(os.path.join(self.tmp, "prof", dc.PASS_FILE))
+        st.save(laptop_url=self.srv.url, laptop_secret=secret or self.srv.laptop_secret, enabled=True)
+        self.folder = [self.root]
+        return st, dc.Worker(st, lambda: self.folder[0], clock=lambda: self.now[0])
+
+    def test_the_enrolment_key_is_read_and_a_plain_text_is_not_one(self):
+        key = "PPE1." + base64.urlsafe_b64encode(json.dumps({"u": "https://x.example.test:8443", "s": "lk_" + "z" * 43}).encode()).decode().rstrip("=")
+        self.assertEqual(dc.parse_enrol_key(key), ("https://x.example.test:8443", "lk_" + "z" * 43))
+        for bad in ("", "PPE1.", "PPE1.@@@", "lk_abc", "PPV1.xxx", "PPE1." + base64.urlsafe_b64encode(b'{"u":"a","s":"nope"}').decode()):
+            self.assertIsNone(dc.parse_enrol_key(bad))
+
+    def test_an_enrolled_laptop_opens_its_own_visit_when_a_folder_is_set_and_then_sends(self):
+        st, w = self.make()
+        self.put("photos", "hmi_running_101010_a.jpg", b"\xff\xd8" + b"x" * 500)
+        self.now[0] = time.time()
+        words = []
+        for _ in range(30):
+            words.append(w.work_once())
+            if words[-1] in ("idle", "blocked", "offline"):
+                break
+            self.now[0] += 6
+        self.assertEqual(len(self.srv.laptop_visits), 1)
+        cfg = st.load()
+        self.assertTrue(cfg["token"]); self.assertEqual(cfg["pass_root"], self.root)
+        self.assertEqual(len(self.srv.items), 1)
+        w.stop()
+
+    def test_the_same_folder_keeps_its_visit_and_a_new_folder_opens_another(self):
+        st, w = self.make()
+        self.now[0] = time.time()
+        w.work_once(); self.now[0] += 120; w.work_once()
+        self.assertEqual(len(self.srv.laptop_visits), 1)
+        other = os.path.join(self.tmp, "visit2")
+        for sub in dc.FOLDERS:
+            os.makedirs(os.path.join(other, sub))
+        self.folder[0] = other
+        self.now[0] += 120; w.work_once()
+        self.assertEqual(len(self.srv.laptop_visits), 2)
+        w.stop()
+
+    def test_no_folder_means_no_visit_a_wrong_secret_says_so_and_it_is_not_tried_every_turn(self):
+        st, w = self.make()
+        self.folder[0] = ""
+        self.assertEqual(w.work_once(), "off"); self.assertEqual(self.srv.laptop_visits, [])
+        st2, w2 = self.make(secret="lk_" + "b" * 43)
+        self.now[0] = time.time()
+        w2.work_once(); self.assertIn("not enrolled", w2.status()["last_error"])
+        calls = len(self.srv.calls); w2.work_once()
+        self.assertEqual(len(self.srv.calls), calls, "a failed try waits a minute")
+        w.stop(); w2.stop()
+
+    def test_a_switched_off_laptop_shows_the_dashboards_words(self):
+        self.srv.laptop_status = 403
+        st, w = self.make()
+        self.now[0] = time.time(); w.work_once()
+        self.assertIn("switched off", w.status()["last_error"])
+        w.stop()
+
+    def test_the_status_line_of_an_enrolled_laptop_without_a_visit_says_nothing_to_paste(self):
+        st, w = self.make()
+        self.folder[0] = ""
+        self.assertIn("Nothing to paste", dc.describe(w.status()))
+        w.stop()
+
+
 class AskForReview(Base):
     def test_asking_leaves_one_request_with_a_cut_note_and_says_so_the_second_time(self):
         said, err = dc.ask_review(self.api, "  check the HMI photos  " + "x" * 300)
@@ -372,10 +451,10 @@ class AskForReview(Base):
 class WorkerAndStore(Base):
     def test_the_pass_file_round_trip_and_forget(self):
         st = dc.PassStore(os.path.join(self.tmp, "p", dc.PASS_FILE))
-        self.assertEqual(st.load(), {"url": "", "token": "", "enabled": False, "phone_url": "", "phone_dev": ""})
+        self.assertEqual(st.load(), {"url": "", "token": "", "enabled": False, "phone_url": "", "phone_dev": "", "laptop_url": "", "laptop_secret": "", "pass_root": ""})
         self.assertTrue(st.save(url="https://x.example.test", token="tok"))
         self.assertTrue(st.save(enabled=True))
-        self.assertEqual(st.load(), {"url": "https://x.example.test", "token": "tok", "enabled": True, "phone_url": "", "phone_dev": ""})
+        self.assertEqual(st.load(), {"url": "https://x.example.test", "token": "tok", "enabled": True, "phone_url": "", "phone_dev": "", "laptop_url": "", "laptop_secret": "", "pass_root": ""})
         if os.name != "nt":
             self.assertEqual(os.stat(st.path).st_mode & 0o077, 0)          # owner only
         with open(st.path, "w") as f:
@@ -398,7 +477,7 @@ class WorkerAndStore(Base):
         self.assertEqual(w.work_once(), "paused")
         self.assertEqual(self.srv.items, {})
         self.assertEqual(w.status()["counts"]["waiting"], 1)             # queued, waiting for the go
-        self.assertIn("not sending", dc.describe(w.status()))
+        self.assertIn("paused", dc.describe(w.status()))
         st.save(enabled=True)
         words = [w.work_once() for _ in range(10)]
         self.assertEqual(len(self.srv.items), 1)
@@ -408,7 +487,7 @@ class WorkerAndStore(Base):
         st = dc.PassStore(os.path.join(self.tmp, "none", dc.PASS_FILE))
         w = dc.Worker(st, lambda: self.root)
         self.assertEqual(w.work_once(), "off")
-        self.assertIn("No visit pass", dc.describe(w.status()))
+        self.assertIn("No visit key", dc.describe(w.status()))
         st.save(url=self.srv.url, token=TOKEN_OK, enabled=True)
         w2 = dc.Worker(st, lambda: "")
         self.assertEqual(w2.work_once(), "off")
