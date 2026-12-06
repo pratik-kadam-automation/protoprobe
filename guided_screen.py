@@ -441,6 +441,7 @@ class GuidedScreen(ttk.Frame):
         ttk.Button(row, text="Phone over the internet (QR)", command=self.drop_phone_link).pack(side="left")
         ttk.Button(row, text="Send help data", command=self.send_help_data).pack(side="left", padx=6)
         ttk.Button(row, text="What is still missing?", command=self.drop_visit_review).pack(side="left", padx=6)
+        ttk.Button(row, text="Ask for a review", command=self.drop_ask_review).pack(side="left")
         autowrap(ttk.Label(box, text="Sends the photos, clips, audio and logs of this visit folder, in small pieces that carry on after a break, and your event buttons. Nothing is sent "
                                      "until you press Start sending. The pass and the address come from the person who runs the dashboard.",
                            foreground=themes.colour("muted"), justify="left"), box, 40).pack(anchor="w", pady=(4, 0))
@@ -616,16 +617,45 @@ class GuidedScreen(ttk.Frame):
         self._review_show = show
 
         def work():
-            self.phone_q.put(("visitreview",) + drop_client.visit_review(api))
+            self.phone_q.put(("visitreview",) + drop_client.visit_review_state(api))
         threading.Thread(target=work, daemon=True).start()
         return True
 
-    def _drop_review_window(self, review, error):
+    def drop_ask_review(self, note=None):
+        """Leaves a request for a review at the dashboard (in a thread). A short note for the person there is optional. Nothing is read by an AI because of this: a person on the dashboard
+        still looks at what would be sent first. `note` is for tests; without it a small question box asks."""
+        if self.drop is None or not self.drop.store.load()["token"]:
+            self.msg.configure(text="Set the visit pass first (Set visit pass...).", foreground=themes.colour("warn"))
+            return False
+        if note is None:
+            from tkinter import simpledialog
+            note = simpledialog.askstring("Ask for a review", "This only leaves a request for the person who runs the dashboard: nothing is read by an AI until they look at what\n"
+                                          "was sent and decide. A short note for them is optional (up to 200 characters, no passwords):", parent=self.winfo_toplevel())
+            if note is None:
+                return False
+        cfg = self.drop.store.load()
+        api = drop_client.Api(cfg["url"], lambda: self.drop.store.load()["token"], timeout=20)
+        self.msg.configure(text="Asking for a review...", foreground=themes.colour("muted"))
+
+        def work():
+            self.phone_q.put(("reviewasked",) + drop_client.ask_review(api, note))
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def _drop_review_asked(self, text, error):
+        if error:
+            self.msg.configure(text="Could not ask for a review: " + error, foreground=themes.colour("warn"))
+        else:
+            self.msg.configure(text=text, foreground=themes.colour("ok"))
+
+    def _drop_review_window(self, review, error, state="none"):
         if error:
             self.msg.configure(text="No review: " + error, foreground=themes.colour("warn"))
             return None
         if not review:
-            self.msg.configure(text="No review has been shared with this laptop yet (the person who runs the dashboard shares it after reading what you sent).", foreground=themes.colour("muted"))
+            extra = drop_client.REVIEW_STATES.get(state, "")
+            self.msg.configure(text="No review has been shared with this laptop yet (the person who runs the dashboard shares it after reading what you sent)." + (" " + extra if extra else ""),
+                               foreground=themes.colour("muted"))
             return None
         self.msg.configure(text="Review received.", foreground=themes.colour("ok"))
         if getattr(self, "_review_show", None):
@@ -726,7 +756,10 @@ class GuidedScreen(ttk.Frame):
             while True:
                 item = self.phone_q.get_nowait()
                 if item[0] == "visitreview":
-                    self._drop_review_window(item[1], item[2])
+                    self._drop_review_window(item[1], item[3], item[2])
+                    continue
+                if item[0] == "reviewasked":
+                    self._drop_review_asked(item[1], item[2])
                     continue
                 if item[0] == "phonelink":
                     self._drop_phone_window(item[1], item[2])

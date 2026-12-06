@@ -208,6 +208,18 @@ class DropScreen(unittest.TestCase):
         self.assertEqual(entries[0].cget("show"), "*")
         win.destroy()
 
+    def test_ask_for_a_review_needs_a_pass_leaves_a_request_and_the_missing_button_mentions_it(self):
+        s = self.scr
+        self.assertFalse(s.drop_ask_review(note=""))
+        self.assertIn("Set the visit pass first", s.msg.cget("text"))
+        s.drop_set_pass(self.srv.url, self.good_pass())
+        self.assertTrue(s.drop_ask_review(note="HMI photos please"))
+        self.pump(lambda: (self.app.update() or True) and "Review asked for" in s.msg.cget("text"))
+        self.assertEqual(self.srv.requests[0]["note"], "HMI photos please")
+        s.drop_visit_review(show=lambda r: None)
+        self.pump(lambda: (self.app.update() or True) and "You asked for a review" in s.msg.cget("text"))
+        self.assertNotIn("Review asked for", s.msg.cget("text"))
+
     def test_the_pass_dialog_opens_and_shows_the_token_as_dots(self):
         win = self.scr.drop_pass_dialog()
         self.app.update()
