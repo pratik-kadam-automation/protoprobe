@@ -10,6 +10,7 @@ State is shown by colour AND by words elsewhere in the app (ui_style.state_text)
 from tkinter import ttk
 
 DEFAULT_KEY = "industrial_dark"
+FONT_FAMILY = "Segoe UI"            # changed at run time by appearance.apply_font
 
 _COMMON = ("label", "engine", "dark", "bg", "panel", "field", "fg", "muted", "border", "accent", "accent_fg", "select_bg", "select_fg",
            "ok", "warn", "fail", "text_bg", "text_fg")
@@ -51,6 +52,12 @@ PALETTES = {
         bg="#d9e6f0", panel="#f2f8fc", field="#fcfeff", fg="#14263a", muted="#4a5f73", border="#a9c1d6",
         accent="#00718f", accent_fg="#ffffff", select_bg="#b6dff0", select_fg="#0d2236",
         ok="#14603a", warn="#7d5200", fail="#a82b25", text_bg="#fcfeff", text_fg="#14263a"),
+    # the dark glass look: deep blue-black panes with pale hairline borders and an icy accent. Pair it with Settings > Window transparency for a see-through window.
+    "glass_dark": dict(
+        label="Glass dark (smoked glass)", engine="clam", dark=True,
+        bg="#0e1620", panel="#16222f", field="#0a111a", fg="#e8f0f8", muted="#9db0c3", border="#35506b",
+        accent="#7fd8ff", accent_fg="#06121b", select_bg="#1d4a68", select_fg="#ffffff",
+        ok="#4fd69a", warn="#ffc24d", fail="#ff7d70", text_bg="#0a111a", text_fg="#e8f0f8"),
     # the Windows 11 look from the sv-ttk package (only offered when that package is installed); its accent is fixed blue
     "modern_dark": dict(label="Modern dark (Windows 11 style)", engine="sv", dark=True,
                         bg="#1c1c1c", panel="#2b2b2b", field="#1c1c1c", fg="#fafafa", muted="#a0a0a0", border="#454545",
@@ -128,7 +135,7 @@ def apply_clam(root, style, p):
     style.configure("TFrame", background=bg)
     style.configure("TLabel", background=bg, foreground=fg)
     style.configure("TLabelframe", background=bg, bordercolor=border, relief="solid", borderwidth=1)
-    style.configure("TLabelframe.Label", background=bg, foreground=muted, font=("Segoe UI", 9, "bold"))
+    style.configure("TLabelframe.Label", background=bg, foreground=muted, font=(FONT_FAMILY, 9, "bold"))
     style.configure("TSeparator", background=border)
     style.configure("TSizegrip", background=bg)
 
@@ -141,7 +148,7 @@ def apply_clam(root, style, p):
               lightcolor=[("pressed", accent), ("active", hover)], darkcolor=[("pressed", accent), ("active", hover)],
               relief=[("pressed", "flat")])
     style.configure("Accent.TButton", background=accent, foreground=accent_fg, bordercolor=accent, lightcolor=accent, darkcolor=accent,
-                    padding=(12, 5), font=("Segoe UI", 9, "bold"))
+                    padding=(12, 5), font=(FONT_FAMILY, 9, "bold"))
     style.map("Accent.TButton", background=[("disabled", panel), ("active", accent_hover), ("pressed", accent_hover)],
               foreground=[("disabled", muted)], lightcolor=[("active", accent_hover)], darkcolor=[("active", accent_hover)])
     style.configure("Danger.TButton", foreground=p["fail"])
@@ -163,7 +170,7 @@ def apply_clam(root, style, p):
                     rowheight=24, relief="flat")
     style.map("Treeview", background=[("selected", p["select_bg"])], foreground=[("selected", p["select_fg"])])
     style.configure("Treeview.Heading", background=panel, foreground=fg, bordercolor=border, lightcolor=panel, darkcolor=panel,
-                    relief="flat", padding=(6, 5), font=("Segoe UI", 9, "bold"))
+                    relief="flat", padding=(6, 5), font=(FONT_FAMILY, 9, "bold"))
     style.map("Treeview.Heading", background=[("active", hover)])
 
     style.configure("TNotebook", background=bg, bordercolor=border, lightcolor=bg, darkcolor=bg, tabmargins=(2, 4, 2, 0))

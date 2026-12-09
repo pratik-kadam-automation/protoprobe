@@ -147,6 +147,8 @@ PLC under test: [ ] Siemens ______ [ ] Mitsubishi ______ [ ] Modbus device _____
 | 12.16 | Enrol this laptop with the key from Visits > Laptops, choose a visit folder, add a photo | The visit opens by itself (Visits page shows a visit named after the laptop), the photo arrives, nothing else was pressed | | |
 | 12.17 | Add photo / file for this line on 'Nameplate and PLC label', then look at the Visits page | The line shows as collected on the Visits page (N of 15) and What is still missing? no longer lists it | | |
 | 12.18 | Switch the laptop off on the dashboard, then try to send | A sentence that the laptop was switched off, nothing is lost in the visit folder | | |
+| 12.19 | Settings > Colour scheme: Glass dark; Window and text: drag transparency to 80% | The whole window becomes see-through, text still readable; back to 100% is solid | | |
+| 12.20 | Settings > Typeface: pick another font, close and reopen the app | The text changes at once; after the restart the same font is used | | |
 
 ## What this sheet does NOT cover (not built yet, so not testable)
 Capture with a real packet driver (Npcap) or of ARP / IPv6, serial-line sniffing, PROFINET and EtherNet/IP discovery, OPC UA and BACnet discovery,
