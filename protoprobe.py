@@ -35,7 +35,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.6.20"
+APP_VERSION = "0.6.21"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -81,6 +81,7 @@ import prefs
 import diagnostics
 import ui_style
 import themes
+import appearance
 import capture
 import tshark_tools
 import wireshark_tools
@@ -1185,7 +1186,7 @@ class DashboardScreen(ttk.Frame):
     def _build(self):
         header = ttk.Frame(self)
         header.pack(fill="x", padx=20, pady=(20, 12))
-        ttk.Label(header, text="Dashboard", font=("Segoe UI", 16)).pack(side="left")
+        ttk.Label(header, text="Dashboard", font=(ui_style.FONT, 16)).pack(side="left")
         self.status_label = ttk.Label(header, text="", foreground=themes.colour("muted"))
         self.status_label.pack(side="right")
 
@@ -1224,10 +1225,10 @@ class DashboardScreen(ttk.Frame):
     def _metric_card(self, parent, label, value, col):
         card = ttk.Frame(parent, relief="ridge", borderwidth=1)
         card.grid(row=0, column=col, padx=6, sticky="nsew")
-        ttk.Label(card, text=label, foreground=themes.colour("muted"), font=("Segoe UI", 9)).pack(
+        ttk.Label(card, text=label, foreground=themes.colour("muted"), font=(ui_style.FONT, 9)).pack(
             anchor="w", padx=12, pady=(10, 0)
         )
-        val_label = ttk.Label(card, text=value, font=("Segoe UI", 20))
+        val_label = ttk.Label(card, text=value, font=(ui_style.FONT, 20))
         val_label.pack(anchor="w", padx=12, pady=(0, 10))
         return val_label
 
@@ -1280,7 +1281,7 @@ class OEEScreen(ttk.Frame):
         self._build()
 
     def _build(self):
-        ttk.Label(self, text="OEE configuration", font=("Segoe UI", 16)).pack(
+        ttk.Label(self, text="OEE configuration", font=(ui_style.FONT, 16)).pack(
             anchor="w", padx=20, pady=(20, 4)
         )
         ttk.Label(
@@ -1339,7 +1340,7 @@ class OEEScreen(ttk.Frame):
         result_frame.pack(fill="x", padx=20, pady=10)
         ttk.Button(result_frame, text="Test formula", command=self.test_formula).pack(side="left")
         ttk.Button(result_frame, text="Save OEE config", command=self.save_config).pack(side="left", padx=8)
-        self.result_label = ttk.Label(result_frame, text="", font=("Segoe UI", 12))
+        self.result_label = ttk.Label(result_frame, text="", font=(ui_style.FONT, 12))
         self.result_label.pack(side="left", padx=16)
 
         session_frame = ttk.LabelFrame(self, text="Live session (from the standard mapping above, tracked since Start All / last reset)")
@@ -1352,8 +1353,8 @@ class OEEScreen(ttk.Frame):
                       "performance": "Performance", "quality": "Quality", "oee": "OEE"}
             cell = ttk.Frame(grid)
             cell.grid(row=0, column=i, padx=10)
-            ttk.Label(cell, text=titles[key], foreground=themes.colour("muted"), font=("Segoe UI", 9)).pack()
-            lbl = ttk.Label(cell, text="--", font=("Segoe UI", 13))
+            ttk.Label(cell, text=titles[key], foreground=themes.colour("muted"), font=(ui_style.FONT, 9)).pack()
+            lbl = ttk.Label(cell, text="--", font=(ui_style.FONT, 13))
             lbl.pack()
             self.session_labels[key] = lbl
         ttk.Button(session_frame, text="Reset session", command=self.app_reset_session).pack(anchor="w", padx=8, pady=(0, 8))
@@ -1493,7 +1494,7 @@ class ConnectionsScreen(ttk.Frame):
         self._build()
 
     def _build(self):
-        ttk.Label(self, text="Connections", font=("Segoe UI", 16)).pack(anchor="w", padx=20, pady=(20, 4))
+        ttk.Label(self, text="Connections", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 4))
 
         btn_row = ttk.Frame(self)
         btn_row.pack(fill="x", padx=20, pady=4)
@@ -1811,7 +1812,7 @@ class ConnectionsScreen(ttk.Frame):
         name_var = tk.StringVar(value=f"Tag{len(conn.tags) + 1}")
         ttk.Entry(box, textvariable=name_var, width=40).pack(anchor="w", padx=10)
 
-        ttk.Label(box, text="1. Choose the register type", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(12, 2))
+        ttk.Label(box, text="1. Choose the register type", font=(ui_style.FONT, 10, "bold")).pack(anchor="w", padx=10, pady=(12, 2))
         grid = ttk.Frame(box)
         grid.pack(anchor="w", padx=10)
         choice = tk.StringVar(value="M|bit")
@@ -1829,7 +1830,7 @@ class ConnectionsScreen(ttk.Frame):
         ttk.Label(box, text="Byte values (IB, MB, DBB) are greyed out: ProtoProbe cannot read single bytes yet.", foreground=themes.colour("muted")).pack(
             anchor="w", padx=10)
 
-        ttk.Label(box, text="2. Enter the address", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(12, 2))
+        ttk.Label(box, text="2. Enter the address", font=(ui_style.FONT, 10, "bold")).pack(anchor="w", padx=10, pady=(12, 2))
         addr = ttk.Frame(box)
         addr.pack(anchor="w", padx=10)
         db_var, byte_var, bit_var = tk.StringVar(value="1"), tk.StringVar(value="0"), tk.StringVar(value="0")
@@ -1845,7 +1846,7 @@ class ConnectionsScreen(ttk.Frame):
         preview = ttk.Label(box, text="", font=("Consolas", 12, "bold"))
         preview.pack(anchor="w", padx=10, pady=(10, 0))
 
-        ttk.Label(box, text="3. Data type and scaling", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(12, 2))
+        ttk.Label(box, text="3. Data type and scaling", font=(ui_style.FONT, 10, "bold")).pack(anchor="w", padx=10, pady=(12, 2))
         dt = ttk.Frame(box)
         dt.pack(anchor="w", padx=10)
         type_var, scale_var, offset_var, unit_var = tk.StringVar(), tk.StringVar(value="1"), tk.StringVar(value="0"), tk.StringVar()
@@ -1856,7 +1857,7 @@ class ConnectionsScreen(ttk.Frame):
             ttk.Label(dt, text=text).grid(row=i, column=0, sticky="w", padx=4, pady=2)
             ttk.Entry(dt, textvariable=var, width=20).grid(row=i, column=1, padx=4, pady=2)
 
-        value_label = ttk.Label(box, text="", font=("Segoe UI", 22, "bold"))
+        value_label = ttk.Label(box, text="", font=(ui_style.FONT, 22, "bold"))
         if quick:
             value_label.pack(anchor="w", padx=10, pady=(10, 0))
         result = ttk.Label(box, text="", wraplength=600, justify="left")
@@ -1978,7 +1979,7 @@ class ConnectionsScreen(ttk.Frame):
             win.destroy()
 
         if quick:
-            ttk.Label(side, text="Values to watch (several at once)", font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(10, 4))
+            ttk.Label(side, text="Values to watch (several at once)", font=(ui_style.FONT, 10, "bold")).pack(anchor="w", pady=(10, 4))
             cols = ("name", "address", "value", "quality")
             watch = ttk.Treeview(side, columns=cols, show="headings", height=14, selectmode="extended")
             for col, text, width in (("name", "Name", 140), ("address", "Address", 100), ("value", "Value", 190), ("quality", "Quality", 60)):
@@ -2177,7 +2178,7 @@ class ConnectionsScreen(ttk.Frame):
                 hint_frame.pack(fill="x", padx=8, pady=(8, 0))
                 for label in hints:
                     ttk.Label(hint_frame, text=FIELD_OPTIONS[label]["hint"], wraplength=400,
-                              foreground=themes.colour("muted"), font=("Segoe UI", 8), justify="left").pack(anchor="w", pady=1)
+                              foreground=themes.colour("muted"), font=(ui_style.FONT, 8), justify="left").pack(anchor="w", pady=1)
 
             if conn.protocol == "opcua":
                 ttk.Button(
@@ -2410,7 +2411,7 @@ class ConnectionsScreen(ttk.Frame):
         counter = ttk.Label(win, text="", foreground=themes.colour("muted"))
         counter.pack(anchor="w", padx=8)
         ttk.Label(win, text="What the packets say (click a packet line above to see its bytes)").pack(anchor="w", padx=8)
-        analysis_box = tk.Text(win, wrap="word", font=("Segoe UI", 10), height=9)
+        analysis_box = tk.Text(win, wrap="word", font=(ui_style.FONT, 10), height=9)
         analysis_box.pack(fill="x", padx=8, pady=(0, 6))
         state = {"cap": None, "lines": [], "t0": None, "mode": "all", "shown": []}
         incoming = queue.Queue()
@@ -2711,7 +2712,7 @@ class ConnectionsScreen(ttk.Frame):
             tree.heading(c, text=t)
             tree.column(c, width=w)
         tree.pack(fill="both", expand=True, padx=8, pady=6)
-        verdict = tk.Text(win, wrap="word", height=6, font=("Segoe UI", 10))
+        verdict = tk.Text(win, wrap="word", height=6, font=(ui_style.FONT, 10))
         verdict.pack(fill="x", padx=8, pady=(0, 4))
         status = ttk.Label(win, text="", foreground=themes.colour("muted"))
         status.pack(anchor="w", padx=8)
@@ -2863,7 +2864,7 @@ class ConnectionsScreen(ttk.Frame):
                 e.insert(0, str(default))
             e.pack(side="left")
             entries[label] = e
-        value_label = ttk.Label(win, text="", font=("Segoe UI", 22, "bold"))
+        value_label = ttk.Label(win, text="", font=(ui_style.FONT, 22, "bold"))
         value_label.pack(anchor="w", padx=10, pady=(12, 0))
         result = ttk.Label(win, text="", wraplength=490, justify="left")
         result.pack(anchor="w", padx=10)
@@ -3520,7 +3521,7 @@ class LiveValuesScreen(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent)
         self.app = app
-        ttk.Label(self, text="Live values", font=("Segoe UI", 16)).pack(anchor="w", padx=20, pady=(20, 12))
+        ttk.Label(self, text="Live values", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 12))
 
         # One line per connection: a coloured dot and what the poller reports (green = connected and every tag reads).
         self.health_frame = ttk.Frame(self)
@@ -3699,7 +3700,7 @@ class LiveValuesScreen(ttk.Frame):
         win = tk.Toplevel(self)
         win.title(f"Edit tag -- {tag['name']}")
         win.geometry("420x300")
-        ttk.Label(win, text=f"{conn.name}:  {tag['name']}   ({format_address(conn.protocol, tag)})", font=("Segoe UI", 10, "bold")).pack(
+        ttk.Label(win, text=f"{conn.name}:  {tag['name']}   ({format_address(conn.protocol, tag)})", font=(ui_style.FONT, 10, "bold")).pack(
             anchor="w", padx=10, pady=(10, 8))
         options = ["bit"] if tag.get("data_type") == "bit" else [o for o in FIELD_OPTIONS["data_type"]["options"] if o != "bit"]
         vars_ = {"data_type": tk.StringVar(value=str(tag.get("data_type", options[0]))),
@@ -3810,7 +3811,7 @@ class OutputScreen(ttk.Frame):
         scrollwheel.attach(canvas)
 
         root = scroll_frame
-        ttk.Label(root, text="Output", font=("Segoe UI", 16)).pack(anchor="w", padx=20, pady=(20, 12))
+        ttk.Label(root, text="Output", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 12))
 
         tmpl_frame = ttk.LabelFrame(root, text="JSON output template")
         tmpl_frame.pack(fill="x", padx=20, pady=6)
@@ -4191,7 +4192,7 @@ class ScanResultsScreen(ttk.Frame):
     def _build(self):
         header = ttk.Frame(self)
         header.pack(fill="x", padx=20, pady=(20, 4))
-        ttk.Label(header, text="Scan results", font=("Segoe UI", 16)).pack(side="left")
+        ttk.Label(header, text="Scan results", font=(ui_style.FONT, 16)).pack(side="left")
         self.status_label = ttk.Label(header, text="", foreground=themes.colour("muted"))
         self.status_label.pack(side="right")
         self.progress_bar = ttk.Progressbar(header, length=150, maximum=1.0, mode="determinate")
@@ -4598,7 +4599,7 @@ class NetworkToolsScreen(ttk.Frame):
         self._build()
 
     def _build(self):
-        ttk.Label(self, text="Network tools", font=("Segoe UI", 16)).pack(anchor="w", padx=20, pady=(20, 4))
+        ttk.Label(self, text="Network tools", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 4))
         ttk.Label(
             self, text="Find PLCs and check which industrial ports are open, without a "
                        "separate tool like Advanced IP Scanner or ModScan.",
@@ -4820,7 +4821,7 @@ class NetworkToolsScreen(ttk.Frame):
 class PlaceholderScreen(ttk.Frame):
     def __init__(self, parent, title, note):
         super().__init__(parent)
-        ttk.Label(self, text=title, font=("Segoe UI", 16)).pack(anchor="w", padx=20, pady=(20, 4))
+        ttk.Label(self, text=title, font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 4))
         ttk.Label(self, text=note, foreground=themes.colour("muted"), wraplength=760, justify="left").pack(
             anchor="w", padx=20, pady=(0, 12)
         )
@@ -4839,7 +4840,7 @@ class EvidenceScreen(ttk.Frame):
         self.app = app
         self.payload = None
         self.alias_map = {}
-        ttk.Label(self, text="Evidence for the AI review", font=("Segoe UI", 16)).pack(anchor="w", padx=20, pady=(20, 2))
+        ttk.Label(self, text="Evidence for the AI review", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 2))
         ttk.Label(self, foreground=themes.colour("muted"), wraplength=1000, justify="left",
                   text="Builds the file you upload on the dashboard (Commissioning page > AI review). It holds the machine facts from the Commissioning questions and how each "
                        "candidate tag behaved in the scan. Names, IP addresses, e-mails and IDs are removed, and tags become T001, T002... Nothing is sent from here: you "
@@ -4990,7 +4991,7 @@ class ModbusTestScreen(ttk.Frame):
         self._busy = False
         self._stop_sweep = False
         self._tid = 0
-        ttk.Label(self, text="Modbus test", font=("Segoe UI", 16)).pack(anchor="w", padx=20, pady=(20, 2))
+        ttk.Label(self, text="Modbus test", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 2))
         ttk.Label(self, foreground=themes.colour("muted"), wraplength=1000, justify="left",
                   text="Read a Modbus device (Ethernet TCP or serial RTU) the way ModScan does: see the registers in decimal, hex, binary and as 32-bit numbers, the raw bytes, "
                        "the device's error in words, and find which unit IDs answer. Reading only: there is no write function in this tool.").pack(anchor="w", padx=20)
@@ -5229,7 +5230,7 @@ class SettingsScreen(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent)
         self.app = app
-        ttk.Label(self, text="Settings", font=("Segoe UI", 16)).pack(anchor="w", padx=20, pady=(20, 4))
+        ttk.Label(self, text="Settings", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 4))
 
         theme_frame = ttk.LabelFrame(self, text="Appearance")
         theme_frame.pack(fill="x", padx=20, pady=6)
@@ -5247,7 +5248,7 @@ class SettingsScreen(ttk.Frame):
             cell.pack(side="left", padx=(0, 10))
             chip = tk.Frame(cell, width=34, height=18, highlightthickness=1, highlightbackground=themes.colour("border"))
             chip.pack()
-            ttk.Label(cell, text=text, font=("Segoe UI", 8), foreground=themes.colour("muted")).pack()
+            ttk.Label(cell, text=text, font=(ui_style.FONT, 8), foreground=themes.colour("muted")).pack()
             self.swatches[role] = chip
         self.scheme_note = ttk.Label(theme_frame, text="", foreground=themes.colour("muted"), wraplength=700, justify="left")
         self.scheme_note.pack(anchor="w", padx=8, pady=(2, 8))
@@ -5257,14 +5258,38 @@ class SettingsScreen(ttk.Frame):
             ttk.Label(theme_frame, text="The Modern (Windows 11 style) schemes need the sv-ttk package: pip install sv-ttk, then restart.",
                       foreground=themes.colour("muted"), wraplength=700, justify="left").pack(anchor="w", padx=8, pady=(0, 8))
 
+        look = ttk.LabelFrame(self, text="Window and text")
+        look.pack(fill="x", padx=20, pady=6)
+        ttk.Label(look, text="Window transparency (100% = solid; lower lets the desktop show through the whole window)", foreground=themes.colour("muted")).pack(anchor="w", padx=8, pady=(8, 2))
+        row = ttk.Frame(look)
+        row.pack(anchor="w", padx=8)
+        self.opacity_var = tk.IntVar(value=int(round(getattr(self.app, "opacity", 1.0) * 100)))
+        self.opacity_label = ttk.Label(row, text="", width=6)
+        ttk.Scale(row, from_=int(appearance.MIN_OPACITY * 100), to=100, orient="horizontal", length=260, variable=self.opacity_var,
+                  command=lambda v: self._on_opacity(float(v))).pack(side="left")
+        self.opacity_label.pack(side="left", padx=8)
+        self._on_opacity(self.opacity_var.get(), persist=False)
+        ttk.Label(look, text="Typeface", foreground=themes.colour("muted")).pack(anchor="w", padx=8, pady=(10, 2))
+        self.font_var = tk.StringVar(value=ui_style.FONT)
+        self.font_box = ttk.Combobox(look, state="readonly", width=30, textvariable=self.font_var, values=appearance.installed_fonts(self) or [ui_style.FONT])
+        self.font_box.pack(anchor="w", padx=8)
+        self.font_box.bind("<<ComboboxSelected>>", lambda e: self.app.set_font(self.font_var.get()))
+        ttk.Label(look, text="Applies at once and is remembered. Some headings change after the next start. Transparency is the whole window, text included; "
+                  "keep it above 70% for reading. A desktop without window effects may ignore it.", foreground=themes.colour("muted"), wraplength=700, justify="left").pack(anchor="w", padx=8, pady=(6, 8))
+
         about_frame = ttk.LabelFrame(self, text="About")
         about_frame.pack(fill="x", padx=20, pady=6)
-        ttk.Label(about_frame, text=f"{APP_NAME} v{APP_VERSION}", font=("Segoe UI", 11)).pack(
+        ttk.Label(about_frame, text=f"{APP_NAME} v{APP_VERSION}", font=(ui_style.FONT, 11)).pack(
             anchor="w", padx=8, pady=(8, 0)
         )
         ttk.Label(about_frame, text=APP_TAGLINE, foreground=themes.colour("muted"), wraplength=700).pack(
             anchor="w", padx=8, pady=(0, 8)
         )
+
+    def _on_opacity(self, value, persist=True):
+        pct = int(round(value))
+        self.opacity_label.configure(text=f"{pct}%")
+        self.app.set_opacity(pct / 100.0, persist=persist)
 
     def apply_palette(self):
         """Refresh the swatches and the note to the scheme that is active now (called by the app after every change)."""
@@ -5295,6 +5320,7 @@ class App(tk.Tk):
         self.geometry("1080x780")
         self.minsize(980, 620)
         self.palette_key = themes.DEFAULT_KEY
+        self.opacity = 1.0
         themes.apply(self, self.palette_key, sv_ttk if SV_TTK_AVAILABLE else None)       # before any widget exists, so plain Tk widgets pick the colours up
         self.prefs_path = None                  # set by enable_workspace: a plain App() in a test never reads or writes a profile
         self._tour_window = None
@@ -5478,6 +5504,26 @@ class App(tk.Tk):
             data["palette"] = self.palette_key
             prefs.save(self.prefs_path, data)
 
+    def set_opacity(self, value, persist=True):
+        """Window transparency 0.5..1.0 (remembered in prefs.json when `persist`)."""
+        self.opacity = appearance.apply_opacity(self, value)
+        if persist and self.prefs_path:
+            data = prefs.load(self.prefs_path)
+            data["opacity"] = self.opacity
+            prefs.save(self.prefs_path, data)
+
+    def set_font(self, family, persist=True):
+        """Change the typeface of the shared fonts and every ttk style, and remember it."""
+        used = appearance.apply_font(self, family)
+        themes.apply(self, self.palette_key, sv_ttk if SV_TTK_AVAILABLE else None)
+        ui_style.configure()
+        self._restyle_visible()
+        if persist and self.prefs_path:
+            data = prefs.load(self.prefs_path)
+            data["font_family"] = used
+            prefs.save(self.prefs_path, data)
+        return used
+
     def _restyle_visible(self):
         """Make every ttk widget that is on screen draw itself again with the new scheme (re-assigning its style forces the redraw). Seen on Windows after a
         switch: labels kept the OLD scheme's background (white boxes on the dark scheme) until something repainted them. Screens that are not shown are done
@@ -5642,12 +5688,12 @@ class App(tk.Tk):
         except tk.TclError:
             pass
 
-        ttk.Label(win, text=APP_NAME, font=("Segoe UI", 16, "bold")).pack()
+        ttk.Label(win, text=APP_NAME, font=(ui_style.FONT, 16, "bold")).pack()
         ttk.Label(win, text=f"Version {APP_VERSION}", foreground=themes.colour("muted")).pack(pady=(0, 8))
         ttk.Label(win, text=APP_TAGLINE, wraplength=300, justify="center", foreground=themes.colour("muted")).pack(padx=20)
         ttk.Label(
             win, text="Modbus TCP/RTU  ·  S7comm  ·  MC Protocol  ·  OPC UA  ·  BACnet/IP",
-            font=("Segoe UI", 9), foreground=themes.colour("muted"),
+            font=(ui_style.FONT, 9), foreground=themes.colour("muted"),
         ).pack(pady=(12, 0))
         ttk.Button(win, text="Close", command=win.destroy).pack(pady=16)
 
@@ -5655,14 +5701,14 @@ class App(tk.Tk):
         bar = ttk.Frame(self)
         bar.pack(side="bottom", fill="x")
         ttk.Separator(bar).pack(side="top", fill="x")
-        self.read_only_badge = tk.Label(bar, text=" READ-ONLY ", background=themes.colour("ok"), foreground="#000000", font=("Segoe UI", 8, "bold"))
+        self.read_only_badge = tk.Label(bar, text=" READ-ONLY ", background=themes.colour("ok"), foreground="#000000", font=(ui_style.FONT, 8, "bold"))
         self.read_only_badge.pack(side="left", padx=(10, 8), pady=3)
         self.status_labels = {}
         for key in ("connections", "polling", "scan", "admin", "update"):
-            lbl = ttk.Label(bar, text="", font=("Segoe UI", 8), foreground=themes.colour("muted"))
+            lbl = ttk.Label(bar, text="", font=(ui_style.FONT, 8), foreground=themes.colour("muted"))
             lbl.pack(side="left", padx=8)
             self.status_labels[key] = lbl
-        ttk.Label(bar, text=f"{APP_NAME} v{APP_VERSION}", font=("Segoe UI", 8), foreground=themes.colour("muted")).pack(side="right", padx=10)
+        ttk.Label(bar, text=f"{APP_NAME} v{APP_VERSION}", font=(ui_style.FONT, 8), foreground=themes.colour("muted")).pack(side="right", padx=10)
         help_ui.Tooltip(self.read_only_badge, "ProtoProbe only reads from PLCs. It never writes a value.")
 
     def _build_shell(self):
@@ -5683,8 +5729,8 @@ class App(tk.Tk):
             ttk.Label(header, image=logo_img).pack(side="left", padx=(0, 8))
         except tk.TclError:
             pass
-        ttk.Label(header, text=APP_NAME, font=("Segoe UI", 13, "bold")).pack(side="left")
-        ttk.Label(sidebar, text=f"v{APP_VERSION}", font=("Segoe UI", 8), foreground=themes.colour("muted")).pack(
+        ttk.Label(header, text=APP_NAME, font=(ui_style.FONT, 13, "bold")).pack(side="left")
+        ttk.Label(sidebar, text=f"v{APP_VERSION}", font=(ui_style.FONT, 8), foreground=themes.colour("muted")).pack(
             anchor="w", padx=16, pady=(0, 16)
         )
 
@@ -5909,9 +5955,16 @@ class App(tk.Tk):
         self.workspace_file = path or workspace.default_path()
         self.prefs_path = prefs.path_for(self.workspace_file)
         self.screens["guided"].attach(os.path.join(os.path.dirname(self.workspace_file), "guided.json"))   # progress is remembered next to the workspace
-        saved = prefs.load(self.prefs_path).get("palette")
+        saved_prefs = prefs.load(self.prefs_path)
+        saved = saved_prefs.get("palette")
+        if saved_prefs.get("font_family"):
+            self.set_font(saved_prefs["font_family"], persist=False)
         if saved and saved != self.palette_key and saved in dict(themes.available(SV_TTK_AVAILABLE)):
             self.apply_palette(saved)
+        if saved_prefs.get("opacity", 1.0) < 1.0:
+            self.set_opacity(saved_prefs["opacity"], persist=False)
+            if "settings" in self.screens:
+                self.screens["settings"].opacity_var.set(int(round(self.opacity * 100)))
         data, message = workspace.load(self.workspace_file)
         notes = [message] if message else []
         if data:
