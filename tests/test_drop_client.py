@@ -319,6 +319,34 @@ class Sending(Base):
         self.assertEqual(self.sender.step(), "blocked")
         self.assertEqual(self.box.counts()["waiting"], 1)          # nothing was lost
 
+    def test_a_big_text_log_goes_gzipped_and_unzips_to_the_same_bytes_and_small_ones_go_plain(self):
+        import gzip
+        big = (b"time,tag,value\n" + b"09:00:01,RunLamp,1\n" * 600)
+        self.put("logs", "events.csv", big)
+        self.put("logs", "short.csv", b"a,b\n1,2\n")
+        self.assertEqual(dc.scan_visit(self.box, self.root), 2)
+        self.assertEqual(dc.scan_visit(self.box, self.root), 0)                     # the plain file is known, so it is not zipped again
+        self.drain()
+        names = {it["meta"]["name"]: it for it in self.srv.items.values()}
+        self.assertEqual(set(names), {"events.csv.gz", "short.csv"})
+        self.assertEqual(gzip.decompress(names["events.csv.gz"]["data"]), big)
+        self.assertLess(len(names["events.csv.gz"]["data"]), len(big) // 5)
+        self.assertEqual(names["short.csv"]["data"], b"a,b\n1,2\n")
+        with open(os.path.join(self.root, "logs", "events.csv"), "rb") as f:         # the original stays in the visit folder
+            self.assertEqual(f.read(), big)
+
+    def test_an_older_server_that_refuses_gzip_gets_the_plain_file(self):
+        big = (b"time,tag,value\n" + b"09:00:01,RunLamp,1\n" * 600)
+        self.put("logs", "events.csv", big)
+        dc.scan_visit(self.box, self.root)
+        self.srv.fail_next.append(("/drop/v1/items", 415, {"ok": False, "error": "That file type is not accepted here."}))
+        self.drain()
+        (it,) = self.srv.items.values()
+        self.assertEqual(it["meta"]["name"], "events.csv")
+        self.assertEqual(it["data"], big)
+        self.assertEqual(self.box.counts()["failed"], 0)
+        self.assertEqual(self.box.counts()["done"], 1)
+
     def test_a_refused_type_fails_that_item_only_and_can_be_retried(self):
         self.put("clips", "odd.avi", b"a" * 40)
         self.put("photos", "ok.jpg", b"b" * 40)
