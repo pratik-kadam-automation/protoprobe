@@ -23,7 +23,7 @@ asks the engineer to confirm values against the HMI at different moments, and ex
 ## Checks before a PR
     python3 -m unittest discover -s tests                                   # engine, SLMP simulators, plcread, importers (S7 tests need python-snap7==3.3.1, see Traps)
     xvfb-run -a python3.12 -m unittest tests.test_screen_practice tests.test_tia_import     # Tk screens (needs python3-tk and a virtual display)
-A full-app start-up check under xvfb (every screen shows) was used by hand; there is no CI for the app tests, so run them yourself.
+A full-app start-up check under xvfb (every screen shows) was used by hand. `.github/workflows/tests.yml` runs `python -m unittest discover -s tests` on a Windows runner for every pull request and every push to main (added 2026-12-16; it has not run yet: check its first result on the PR). It builds nothing; the Linux/xvfb commands above are still the quick local check.
 
 ## How a release works
 Raise `APP_VERSION`, merge, then the owner pushes the tag (`git tag v0.3.1 && git push origin v0.3.1`). The *Release (Windows)* workflow runs the tests, builds `ProtoProbe.exe`, `plcread.exe`
