@@ -6,6 +6,7 @@ Nothing here is secret: the visit pass (a token) and the server address are type
 in this public repository, a log, a crash file or the diagnostics report. Only files in the visit folder's photos / clips / audio / logs folders are queued; nothing is sent until the person presses
 Start sending. Standard library only (urllib, sqlite3); the network is a parameter so tests never touch a real one. NOT tried against the real server, a real phone or Windows."""
 import base64
+import gzip
 import hashlib
 import json
 import os
@@ -23,6 +24,9 @@ SKIP_NAMES = {"drop-outbox.sqlite", "guided.json", "desktop.ini", "thumbs.db"}
 SKIP_SUFFIX = (".part", ".tmp", ".partial", ".crdownload")
 SETTLE_SECONDS = 3                                   # a file changed in the last seconds may still be written
 MAX_TRIES_FAILED = 4
+GZIP_MIN = 4096                                      # a text log at least this big is sent gzipped (the server unzips it for the review, backend ADR-037)
+GZIP_EXT = (".csv", ".txt", ".json")
+CACHE_DIR = "outbox-cache"                           # the gzipped copies live here, next to (not inside) the folders that are scanned
 BACKOFF_MAX = 300
 PASS_FILE = "drop-pass.json"
 OUTBOX_FILE = "drop-outbox.sqlite"
@@ -294,6 +298,24 @@ class Api:
 
 # ------------------------------------------------------------------------------------------------------------------ the outbox
 
+def make_gzip_copy(path):
+    """A gzipped copy of a text file in `<visit>/outbox-cache/`, named `<name>.gz`; the same bytes every time (no time in the header), so a resumed send still matches. None if it could not be made or is not smaller."""
+    cache = os.path.join(os.path.dirname(os.path.dirname(path)), CACHE_DIR)
+    out = os.path.join(cache, os.path.basename(path) + ".gz")
+    try:
+        os.makedirs(cache, exist_ok=True)
+        with open(path, "rb") as src, open(out + ".tmp", "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=6, mtime=0) as z:
+            for block in iter(lambda: src.read(1 << 20), b""):
+                z.write(block)
+        if os.path.getsize(out + ".tmp") >= os.path.getsize(path):
+            os.remove(out + ".tmp")
+            return None
+        os.replace(out + ".tmp", out)
+        return out
+    except OSError:
+        return None
+
+
 def sha256_file(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -313,6 +335,8 @@ class Outbox:
                 id INTEGER PRIMARY KEY, client_id TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, label TEXT, name TEXT, path TEXT, text TEXT, size INTEGER, sha256 TEXT,
                 captured_ms INTEGER, offset_ms INTEGER, state TEXT NOT NULL DEFAULT 'waiting', created INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,
                 tries INTEGER NOT NULL DEFAULT 0, next_try REAL NOT NULL DEFAULT 0, error TEXT, mtime REAL, added REAL NOT NULL)""")
+            if "orig_path" not in {c[1] for c in self.db.execute("PRAGMA table_info(items)")}:
+                self.db.execute("ALTER TABLE items ADD COLUMN orig_path TEXT")      # the plain file, when a gzipped copy is what is sent
             self.db.commit()
 
     def close(self):
@@ -320,20 +344,38 @@ class Outbox:
             self.db.close()
 
     def add_file(self, path, client_id, label="", captured_ms=None, offset_ms=0, now=None):
-        """Queue one file (hashes it once). False if it is already queued, gone or empty."""
+        """Queue one file (hashes it once). False if it is already queued, gone or empty. A big text log is queued as a gzipped copy (the plain file stays untouched)."""
         try:
             st = os.stat(path)
             if st.st_size < 1:
                 return False
-            digest = sha256_file(path)
+            send_path, orig = path, None
+            if st.st_size >= GZIP_MIN and path.lower().endswith(GZIP_EXT):
+                zipped = make_gzip_copy(path)
+                if zipped:
+                    send_path, orig = zipped, path
+            digest = sha256_file(send_path)
+            size = os.path.getsize(send_path)
         except OSError:
             return False
         with self.lock:
-            cur = self.db.execute("""INSERT OR IGNORE INTO items (client_id, kind, label, name, path, size, sha256, captured_ms, offset_ms, mtime, added)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?)""", (client_id, "file", (label or "")[:40], os.path.basename(path)[:120], path, st.st_size, digest,
-                                                     captured_ms if captured_ms is not None else int(st.st_mtime * 1000), int(offset_ms or 0), st.st_mtime, time.time() if now is None else now))
+            cur = self.db.execute("""INSERT OR IGNORE INTO items (client_id, kind, label, name, path, orig_path, size, sha256, captured_ms, offset_ms, mtime, added)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", (client_id, "file", (label or "")[:40], os.path.basename(send_path)[:120], send_path, orig, size, digest,
+                                                       captured_ms if captured_ms is not None else int(st.st_mtime * 1000), int(offset_ms or 0), st.st_mtime, time.time() if now is None else now))
             self.db.commit()
             return cur.rowcount > 0
+
+    def use_plain_file(self, item):
+        """The server does not take gzip (an older version) or the zipped copy is gone: send the plain file instead. False when there is no plain file to fall back to."""
+        orig = item["orig_path"]
+        if not orig:
+            return False
+        try:
+            size, digest = os.path.getsize(orig), sha256_file(orig)
+        except OSError:
+            return False
+        self.update(item["id"], path=orig, orig_path=None, name=os.path.basename(orig)[:120], size=size, sha256=digest, created=0, sent=0, tries=0, error=None)
+        return True
 
     def add_note(self, client_id, kind, label, text, captured_ms=None, offset_ms=0, now=None):
         text = (text or "").strip()
@@ -348,7 +390,8 @@ class Outbox:
 
     def known_paths(self):
         with self.lock:
-            return {(r["path"], r["mtime"]) for r in self.db.execute("SELECT path, mtime FROM items WHERE path IS NOT NULL")}
+            rows = self.db.execute("SELECT path, orig_path, mtime FROM items WHERE path IS NOT NULL").fetchall()
+            return {(r["path"], r["mtime"]) for r in rows} | {(r["orig_path"], r["mtime"]) for r in rows if r["orig_path"]}
 
     def next_ready(self, now):
         with self.lock:
@@ -493,6 +536,8 @@ class Sender:
         try:
             size = os.path.getsize(path)
         except OSError:
+            if self.outbox.use_plain_file(item):
+                return "sent"
             return self._give_up(item, "The file is gone from the visit folder.")
         if size != item["size"]:
             return self._give_up(item, "The file changed after it was queued.")
@@ -540,6 +585,8 @@ class Sender:
             if item["tries"] + 1 >= MAX_TRIES_FAILED:
                 return self._give_up(item, e.message)
             self.outbox.update(item["id"], sent=0, created=1, tries=item["tries"] + 1)
+            return "sent"
+        if s == 415 and item["orig_path"] and self.outbox.use_plain_file(item):    # an older server does not take .gz: send the plain file
             return "sent"
         if s == 404 and item["created"]:                                # the server lost the item: create it again
             self.outbox.update(item["id"], created=0, sent=0)
