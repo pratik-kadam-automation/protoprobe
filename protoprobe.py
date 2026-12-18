@@ -35,7 +35,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.6.28"
+APP_VERSION = "0.6.29"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -2368,7 +2368,8 @@ class ConnectionsScreen(ttk.Frame):
         adapters = netcheck.named_adapters(hidden_kwargs=hidden_subprocess_kwargs())
         win = tk.Toplevel(self)
         win.title("Capture traffic" + (f" -- {conn.name} ({ip})" if ip else ""))
-        win.geometry("980x720")
+        win.geometry(f"980x{min(900, win.winfo_screenheight() - 80)}")          # 720 was too short: the Start/Stop toolbar at the
+        win.minsize(820, 600)                                                   # bottom got pushed off-screen on a normal laptop display
         ttk.Label(win, text="1) Pick the network adapter  2) Start  3) do the read, or use the network  4) Stop. Needs administrator on Windows (right-click ProtoProbe, "
                   "Run as administrator). Nothing is sent by the capture itself. " + capture.COVERAGE_NOTE, wraplength=940, foreground=themes.colour("muted")).pack(anchor="w", padx=8, pady=(8, 2))
         lst = ttk.Treeview(win, columns=("name", "kind", "ip"), show="headings", height=5, selectmode="browse")
