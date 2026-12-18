@@ -30,7 +30,9 @@ Raise `APP_VERSION`, merge, then the owner pushes the tag (`git tag v0.3.1 && gi
 and the installer on a Windows runner and publishes the release. The tag must equal `v` + `APP_VERSION`. Builds are not code-signed (SmartScreen warns).
 
 ## State on 2026-11-19 (evening)
-- **Capture traffic window too short for its own toolbar (branch `capture-window-height`, version 0.6.28, 2026-12-18):**
+- **Capture traffic window too short for its own toolbar (branch `capture-window-height`, version 0.6.29, 2026-12-18; merged
+  with `capture-protocol-detail`/0.6.28 here since both branched from the same point and both bump `APP_VERSION`, so this one
+  now bumps from 0.6.28):**
   the owner's screenshot of Capture traffic showed the adapter table, the mode/engine radio rows, the filter box, the packet
   list and "What the packets say" box, then nothing -- the Start/Stop/Capture-in-Wireshark/Connection-states toolbar and the
   Decode As row exist in the code (they always have) but are packed last, and the window's fixed `980x720` is shorter than
@@ -40,6 +42,27 @@ and the installer on a Windows runner and publishes the release. The tag must eq
   below the point where the toolbar disappears again. No other change: the toolbar itself was always there. Not tried on
   Windows or at a real small-laptop screen height; the 900/80/600 numbers are a guess at what fits, not measured against a
   real display.
+- **Capture traffic: field-by-field breakdown for MC/S7/Modbus (branch `capture-protocol-detail`, version 0.6.28, 2026-12-18):**
+  the owner compared Capture traffic's "What the packets say" box against real Wireshark's left-hand protocol tree (Frame > Ethernet
+  > IP > TCP > TLS, each layer expandable) and asked why ProtoProbe only gives a hex dump plus one line. Answer stays as designed --
+  rebuilding that tree for every protocol (TLS, QUIC, ...) is Wireshark's job, not this tool's -- but for the three protocols this tool
+  actually decodes (MC/SLMP, S7, Modbus TCP) there was no reason not to give the same depth, just as indented plain-text lines (the
+  packet box is a plain `tk.Text`, not a collapsible tree widget). `capture.protocol_fields(pkt)` -> the IP/TCP/UDP header plus a
+  field-by-field breakdown from three new functions (`mc_detail_fields`, `s7_detail_fields`, `modbus_detail_fields`), shown in the
+  "What the packets say" box above the hex dump; `None` for anything else, same as before. The byte layouts reuse what this tool
+  already sends/reads and tests elsewhere: the exact SLMP 3E frame `slmp_probe.read_frame()`/`parse_reply()` already use (subheader,
+  network/PC no., I/O no., command/subcommand, device code 0xA8 = D, end code), and `modbus_scan.FUNCTIONS`/`exception_text()` for
+  Modbus function names and exception text (read requests/responses for functions 1-4, plus write single/multiple seen on the wire --
+  another device's, like `serial_capture.py`, never this tool's own: standing rule 5 unaffected). The S7comm header fields (ROSCTR,
+  redundancy id, PDU reference, parameter/data length, error class/code) follow the standard documented S7comm layout and match what
+  `decode_s7` already asserts (setup communication / read var / write var, ack error), but S7 "item" level decode (which DB/address a
+  read or write names) is deliberately NOT attempted: the exact transport-size and area-code byte values are not confirmed anywhere in
+  this repo (the S7 driver goes through python-snap7, which hides the wire format), and a wrong guess there would be worse than nothing.
+  Tests: `tests/test_capture.py` `DetailFields` (17), checked against the SAME fixtures `Decode` already proves are read correctly by
+  `decode_slmp`/`decode_s7`/`decode_modbus`, plus new Modbus frames built and read back independently (request/response/exception/write
+  single/write multiple). **Not tried against a real PLC capture** (the owner's own uploaded Wireshark file for this session was all
+  TLS, no PLC traffic in it); the S7 byte offsets are the standard documented ones, not something confirmed against a real S7 capture
+  here.
 - **Quick diff tool (branch `quick-diff`, version 0.6.27, 2026-12-18; rebased onto `main` after `cross-check`/0.6.25
   (PR #58) and `serial-capture`/0.6.26 (PR #59) both merged first, so this one now bumps from 0.6.26):**
   `quick_diff.py`, from the owner's own by-hand habit of taking two snapshots labelled by what

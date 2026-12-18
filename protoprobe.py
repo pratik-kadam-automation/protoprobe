@@ -35,7 +35,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.6.28"
+APP_VERSION = "0.6.29"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -2442,7 +2442,9 @@ class ConnectionsScreen(ttk.Frame):
                 pkt = cap.packets[state["shown"][row]]
                 name, text = capture.annotate(pkt)
                 analysis_box.delete("1.0", "end")
-                analysis_box.insert("end", f"Packet {state['shown'][row] + 1}: {pkt['src']} -> {pkt['dst']}  {name}: {text}\n\n{capture.hexdump(pkt['raw'])}")
+                fields = capture.protocol_fields(pkt)
+                detail = ("\n".join(fields) + "\n\n") if fields else ""
+                analysis_box.insert("end", f"Packet {state['shown'][row] + 1}: {pkt['src']} -> {pkt['dst']}  {name}: {text}\n\n{detail}{capture.hexdump(pkt['raw'])}")
 
         packets_box.bind("<ButtonRelease-1>", show_bytes)
 
