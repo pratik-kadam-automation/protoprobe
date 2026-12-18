@@ -67,5 +67,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --title "ProtoProbe $GITHUB_REF_NAME" --generate-notes \
-            dist/ProtoProbe-Setup-*.exe dist/ProtoProbe.exe dist/plcread.exe dist/SHA256SUMS.txt
+          # An empty release for this tag can already exist (seen twice: v0.6.27, v0.6.29) -- "release create" then
+          # refuses with "a release with the same tag name already exists" and the real, already-built files never
+          # get attached. Upload to it instead when that happens, rather than failing the whole run.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --clobber \
+              dist/ProtoProbe-Setup-*.exe dist/ProtoProbe.exe dist/plcread.exe dist/SHA256SUMS.txt
+          else
+            gh release create "$GITHUB_REF_NAME" --title "ProtoProbe $GITHUB_REF_NAME" --generate-notes \
+              dist/ProtoProbe-Setup-*.exe dist/ProtoProbe.exe dist/plcread.exe dist/SHA256SUMS.txt
+          fi
