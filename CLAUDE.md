@@ -30,10 +30,19 @@ Raise `APP_VERSION`, merge, then the owner pushes the tag (`git tag v0.3.1 && gi
 and the installer on a Windows runner and publishes the release. The tag must equal `v` + `APP_VERSION`. Builds are not code-signed (SmartScreen warns).
 
 ## State on 2026-11-19 (evening)
-- **Serial (RS-485/Modbus RTU) capture extension (branch `serial-capture`, version 0.6.26, 2026-12-18; `cross-check`/
-  0.6.25 merged first as PR #58, so this one was rebased onto that and now bumps from 0.6.25 -- `quick-diff`/0.6.24 is
-  still open and branched from before `cross-check`, so it will need the same rebase-and-rebump when it is merged):**
-  `serial_capture.py`, from the owner's own passive Modbus RTU sniffer script
+- **Quick diff tool (branch `quick-diff`, version 0.6.27, 2026-12-18; rebased onto `main` after `cross-check`/0.6.25
+  (PR #58) and `serial-capture`/0.6.26 (PR #59) both merged first, so this one now bumps from 0.6.26):**
+  `quick_diff.py`, from the owner's own by-hand habit of taking two snapshots labelled by what
+  the machine was doing and comparing them. `diff_states({label: snapshot, ...})` (two or more NAMED snapshots, same
+  `{byte_addr: 0-255}` shape as `value_finder.py`) returns one row per (address, encoding) that differs between at least
+  two of the states, naming every pair that changed; `follows_run_state(rows, running_labels, stopped_labels)` flags the
+  rows that look like they track run/stop -- near zero in every stopped state, clearly non-zero in every running one --
+  which is how a speed/rate register often behaves even when it is not an obvious bit. This is deliberately NOT the long
+  `discovery.py` engine: it is a quick, on-purpose check over a handful of states an engineer captured by hand, not an
+  unattended multi-hour probe. Tests: `tests/test_quick_diff.py` (9). **Pure logic only, no screen yet** (not wired under
+  Scan results); **not tried against a real PLC** (fixtures only).
+- **Serial (RS-485/Modbus RTU) capture extension (branch `serial-capture`, version 0.6.26, 2026-12-18, merged as PR
+  #59):** `serial_capture.py`, from the owner's own passive Modbus RTU sniffer script
   (it recovered frame boundaries by brute-forcing the CRC-16 at every byte offset instead of trusting the standard
   3.5-character silent-gap timing rule, which a USB-serial adapter or a busy line often blurs past use). `find_frames
   (buf)` scans a raw byte buffer the same way: every offset is tried, a frame is accepted only once its CRC-16 checks
