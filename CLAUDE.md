@@ -30,6 +30,18 @@ Raise `APP_VERSION`, merge, then the owner pushes the tag (`git tag v0.3.1 && gi
 and the installer on a Windows runner and publishes the release. The tag must equal `v` + `APP_VERSION`. Builds are not code-signed (SmartScreen warns).
 
 ## State on 2026-11-19 (evening)
+- **Cross-check verification (branch `cross-check`, version 0.6.25, 2026-12-18; branched from `main` after
+  `value-finder-ramp`/0.6.23 merged -- note the version RACE with `quick-diff`, also 0.6.24 off the same base: whichever
+  of the two merges first keeps its number, the other must bump past it before tagging):** `cross_check.py`, from the
+  owner's habit of reading the same real-world quantity from two independent places (two register blocks, two strands
+  of a line, a raw register vs. the HMI's own display) and eyeballing whether they agree. `compare_pair(results,
+  name_a, name_b, tolerance=0.02)` takes the SAME `{name: (value, error)}` shape `read_tags_once()` already returns
+  (so it drops onto the existing Read a Value watch list with no new reading path) and returns `ok` True/False/None --
+  None means a read failed or a value was not numeric, which is a different problem, not a cross-check finding;
+  `compare_pairs()` does several pairs at once; `disagreements()` keeps only the real numeric mismatches. A relative
+  tolerance with a flat 0.05 floor avoids flagging two near-zero readings apart by rounding. Tests:
+  `tests/test_cross_check.py` (10). **Pure logic only, no screen yet** (not wired into the Read a Value watch list --
+  that needs a UI to pick which two watched rows are a pair, left for the screen PR); **not tried against a real PLC**.
 - **Value finder + ramp detection (branch `value-finder-ramp`, version 0.6.23, 2026-12-18):** two new pure-logic pieces, from
   real field scripts the owner used by hand (a known-value matcher and a speed-ramp finder for a Siemens S7 line), generalised
   to work on any protocol's byte snapshots. (1) `value_finder.py`: `encodings(snapshot, addr)` builds every plausible reading
