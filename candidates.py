@@ -10,8 +10,8 @@ import json
 
 COLUMNS = ["connection", "address", "suggested_name", "data_type", "role", "oee_use", "predictive_use", "evidence",
            "snapshots", "first_value", "last_value", "confidence"]
-_ROLE_OF_KIND = {"counter": "counter", "state": "state", "flags": "state", "measurement": "measurement", "constant": "setpoint",
-                 "countdown": "measurement", "blink": "ignore", "idle": "ignore", "steady_on": "state", "unknown": ""}
+_ROLE_OF_KIND = {"counter": "counter", "state": "state", "flags": "state", "measurement": "measurement", "ramp": "measurement",
+                 "constant": "setpoint", "countdown": "measurement", "blink": "ignore", "idle": "ignore", "steady_on": "state", "unknown": ""}
 
 
 def _safe_name(address):

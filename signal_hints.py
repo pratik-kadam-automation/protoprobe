@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Hint:
-    kind: str                  # idle | constant | counter | countdown | flags | measurement | state | blink | steady_on | unknown
+    kind: str                  # idle | constant | counter | countdown | flags | measurement | ramp | state | blink | steady_on | unknown
     text: str                  # one line for the table
     oee: str = ""              # what it could be for OEE: "run state", "production count" ('' = nothing)
     predictive: str = ""       # what it could be for predictive maintenance: "trend", "usage count" ('' = nothing)
@@ -22,6 +22,41 @@ def _as_ints(values):
         except (TypeError, ValueError):
             return None
     return out
+
+
+def _as_numbers(values):
+    out = []
+    for v in values:
+        try:
+            out.append(float(v))
+        except (TypeError, ValueError):
+            return None
+    return out
+
+
+def detect_ramp(values, min_run=3):
+    """A value that changes in several same-direction steps in a row (not one jump) before turning or levelling off: looks
+    like it tracks a physical quantity that ramps (actual motor speed following a drive's ramp rate), as opposed to a set
+    point, which usually jumps straight to its target in a single step. `min_run` is how many consecutive same-direction
+    steps count as a ramp; returns None (not Hint) when there is no such run, so a caller can fall back to its own guess."""
+    v = _as_numbers(values)
+    if v is None or len(v) < min_run + 1:
+        return None
+    best = run = sign = 0
+    for a, b in zip(v, v[1:]):
+        s = (b > a) - (b < a)
+        if s != 0 and s == sign:
+            run += 1
+        elif s != 0:
+            run, sign = 1, s
+        else:
+            run = sign = 0
+        best = max(best, run)
+    if best < min_run:
+        return None
+    return Hint("ramp", f"changed gradually over {best} step(s) in a row before turning or levelling off: looks like an "
+                         "ACTUAL value (a set point usually jumps straight to its target in one step)",
+                oee="run state", predictive="trend")
 
 
 def classify_word(values):
@@ -41,7 +76,7 @@ def classify_word(values):
     distinct = sorted(set(v))
     if len(distinct) <= 3 and all(bin((a ^ b) & 0xFFFFFFFF).count("1") <= 2 for a in distinct for b in distinct):
         return Hint("flags", "a few values that differ in only 1-2 bits: status flags, not a number", oee="run state")
-    return Hint("measurement", "moves up and down: an analog value (temperature, speed, current ...)", predictive="trend")
+    return detect_ramp(values) or Hint("measurement", "moves up and down: an analog value (temperature, speed, current ...)", predictive="trend")
 
 
 def classify_bits(series_by_bit):

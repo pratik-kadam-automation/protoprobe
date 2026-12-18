@@ -29,6 +29,35 @@ class Words(unittest.TestCase):
         self.assertEqual(sh.classify_word([5]).kind, "unknown")
         self.assertEqual(sh.classify_word(["a", "b"]).kind, "unknown")
 
+    def test_a_ramp_is_told_apart_from_a_plain_measurement(self):
+        h = sh.classify_word([700, 600, 500, 400, 0, 100, 200])        # speed ramping down to 0, then back up
+        self.assertEqual((h.kind, h.oee, h.predictive), ("ramp", "run state", "trend"))
+
+    def test_noisy_up_and_down_stays_a_plain_measurement(self):
+        h = sh.classify_word([201, 150, 203, 140, 207])                 # no run of 3+ same-direction steps
+        self.assertEqual(h.kind, "measurement")
+
+
+class Ramp(unittest.TestCase):
+    def test_detects_a_gradual_run(self):
+        h = sh.detect_ramp([10, 8, 6, 4, 2])
+        self.assertEqual(h.kind, "ramp")
+        self.assertIn("4 step(s)", h.text)
+
+    def test_needs_the_minimum_run(self):
+        self.assertIsNone(sh.detect_ramp([10, 8, 11, 9]))
+
+    def test_a_single_jump_is_not_a_ramp(self):
+        self.assertIsNone(sh.detect_ramp([10, 10, 80, 80]))
+
+    def test_too_short_or_non_numeric(self):
+        self.assertIsNone(sh.detect_ramp([1, 2]))
+        self.assertIsNone(sh.detect_ramp(["a", "b", "c", "d"]))
+
+    def test_custom_min_run(self):
+        self.assertIsNone(sh.detect_ramp([10, 8, 6], min_run=3))
+        self.assertIsNotNone(sh.detect_ramp([10, 8, 6], min_run=2))
+
 
 class Bits(unittest.TestCase):
     def test_state_change(self):
