@@ -74,6 +74,103 @@ class Decode(unittest.TestCase):
         self.assertIn("port unreachable", capture.annotate(icmp(PLC, ME, 3, 3))[1])
 
 
+def modbus_frame(tid, unit, pdu):
+    return struct.pack("!HHHB", tid, 0, len(pdu) + 1, unit) + pdu
+
+
+class DetailFields(unittest.TestCase):
+    """protocol_fields()/*_detail_fields(): the field-by-field breakdown (Wireshark's left pane, in words), checked against the SAME
+    fixtures `Decode` already proves are read correctly by decode_slmp/decode_s7/decode_modbus, plus new Modbus request/response/write
+    frames built the same way modbus_scan builds and reads them."""
+
+    def test_non_plc_payload_is_none(self):
+        self.assertIsNone(capture.mc_detail_fields(b"hello world"))
+        self.assertIsNone(capture.s7_detail_fields(b"hello world"))
+        self.assertIsNone(capture.modbus_detail_fields(b"hello world"))
+
+    def test_mc_request(self):
+        lines = capture.mc_detail_fields(MC_REQ)
+        text = "\n".join(lines)
+        self.assertIn("request", lines[0])
+        self.assertIn("Command: 0x0401 (batch read)", text)
+        self.assertIn("Device code: 0xA8 (D (data register))", text)
+        self.assertIn("Number of points: 1", text)
+
+    def test_mc_response_ok(self):
+        text = "\n".join(capture.mc_detail_fields(MC_OK))
+        self.assertIn("response", text)
+        self.assertIn("End code: 0x0000 (normal)", text)
+
+    def test_mc_response_error(self):
+        text = "\n".join(capture.mc_detail_fields(MC_ERR))
+        self.assertIn("End code: 0xC059 (the PLC refused the request)", text)
+
+    def test_s7_connection_request(self):
+        cr = bytes.fromhex("0300001611e00000000100c0010ac1020100c2020101")
+        text = "\n".join(capture.s7_detail_fields(cr))
+        self.assertIn("Connection Request", text)
+        self.assertIn("Destination reference: 0", text)
+
+    def test_s7_connection_confirm(self):
+        cc = bytes.fromhex("0300001611d00000000100c0010ac1020100c2020101")
+        self.assertIn("Connection Confirm", "\n".join(capture.s7_detail_fields(cc)))
+
+    def test_s7_job_setup_communication(self):
+        job = bytes.fromhex("0300001902f08032010000000100080000f0000001000101e0")
+        text = "\n".join(capture.s7_detail_fields(job))
+        self.assertIn("ROSCTR: 1 (Job)", text)
+        self.assertIn("Function: 0xF0 (Setup communication)", text)
+
+    def test_s7_ack_error(self):
+        ack_err = bytes.fromhex("0300001502f08032030000000100020000" "8104")
+        text = "\n".join(capture.s7_detail_fields(ack_err))
+        self.assertIn("ROSCTR: 3 (Ack-Data)", text)
+        self.assertIn("Error class: 0x81", text)
+        self.assertIn("Error code: 0x04", text)
+
+    def test_modbus_read_request(self):
+        frame = modbus_frame(7, 1, struct.pack("!BHH", 3, 10, 2))
+        text = "\n".join(capture.modbus_detail_fields(frame))
+        self.assertIn("Transaction identifier: 7", text)
+        self.assertIn("Function code: 3 (Holding registers (03))", text)
+        self.assertIn("Starting address: 10", text)
+        self.assertIn("Quantity: 2", text)
+
+    def test_modbus_read_response(self):
+        frame = modbus_frame(7, 1, struct.pack("!BB", 3, 4) + struct.pack("!HH", 111, 222))
+        text = "\n".join(capture.modbus_detail_fields(frame))
+        self.assertIn("Byte count: 4", text)
+        self.assertIn("Register values: [111, 222]", text)
+
+    def test_modbus_exception(self):
+        frame = modbus_frame(1, 1, struct.pack("!BB", 0x83, 2))
+        text = "\n".join(capture.modbus_detail_fields(frame))
+        self.assertIn("exception, function 3", text)
+        self.assertIn("Illegal data address", text)
+
+    def test_modbus_write_single_register(self):
+        frame = modbus_frame(1, 1, struct.pack("!BHH", 6, 5, 1234))
+        text = "\n".join(capture.modbus_detail_fields(frame))
+        self.assertIn("Function code: 6", text)
+        self.assertIn("Address: 5", text)
+        self.assertIn("Value: 1234", text)
+
+    def test_modbus_write_multiple_registers(self):
+        pdu = struct.pack("!BHHB", 16, 20, 2, 4) + struct.pack("!HH", 1, 2)
+        frame = modbus_frame(1, 1, pdu)
+        text = "\n".join(capture.modbus_detail_fields(frame))
+        self.assertIn("Starting address: 20", text)
+        self.assertIn("Quantity: 2", text)
+        self.assertIn("Register values: [1, 2]", text)
+
+    def test_protocol_fields_includes_ip_header_and_is_none_for_other_traffic(self):
+        pkt = tcp(ME, PLC, 50000, 1388, "PSH+ACK", MC_REQ)
+        lines = capture.protocol_fields(pkt)
+        self.assertIn("Internet Protocol Version 4", lines)
+        self.assertTrue(any("MC protocol" in l for l in lines))
+        self.assertIsNone(capture.protocol_fields(tcp(ME, PLC, 50000, 443, "SYN")))
+
+
 class Analyze(unittest.TestCase):
     def text(self, pkts):
         return " ".join(capture.analyze(pkts, ME, PLC))

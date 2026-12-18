@@ -83,6 +83,167 @@ def decode_modbus(p):
     return ""
 
 
+# ---- field-by-field breakdown (Wireshark's left-pane tree, in words) for the three protocols this tool actually decodes -------------
+# Deliberately NOT built for anything else (TLS, QUIC, plain TCP/UDP ...): rebuilding Wireshark's general Ethernet/IP/TCP dissector tree
+# for every protocol is out of scope (see the module docstring and capture_screen's own explanation to the owner). The byte layouts below
+# are the ones this tool already sends/parses and tests elsewhere (slmp_probe.read_frame/parse_reply, modbus_scan.FUNCTIONS/EXCEPTIONS,
+# the ROSCTR/function-code names decode_s7 above already uses) -- nothing here is a new guess at a PLC protocol's wire format, except
+# the plain S7comm header field NAMES (redundancy id, PDU reference, parameter/data length), which follow the widely documented S7comm
+# layout but are NOT exercised by this tool's own S7 driver (that goes through python-snap7, which hides the wire format). S7 "item"
+# level detail (which DB/address a read or write names) is NOT decoded: the exact transport-size and area-code byte values are not
+# confirmed anywhere in this repo, and a wrong guess there would be worse than nothing.
+
+S7_ROSCTR = {1: "Job", 2: "Ack", 3: "Ack-Data", 7: "Userdata"}
+S7_FUNCTIONS = {0xF0: "Setup communication", 0x04: "Read Var", 0x05: "Write Var"}
+MC_DEVICE_NAMES = {0xA8: "D (data register)"}            # the only device code this tool's own SLMP frame (slmp_probe.read_frame) actually sends and tests
+
+
+def ip_header_fields(pkt):
+    """The IP/TCP/UDP header fields already decoded into `pkt`, Wireshark-tree style (a short summary, not a byte-for-byte re-parse)."""
+    lines = ["Internet Protocol Version 4", f"  Source: {pkt['src']}", f"  Destination: {pkt['dst']}"]
+    if pkt["proto"] == PROTO_TCP:
+        lines += ["Transmission Control Protocol", f"  Source port: {pkt['sport']}", f"  Destination port: {pkt['dport']}",
+                  f"  Sequence number: {pkt['seq']}", f"  Acknowledgment number: {pkt['ack']}", f"  Window: {pkt['win']}",
+                  f"  Flags: {pkt['flags'] or '(none)'}"]
+    elif pkt["proto"] == PROTO_UDP:
+        lines += ["User Datagram Protocol", f"  Source port: {pkt['sport']}", f"  Destination port: {pkt['dport']}"]
+    return lines
+
+
+def mc_detail_fields(p):
+    """SLMP (MC) 3E frame, field by field. Same byte layout as slmp_probe.read_frame() (the request) and slmp_probe.parse_reply()
+    (the response end code) -- both already sent to and read from real/simulated PLCs elsewhere in this tool. None when p is not a 3E frame."""
+    if len(p) >= 9 and p[:2] == b"\x50\x00":
+        network, pc = p[2], p[3]
+        io_no = struct.unpack("<H", p[4:6])[0]
+        station = p[6]
+        reqlen = struct.unpack("<H", p[7:9])[0]
+        lines = ["MC protocol (SLMP), 3E frame -- request", "  Subheader: 0x5000 (request)", f"  Network No.: {network}", f"  PC No.: {pc}",
+                 f"  Request dest. module I/O No.: 0x{io_no:04X}", f"  Request dest. module station No.: {station}", f"  Request data length: {reqlen}"]
+        if len(p) >= 15:
+            timer = struct.unpack("<H", p[9:11])[0]
+            cmd = struct.unpack("<H", p[11:13])[0]
+            sub = struct.unpack("<H", p[13:15])[0]
+            lines += [f"  Monitoring timer: {timer} (x250 ms)",
+                      f"  Command: 0x{cmd:04X}" + (" (batch read)" if cmd == 0x0401 else " (batch write)" if cmd == 0x1401 else ""),
+                      f"  Subcommand: 0x{sub:04X}" + (" (word units)" if sub == 0x0000 else " (bit units)" if sub == 0x0001 else "")]
+        if len(p) >= 21:
+            head = int.from_bytes(p[15:18], "little")
+            code = p[18]
+            points = struct.unpack("<H", p[19:21])[0]
+            lines += [f"  Head device number: {head}", f"  Device code: 0x{code:02X}" + (f" ({MC_DEVICE_NAMES[code]})" if code in MC_DEVICE_NAMES else ""),
+                      f"  Number of points: {points}"]
+        return lines
+    if len(p) >= 11 and p[:2] == b"\xD0\x00":
+        network, pc = p[2], p[3]
+        io_no = struct.unpack("<H", p[4:6])[0]
+        station = p[6]
+        replylen = struct.unpack("<H", p[7:9])[0]
+        end = struct.unpack("<H", p[9:11])[0]
+        lines = ["MC protocol (SLMP), 3E frame -- response", "  Subheader: 0xD000 (response)", f"  Network No.: {network}", f"  PC No.: {pc}",
+                 f"  Response dest. module I/O No.: 0x{io_no:04X}", f"  Response dest. module station No.: {station}", f"  Response data length: {replylen}",
+                 f"  End code: 0x{end:04X}" + (" (normal)" if end == 0 else " (the PLC refused the request)")]
+        data = p[11:11 + replylen - 2] if replylen >= 2 else b""
+        if data:
+            lines.append(f"  Data: {data.hex()}")
+        return lines
+    return None
+
+
+def s7_detail_fields(p):
+    """TPKT + COTP + (when present) the S7comm header, field by field. The S7comm header-field layout (ROSCTR, redundancy id, PDU
+    reference, parameter/data length, error class/code) is the standard documented one; item-level address decode is deliberately
+    NOT attempted here (see the note above this section). None when p is not a TPKT frame."""
+    if len(p) < 7 or p[0] != 3:
+        return None
+    lines = ["TPKT (RFC 1006)", f"  Version: {p[0]}", f"  Length: {struct.unpack('!H', p[2:4])[0]}",
+             "COTP (ISO 8073 connection-oriented transport)", f"  Length indicator: {p[4]}"]
+    if p[4] and p[5] == 0xE0:
+        lines.append("  PDU type: 0xE0 (Connection Request)")
+        if len(p) >= 11:
+            dst_ref, src_ref = struct.unpack("!HH", p[6:10])
+            lines += [f"  Destination reference: {dst_ref}", f"  Source reference: {src_ref}", f"  Class/options: 0x{p[10]:02X}"]
+    elif p[5] == 0xD0:
+        lines.append("  PDU type: 0xD0 (Connection Confirm): the PLC accepted the connection")
+        if len(p) >= 11:
+            dst_ref, src_ref = struct.unpack("!HH", p[6:10])
+            lines += [f"  Destination reference: {dst_ref}", f"  Source reference: {src_ref}", f"  Class/options: 0x{p[10]:02X}"]
+    else:
+        lines.append(f"  PDU type: 0x{p[5]:02X}")
+    if len(p) >= 17 and p[7] == 0x32:
+        rosctr = p[8]
+        lines += ["S7comm", "  Protocol ID: 0x32", f"  ROSCTR: {rosctr} ({S7_ROSCTR.get(rosctr, 'unknown')})",
+                  f"  Redundancy identification: 0x{struct.unpack('!H', p[9:11])[0]:04X}",
+                  f"  PDU reference: {struct.unpack('!H', p[11:13])[0]}",
+                  f"  Parameter length: {struct.unpack('!H', p[13:15])[0]}",
+                  f"  Data length: {struct.unpack('!H', p[15:17])[0]}"]
+        if rosctr == 1 and len(p) > 17:
+            func = p[17]
+            lines.append(f"  Function: 0x{func:02X} ({S7_FUNCTIONS.get(func, 'unknown')})")
+        elif rosctr == 3 and len(p) >= 19:
+            ecls, ecode = p[17], p[18]
+            lines += [f"  Error class: 0x{ecls:02X}" + (" (no error)" if ecls == 0 else ""), f"  Error code: 0x{ecode:02X}"]
+    return lines
+
+
+def modbus_detail_fields(p):
+    """MBAP header + PDU, field by field, reusing modbus_scan.FUNCTIONS / exception_text (the same names this tool already shows
+    elsewhere). Request vs. response for functions 1-4 is told apart by frame length (a read REQUEST's PDU is always exactly 5 bytes);
+    that is a best-effort guess for an unusual byte count, not a certainty -- a write seen here is another device's, never this tool's own
+    (standing rule 5: ProtoProbe itself never writes to a PLC). None when p is not a Modbus TCP frame."""
+    if len(p) < 8 or p[2:4] != b"\x00\x00":
+        return None
+    length = struct.unpack("!H", p[4:6])[0]
+    if length != len(p) - 6:
+        return None
+    import modbus_scan
+    tid = struct.unpack("!H", p[0:2])[0]
+    unit = p[6]
+    fn = p[7]
+    lines = ["Modbus TCP", "  MBAP header", f"    Transaction identifier: {tid}", "    Protocol identifier: 0", f"    Length: {length}",
+              f"    Unit identifier: {unit}", "  PDU"]
+    if fn & 0x80:
+        base = fn & 0x7F
+        code = p[8] if len(p) > 8 else None
+        lines += [f"    Function code: {fn} (exception, function {base})",
+                  f"    Exception code: {code}" + (f" -- {modbus_scan.exception_text(code)}" if code is not None else "")]
+        return lines
+    name = modbus_scan.FUNCTIONS.get(fn, f"function {fn}")
+    lines.append(f"    Function code: {fn} ({name})")
+    if fn in (1, 2, 3, 4) and len(p) == 12:                                   # a read request's PDU is always exactly 5 bytes
+        addr, count = struct.unpack("!HH", p[8:12])
+        lines += [f"    Starting address: {addr}", f"    Quantity: {count}"]
+    elif fn in (1, 2, 3, 4) and len(p) >= 9:                                  # a read response
+        bytecount = p[8]
+        data = p[9:9 + bytecount]
+        lines.append(f"    Byte count: {bytecount}")
+        if fn in (3, 4) and bytecount and bytecount % 2 == 0 and len(data) == bytecount:
+            lines.append(f"    Register values: {list(struct.unpack(f'!{bytecount // 2}H', data))}")
+        elif len(data) == bytecount:
+            lines.append(f"    Bit values: {[(data[i // 8] >> (i % 8)) & 1 for i in range(min(bytecount * 8, 64))]}")
+    elif fn in (5, 6) and len(p) >= 12:                                       # write single coil/register -- another device's, reported only
+        addr, value = struct.unpack("!HH", p[8:12])
+        lines += [f"    Address: {addr}", f"    Value: {value}" + (" (ON)" if fn == 5 and value == 0xFF00 else " (OFF)" if fn == 5 else "")]
+    elif fn == 16 and len(p) >= 13:                                           # write multiple registers -- another device's, reported only
+        addr, count, bytecount = struct.unpack("!HHB", p[8:13])
+        data = p[13:13 + bytecount]
+        lines += [f"    Starting address: {addr}", f"    Quantity: {count}", f"    Byte count: {bytecount}"]
+        if bytecount and bytecount % 2 == 0 and len(data) == bytecount:
+            lines.append(f"    Register values: {list(struct.unpack(f'!{bytecount // 2}H', data))}")
+    return lines
+
+
+def protocol_fields(pkt):
+    """Wireshark's left-pane tree, in words: the IP/TCP/UDP header plus a field-by-field breakdown, for MC/SLMP, S7 and Modbus TCP only.
+    None for anything else (TLS, plain TCP/UDP, ...) -- see the note above this section for why."""
+    pl = pkt["payload"]
+    for fn in (mc_detail_fields, s7_detail_fields, modbus_detail_fields):
+        detail = fn(pl)
+        if detail:
+            return ip_header_fields(pkt) + [""] + detail
+    return None
+
+
 def annotate(pkt):
     """Protocol name and a short text for a packet."""
     pl = pkt["payload"]
