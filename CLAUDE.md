@@ -30,6 +30,25 @@ Raise `APP_VERSION`, merge, then the owner pushes the tag (`git tag v0.3.1 && gi
 and the installer on a Windows runner and publishes the release. The tag must equal `v` + `APP_VERSION`. Builds are not code-signed (SmartScreen warns).
 
 ## State on 2026-11-19 (evening)
+- **Serial (RS-485/Modbus RTU) capture extension (branch `serial-capture`, version 0.6.26, 2026-12-18; branched from
+  `main` after `value-finder-ramp`/0.6.23 merged -- same version-numbering race as `quick-diff`/0.6.24 and
+  `cross-check`/0.6.25: all three branched from the same base, so whichever merges first keeps its number and the
+  others bump past it before tagging):** `serial_capture.py`, from the owner's own passive Modbus RTU sniffer script
+  (it recovered frame boundaries by brute-forcing the CRC-16 at every byte offset instead of trusting the standard
+  3.5-character silent-gap timing rule, which a USB-serial adapter or a busy line often blurs past use). `find_frames
+  (buf)` scans a raw byte buffer the same way: every offset is tried, a frame is accepted only once its CRC-16 checks
+  out (reusing `modbus_scan.crc16`/`EXCEPTIONS`, not duplicated here), and the longest match wins when shapes overlap.
+  Covers read requests/responses (functions 1-4), exception replies, and write requests (functions 5/6/16) -- a write
+  seen on the wire is another device's (an HMI's), reported like any other traffic, never performed by this tool
+  (standing rule 5 is unaffected: ProtoProbe still never writes to a PLC itself). `pair_requests_and_responses()`
+  matches each response to the request just before it for the same unit+function and decodes registers/bits;
+  `describe()` gives one line per frame, in the spirit of `capture.annotate()`. This is a NEW module, not an edit to
+  `capture.py` (that file is IPv4-only end to end -- `parse_ipv4`, TCP/UDP -- a serial byte stream has no IP framing
+  to share with it); it pairs with `capture.hexdump()` for a raw view of one frame and will plug into a Capture
+  traffic-style screen as its own tab, not built yet. Tests: `tests/test_serial_capture.py` (13, synthetic frames
+  built with real `modbus_scan.crc16`). **Pure logic only, no screen, no serial port opened here** (`modbus_scan.
+  list_ports`/`read_rtu` already do that read-only, for Modbus RTU's own master mode -- this module only classifies
+  bytes handed to it); **not tried on a real RS-485 line** (no hardware here).
 - **Value finder + ramp detection (branch `value-finder-ramp`, version 0.6.23, 2026-12-18):** two new pure-logic pieces, from
   real field scripts the owner used by hand (a known-value matcher and a speed-ramp finder for a Siemens S7 line), generalised
   to work on any protocol's byte snapshots. (1) `value_finder.py`: `encodings(snapshot, addr)` builds every plausible reading
