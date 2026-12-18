@@ -30,6 +30,16 @@ Raise `APP_VERSION`, merge, then the owner pushes the tag (`git tag v0.3.1 && gi
 and the installer on a Windows runner and publishes the release. The tag must equal `v` + `APP_VERSION`. Builds are not code-signed (SmartScreen warns).
 
 ## State on 2026-11-19 (evening)
+- **Quick diff tool (branch `quick-diff`, version 0.6.24, 2026-12-18; built on top of `value-finder-ramp`, 0.6.23 -- needs
+  that one merged first):** `quick_diff.py`, from the owner's own by-hand habit of taking two snapshots labelled by what
+  the machine was doing and comparing them. `diff_states({label: snapshot, ...})` (two or more NAMED snapshots, same
+  `{byte_addr: 0-255}` shape as `value_finder.py`) returns one row per (address, encoding) that differs between at least
+  two of the states, naming every pair that changed; `follows_run_state(rows, running_labels, stopped_labels)` flags the
+  rows that look like they track run/stop -- near zero in every stopped state, clearly non-zero in every running one --
+  which is how a speed/rate register often behaves even when it is not an obvious bit. This is deliberately NOT the long
+  `discovery.py` engine: it is a quick, on-purpose check over a handful of states an engineer captured by hand, not an
+  unattended multi-hour probe. Tests: `tests/test_quick_diff.py` (9). **Pure logic only, no screen yet** (not wired under
+  Scan results); **not tried against a real PLC** (fixtures only).
 - **Value finder + ramp detection (branch `value-finder-ramp`, version 0.6.23, 2026-12-18):** two new pure-logic pieces, from
   real field scripts the owner used by hand (a known-value matcher and a speed-ramp finder for a Siemens S7 line), generalised
   to work on any protocol's byte snapshots. (1) `value_finder.py`: `encodings(snapshot, addr)` builds every plausible reading
