@@ -60,9 +60,13 @@ and the installer on a Windows runner and publishes the release. The tag must eq
   this repo (the S7 driver goes through python-snap7, which hides the wire format), and a wrong guess there would be worse than nothing.
   Tests: `tests/test_capture.py` `DetailFields` (17), checked against the SAME fixtures `Decode` already proves are read correctly by
   `decode_slmp`/`decode_s7`/`decode_modbus`, plus new Modbus frames built and read back independently (request/response/exception/write
-  single/write multiple). **Not tried against a real PLC capture** (the owner's own uploaded Wireshark file for this session was all
-  TLS, no PLC traffic in it); the S7 byte offsets are the standard documented ones, not something confirmed against a real S7 capture
-  here.
+  single/write multiple). The owner's own uploaded Wireshark file for this session was all TLS, no PLC traffic in it, so the Modbus
+  breakdown was also run against a REAL (not hand-built) exchange: the Test lab's `SimPLC` started headlessly and read over a real
+  127.0.0.1 TCP socket (a plain read of 6 holding registers, and a real illegal-function exception from sending function 7), both
+  genuinely-exchanged byte strings then decoded correctly by `protocol_fields()` (register values matched what the socket actually
+  returned). **Still not tried against a real S7 or MC/SLMP capture, or a real PLC of any kind**: the S7 byte offsets are the standard
+  documented ones, not something confirmed against a real S7 capture; MC/SLMP was only re-checked against this tool's own existing
+  fixtures, never a captured frame from an actual Mitsubishi PLC.
 - **Quick diff tool (branch `quick-diff`, version 0.6.27, 2026-12-18; rebased onto `main` after `cross-check`/0.6.25
   (PR #58) and `serial-capture`/0.6.26 (PR #59) both merged first, so this one now bumps from 0.6.26):**
   `quick_diff.py`, from the owner's own by-hand habit of taking two snapshots labelled by what
