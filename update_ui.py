@@ -114,7 +114,8 @@ class UpdateWindow(tk.Toplevel):
             self.update_btn.configure(state="normal")
             return
         self.status.configure(text="Downloaded and checked against the release's checksum.", foreground=themes.colour("ok"))
-        if not messagebox.askyesno("Update ProtoProbe", "ProtoProbe will close, install the new version over this one and open again.\n\n"
+        if not messagebox.askyesno("Update ProtoProbe", "ProtoProbe will close and install the new version over this one. "
+                                   "Reopen it yourself once the installer finishes.\n\n"
                                    "Your connections and tags are saved automatically. Continue?", parent=self):
             self.update_btn.configure(state="normal")
             return

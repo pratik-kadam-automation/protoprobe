@@ -30,6 +30,23 @@ Raise `APP_VERSION`, merge, then the owner pushes the tag (`git tag v0.3.1 && gi
 and the installer on a Windows runner and publishes the release. The tag must equal `v` + `APP_VERSION`. Builds are not code-signed (SmartScreen warns).
 
 ## State on 2026-11-19 (evening)
+- **In-app update no longer asks the installer to relaunch ProtoProbe itself (branch `fix-update-restart`, version 0.6.30, 2026-12-18):**
+  the owner's first real test of Help > Check for updates > Update now (`v0.6.21` -> a newer tag) showed "Failed to load
+  Python DLL ... python312.dll ... LoadLibrary: The specified module could not be found" -- happening right at/after the
+  update, never on a later manual double-click of the freshly-installed exe (confirmed with the owner). `updater.
+  installer_command()` used `/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS`; this onefile PyInstaller build extracts
+  `python312.dll` fresh into a `%TEMP%\_MEI...` folder on every launch, and an immediate automatic relaunch by the
+  installer (`/RESTARTAPPLICATIONS`) racing the tail end of the file copy (or an antivirus on-access scan of the
+  just-written exe) is a known failure shape for exactly this symptom: the DLL is not yet fully settled on disk the
+  instant the restarted process tries to load it, but is fine moments later. Fix: drop `/RESTARTAPPLICATIONS` (keep
+  `/SILENT /CLOSEAPPLICATIONS` so the installer still closes the running copy and frees its file lock before copying);
+  the "Update ProtoProbe?" dialog now says to reopen it yourself once the installer finishes, instead of claiming it
+  reopens automatically. `tests/test_updater.py::test_installer_command_is_a_silent_upgrade_in_place` still passes (it
+  only asserted `/SILENT`/`/CLOSEAPPLICATIONS`, never asserted `/RESTARTAPPLICATIONS`). **Root cause is a strong
+  hypothesis from the one real report, not confirmed**: this was never reproduced here (no Windows), and whether the
+  real cause is Restart Manager timing, antivirus, or something else is still open -- if the DLL error recurs on
+  Update now even without an automatic relaunch, the next thing to check is antivirus quarantine history on that PC
+  around the update time (not checked yet as of this entry).
 - **Release publish step made idempotent (`.github/workflows/release.yml`, 2026-12-18, no version change -- workflow only):**
   `v0.6.27` and then `v0.6.29` both built fine (installer, exes, `SHA256SUMS.txt` all correct, confirmed by hash) but the
   "Publish release" step failed both times with "a release with the same tag name already exists" -- an EMPTY release
