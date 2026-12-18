@@ -30,10 +30,10 @@ Raise `APP_VERSION`, merge, then the owner pushes the tag (`git tag v0.3.1 && gi
 and the installer on a Windows runner and publishes the release. The tag must equal `v` + `APP_VERSION`. Builds are not code-signed (SmartScreen warns).
 
 ## State on 2026-11-19 (evening)
-- **Serial (RS-485/Modbus RTU) capture extension (branch `serial-capture`, version 0.6.26, 2026-12-18; branched from
-  `main` after `value-finder-ramp`/0.6.23 merged -- same version-numbering race as `quick-diff`/0.6.24 and
-  `cross-check`/0.6.25: all three branched from the same base, so whichever merges first keeps its number and the
-  others bump past it before tagging):** `serial_capture.py`, from the owner's own passive Modbus RTU sniffer script
+- **Serial (RS-485/Modbus RTU) capture extension (branch `serial-capture`, version 0.6.26, 2026-12-18; `cross-check`/
+  0.6.25 merged first as PR #58, so this one was rebased onto that and now bumps from 0.6.25 -- `quick-diff`/0.6.24 is
+  still open and branched from before `cross-check`, so it will need the same rebase-and-rebump when it is merged):**
+  `serial_capture.py`, from the owner's own passive Modbus RTU sniffer script
   (it recovered frame boundaries by brute-forcing the CRC-16 at every byte offset instead of trusting the standard
   3.5-character silent-gap timing rule, which a USB-serial adapter or a busy line often blurs past use). `find_frames
   (buf)` scans a raw byte buffer the same way: every offset is tried, a frame is accepted only once its CRC-16 checks
@@ -49,6 +49,16 @@ and the installer on a Windows runner and publishes the release. The tag must eq
   built with real `modbus_scan.crc16`). **Pure logic only, no screen, no serial port opened here** (`modbus_scan.
   list_ports`/`read_rtu` already do that read-only, for Modbus RTU's own master mode -- this module only classifies
   bytes handed to it); **not tried on a real RS-485 line** (no hardware here).
+- **Cross-check verification (branch `cross-check`, version 0.6.25, 2026-12-18, merged as PR #58):** `cross_check.py`, from the
+  owner's habit of reading the same real-world quantity from two independent places (two register blocks, two strands
+  of a line, a raw register vs. the HMI's own display) and eyeballing whether they agree. `compare_pair(results,
+  name_a, name_b, tolerance=0.02)` takes the SAME `{name: (value, error)}` shape `read_tags_once()` already returns
+  (so it drops onto the existing Read a Value watch list with no new reading path) and returns `ok` True/False/None --
+  None means a read failed or a value was not numeric, which is a different problem, not a cross-check finding;
+  `compare_pairs()` does several pairs at once; `disagreements()` keeps only the real numeric mismatches. A relative
+  tolerance with a flat 0.05 floor avoids flagging two near-zero readings apart by rounding. Tests:
+  `tests/test_cross_check.py` (10). **Pure logic only, no screen yet** (not wired into the Read a Value watch list --
+  that needs a UI to pick which two watched rows are a pair, left for the screen PR); **not tried against a real PLC**.
 - **Value finder + ramp detection (branch `value-finder-ramp`, version 0.6.23, 2026-12-18):** two new pure-logic pieces, from
   real field scripts the owner used by hand (a known-value matcher and a speed-ramp finder for a Siemens S7 line), generalised
   to work on any protocol's byte snapshots. (1) `value_finder.py`: `encodings(snapshot, addr)` builds every plausible reading
