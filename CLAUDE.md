@@ -30,6 +30,16 @@ Raise `APP_VERSION`, merge, then the owner pushes the tag (`git tag v0.3.1 && gi
 and the installer on a Windows runner and publishes the release. The tag must equal `v` + `APP_VERSION`. Builds are not code-signed (SmartScreen warns).
 
 ## State on 2026-11-19 (evening)
+- **Capture traffic window too short for its own toolbar (branch `capture-window-height`, version 0.6.28, 2026-12-18):**
+  the owner's screenshot of Capture traffic showed the adapter table, the mode/engine radio rows, the filter box, the packet
+  list and "What the packets say" box, then nothing -- the Start/Stop/Capture-in-Wireshark/Connection-states toolbar and the
+  Decode As row exist in the code (they always have) but are packed last, and the window's fixed `980x720` is shorter than
+  the sum of everything packed above them, so `tk`'s pack manager pushes them below the visible bottom edge. Maximizing the
+  window was already a workaround (it is resizable, just not opened tall enough); fixed properly by opening it at
+  `min(900, screen height - 80)` tall instead of a fixed 720, with a `minsize(820, 600)` floor so it cannot be shrunk back
+  below the point where the toolbar disappears again. No other change: the toolbar itself was always there. Not tried on
+  Windows or at a real small-laptop screen height; the 900/80/600 numbers are a guess at what fits, not measured against a
+  real display.
 - **Quick diff tool (branch `quick-diff`, version 0.6.27, 2026-12-18; rebased onto `main` after `cross-check`/0.6.25
   (PR #58) and `serial-capture`/0.6.26 (PR #59) both merged first, so this one now bumps from 0.6.26):**
   `quick_diff.py`, from the owner's own by-hand habit of taking two snapshots labelled by what
