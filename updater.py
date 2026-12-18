@@ -142,5 +142,10 @@ def can_self_update():
 
 
 def installer_command(path):
-    """Silent upgrade in place: close the running ProtoProbe, install over it, start it again."""
-    return [path, "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"]
+    """Silent upgrade in place: close the running ProtoProbe, install over it. Does NOT ask the installer to
+    restart ProtoProbe itself (no /RESTARTAPPLICATIONS): a user report showed "Failed to load Python DLL ...
+    LoadLibrary: The specified module could not be found" happening specifically at that automatic relaunch,
+    never on a later manual double-click of the freshly-installed exe -- consistent with the installer's
+    immediate restart racing the file copy (or an antivirus on-access scan) before every file is settled on
+    disk. The person is asked to reopen ProtoProbe themselves once the update finishes instead."""
+    return [path, "/SILENT", "/CLOSEAPPLICATIONS"]
