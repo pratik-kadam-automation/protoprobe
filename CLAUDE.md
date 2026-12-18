@@ -30,6 +30,17 @@ Raise `APP_VERSION`, merge, then the owner pushes the tag (`git tag v0.3.1 && gi
 and the installer on a Windows runner and publishes the release. The tag must equal `v` + `APP_VERSION`. Builds are not code-signed (SmartScreen warns).
 
 ## State on 2026-11-19 (evening)
+- **Release publish step made idempotent (`.github/workflows/release.yml`, 2026-12-18, no version change -- workflow only):**
+  `v0.6.27` and then `v0.6.29` both built fine (installer, exes, `SHA256SUMS.txt` all correct, confirmed by hash) but the
+  "Publish release" step failed both times with "a release with the same tag name already exists" -- an EMPTY release
+  for that tag (0 assets) already existed before the job's own `gh release create` ran, so it refused outright and the
+  real files never got attached. Cause not confirmed (nothing in this workflow or repo creates a release ahead of this
+  step; both times the empty release's `created_at` was well before the matching tag's build even started). Fix: the
+  step now checks `gh release view "$GITHUB_REF_NAME"` first and uses `gh release upload --clobber` on an existing
+  release instead of `gh release create`, so a pre-existing empty release gets the real files attached instead of
+  failing the run. **Not tried end-to-end on a real tag push yet** (the next tag after this merges is the first real
+  test); if a release still appears before its tag's workflow runs, that is worth investigating further, but this fix
+  at least stops it from blocking the real build from reaching the release.
 - **Capture traffic window too short for its own toolbar (branch `capture-window-height`, version 0.6.29, 2026-12-18; merged
   with `capture-protocol-detail`/0.6.28 here since both branched from the same point and both bump `APP_VERSION`, so this one
   now bumps from 0.6.28):**
