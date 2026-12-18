@@ -30,6 +30,20 @@ Raise `APP_VERSION`, merge, then the owner pushes the tag (`git tag v0.3.1 && gi
 and the installer on a Windows runner and publishes the release. The tag must equal `v` + `APP_VERSION`. Builds are not code-signed (SmartScreen warns).
 
 ## State on 2026-11-19 (evening)
+- **HMI sniffer safety gate (branch `hmi-sniffer-gate`, version 0.6.28, 2026-12-18):** `hmi_sniffer_gate.py` -- the
+  confirmation the (NOT YET BUILT) fake-PLC HMI sniffer will require before it may start. This feature is different
+  in kind from everything else above: it would claim the real PLC's own IP and ANSWER the HMI in its place with
+  made-up values, so if the real PLC is not actually off the network first, both try to answer at once -- an
+  undefined, on-site, physical-machine problem, not a software bug. So the gate asks for four WRITTEN confirmations
+  (`missing()`/`can_start()`/`start_session()`), not tick-boxes: how the real PLC was taken offline (not a plan to),
+  that the machine itself is stopped, who at the site approved it by name, and that the engineer has read and
+  understood what the tool will do. A bare `True` is rejected for every item -- same enlargement of the existing
+  `guided.py` pattern (a skipped step needs a written reason). `start_session()` also sets a hard 30-minute deadline
+  (`MAX_SESSION_S`); `expired()`/`remaining_s()` are for the future screen to stop the impersonation and ask again
+  rather than run unattended. Tests: `tests/test_hmi_sniffer_gate.py` (11). **This is the gate only.** The
+  impersonation itself (the S7/Modbus server that actually answers in the PLC's place) is NOT built and should not
+  be started until this gate and the screen that shows it to the engineer are reviewed on their own -- taking a real
+  PLC offline to test it is a site decision, not something to do from here.
 - **Quick diff tool (branch `quick-diff`, version 0.6.27, 2026-12-18; rebased onto `main` after `cross-check`/0.6.25
   (PR #58) and `serial-capture`/0.6.26 (PR #59) both merged first, so this one now bumps from 0.6.26):**
   `quick_diff.py`, from the owner's own by-hand habit of taking two snapshots labelled by what
