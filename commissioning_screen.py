@@ -608,7 +608,7 @@ class CommissioningScreen(ttk.Frame):
         ttk.Label(self.t_v, wraplength=980, foreground=themes.colour("muted"), justify="left",
                   text="Every tag with the evidence behind it. 'confirmed' = two fresh readings agreed with the HMI at least 30 s apart with different values; "
                        "'probable' = it fits but is not proved yet; 'unverified' = no matching evidence (it will not be applied on the dashboard). "
-                       "Double-click a tag name to rename it (it must equal the FAQTIS parameter name).").pack(anchor="w", padx=14, pady=(10, 4))
+                       "Double-click a tag name to rename it (it must equal the dashboard parameter name).").pack(anchor="w", padx=14, pady=(10, 4))
         cols = ("name", "address", "type", "scale", "role", "unit", "conf", "evidence")
         self.tree = ttk.Treeview(self.t_v, columns=cols, show="headings", height=14)
         for c, w in (("name", 170), ("address", 120), ("type", 110), ("scale", 60), ("role", 90), ("unit", 60), ("conf", 90), ("evidence", 300)):

@@ -64,7 +64,7 @@ class GuideData(unittest.TestCase):
         for key in plc_catalog.GATEWAY_PROTOCOLS:
             text = gg.guide_text(key)
             self.assertIsNone(re.search(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", text), key)     # public repo: no IP address
-            for bad in ("MREN", "HyperGrid", "amazonaws", "BEGIN", "AKIA", "password:"):
+            for bad in ("HyperGrid", "amazonaws", "BEGIN", "AKIA", "password:"):
                 self.assertNotIn(bad, text, (key, bad))
 
     def test_guide_never_tells_to_write_to_a_plc(self):

@@ -122,7 +122,7 @@ MACHINES = {
 }
 
 QUESTIONS = [
-    Question("client", "Client (short name, e.g. rubymill)", required=True),
+    Question("client", "Client (short name, e.g. site-a)", required=True),
     Question("gateway_id", "Gateway ID (GW_...)", help="From the gateway's label or the dashboard."),
     Question("deployment_id", "Deployment ID (DP_...)"),
     Question("machine_id", "Machine ID (MC_...)", required=True),
