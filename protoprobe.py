@@ -35,7 +35,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.6.30"
+APP_VERSION = "0.6.31"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -55,6 +55,7 @@ from guided_screen import GuidedScreen
 from node_red_screen import NodeRedScreen
 from lab_screen import LabScreen
 from workflow_screen import WorkflowScreen
+from crosswalk_screen import CrosswalkScreen
 from plc_reader import build_range_tags
 import plc_catalog
 import gateway_guide_ui
@@ -101,6 +102,7 @@ NAV_ITEMS = [
     ("evidence", "Evidence"),
     ("oee", "OEE config"),
     ("output", "Output"),
+    ("crosswalk", "Resolve crosswalk"),
     ("network", "Network tools"),
     ("modbus_test", "Modbus test"),
     ("settings", "Settings"),
@@ -5765,6 +5767,7 @@ class App(tk.Tk):
         self.screens["commission"] = CommissioningScreen(content, self, DRIVER_FACTORY, build_range_tags)
         self.screens["nodered"] = NodeRedScreen(content, self)
         self.screens["workflow"] = WorkflowScreen(content, self)
+        self.screens["crosswalk"] = CrosswalkScreen(content, self)
         self.screens["lab"] = LabScreen(content, self)
         self.screens["oee"] = OEEScreen(content, self)
         self.screens["evidence"] = EvidenceScreen(content, self)

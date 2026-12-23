@@ -29,7 +29,33 @@ A full-app start-up check under xvfb (every screen shows) was used by hand. `.gi
 Raise `APP_VERSION`, merge, then the owner pushes the tag (`git tag v0.3.1 && git push origin v0.3.1`). The *Release (Windows)* workflow runs the tests, builds `ProtoProbe.exe`, `plcread.exe`
 and the installer on a Windows runner and publishes the release. The tag must equal `v` + `APP_VERSION`. Builds are not code-signed (SmartScreen warns).
 
-## State on 2026-11-19 (evening)
+## State on 2026-12-23
+- **Resolve crosswalk screen (branch `crosswalk-screen`, version 0.6.31, 2026-12-23):** sidebar tab **Resolve crosswalk**
+  (`crosswalk.py` pure logic, `crosswalk_screen.py` Tk screen), from a conversation about a third-party P&ID-to-knowledge-graph
+  tool (ScottDuncanAI/PID-to-Knowledge-Graph): its own README says logic in control narratives or cause-and-effect charts,
+  and the link from a drawing's instrument tag to a real historian/PLC tag, are both out of its scope. This screen is that
+  link, built from what ProtoProbe already has (`value_finder`, `cross_check`), not from anything in that repo. **Import
+  P&ID graph.json** reads that tool's `graph.json` shape (`graph.schema.json`'s Node: `type == "Instrument"`, `tag`,
+  `attributes.location`) into one unresolved row per tagged instrument (`crosswalk.load_pid_instruments`); untagged items
+  are skipped on purpose (nothing for a historian to key on). **Resolve selected** reads a block of a real connection
+  (`plc_reader.DriverReader.read_region`, same path Scan uses), turns the words into a byte snapshot
+  (`crosswalk.words_to_byte_snapshot`: Siemens words are already byte-addressed at step 2; MC/Modbus words are
+  register-indexed, so register n is treated as byte pair (2n, 2n+1) -- a documented convention, not the real wire
+  byte address, chosen only so `value_finder`'s address arithmetic lines up the same way for every protocol), then runs
+  `value_finder.find_known_value` against a value typed from the HMI and lists the candidates. A person picks one and
+  types the historian tag themselves (`crosswalk.confirm_match`): confidence comes from the candidate's own closeness,
+  never from anything on the P&ID side (a hard-to-read drawing and an uncertain tag match are different kinds of doubt).
+  **Verify pair** (once two rows both have a historian tag and the matched registers are tags on a connection) reads both
+  with the existing `read_tags_once` and runs `cross_check.compare_pair`: agreement raises both rows' confidence above a
+  lone confirmed match, a disagreement is surfaced as a reason to re-look at the crosswalk, never silently accepted.
+  **Save crosswalk / Load crosswalk** write/read `pid-historian-crosswalk/1` JSON. Tests: `tests/test_crosswalk.py` (11,
+  pure logic: graph parsing, the byte-snapshot convention for both addressing styles, confirm/verify/missing-links,
+  round-trip). `help_content.py` / `docs/USER-GUIDE.md` updated (the sidebar-coverage test fails without it).
+  **Not tried against a real P&ID graph.json, a real PLC or Windows**: rendered and run end to end under xvfb against
+  a synthetic graph and a direct `confirm_match` call (no real driver read attempted here, no hardware); the MC/Modbus
+  byte-addressing convention above is a documented design choice, not something checked against a real multi-word
+  register read. No AI, no network call, no write to a PLC (standing rule 5): it only ever does the one-time reads
+  Read a Value and Verify pair already do.
 - **In-app update no longer asks the installer to relaunch ProtoProbe itself (branch `fix-update-restart`, version 0.6.30, 2026-12-18):**
   the owner's first real test of Help > Check for updates > Update now (`v0.6.21` -> a newer tag) showed "Failed to load
   Python DLL ... python312.dll ... LoadLibrary: The specified module could not be found" -- happening right at/after the

@@ -313,6 +313,30 @@ The JSON message built from your live values, and the settings for publishing it
 
 **Can I skip it?** Optional: skip it if you do not publish data from ProtoProbe.
 
+### Resolve crosswalk
+
+Links a P&ID instrument tag (imported from a graph.json) to the register a connection actually exposes for it, using Read a Value-style evidence (a known reading, or two readings that should agree) instead of matching the names.
+
+**Use it:** When the drawing's tag name does not match what the PLC or gateway calls it, and you need a proven link before commissioning.
+
+**You need:**
+- A P&ID graph.json with Instrument nodes (tag, location).
+- A connection that can reach the register, and a known value from the HMI.
+
+**Steps:**
+1. Import P&ID graph.json: every tagged instrument becomes an unresolved row.
+2. Resolve selected: pick the connection, the area/start/count to read, and the value the HMI shows now. Read snapshot and search lists every address whose value could match.
+3. Pick the right candidate and type the historian tag, then Confirm selected candidate.
+4. Verify pair (optional, once both rows have a historian tag and the matched registers are tags on a connection): reads both and flags a disagreement instead of trusting the match.
+5. Save crosswalk to keep the table; Load crosswalk to continue later.
+
+**Watch out:**
+- A candidate is a proposal, never a fact: several unrelated bytes can land inside tolerance by accident. Confirm against the HMI.
+- Confidence comes from how closely the reading matched, never from how readable the drawing was -- those are different kinds of doubt.
+- This only reads the PLC once per search and once per verify: nothing is written (standing rule 5).
+
+**Can I skip it?** Optional: skip it if every tag name already matches between the drawing and the PLC.
+
 ## System
 
 ### Settings

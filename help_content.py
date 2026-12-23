@@ -13,7 +13,7 @@ GROUPS = [
     ("Overview", ["dashboard"]),
     ("Connect", ["connections", "live_values"]),
     ("Discover", ["scan_results", "network", "modbus_test"]),
-    ("Commission", ["workflow", "guided", "commission", "nodered", "lab", "evidence", "oee", "output"]),
+    ("Commission", ["workflow", "guided", "commission", "nodered", "lab", "evidence", "oee", "output", "crosswalk"]),
     ("System", ["settings"]),
 ]
 
@@ -174,6 +174,24 @@ SCREENS = {
                   "Turn the certificate check off only for a test broker.",
                   "The data estimate is about plus or minus 20%: it counts the JSON, MQTT, TLS, TCP and (optionally) VPN overhead, not retransmissions. Type its monthly MB into the dashboard's Data usage page (Set plan) and compare it with the measured figure after a week."],
         "skip": "Optional: skip it if you do not publish data from ProtoProbe.",
+    },
+    "crosswalk": {
+        "title": "Resolve crosswalk",
+        "summary": "Links a P&ID instrument tag (imported from a graph.json) to the register a connection actually exposes for it, using "
+                   "Read a Value-style evidence (a known reading, or two readings that should agree) instead of matching the names.",
+        "use_when": "When the drawing's tag name does not match what the PLC or gateway calls it, and you need a proven link before commissioning.",
+        "needs": ["A P&ID graph.json with Instrument nodes (tag, location).", "A connection that can reach the register, and a known value from the HMI."],
+        "steps": [
+            "Import P&ID graph.json: every tagged instrument becomes an unresolved row.",
+            "Resolve selected: pick the connection, the area/start/count to read, and the value the HMI shows now. Read snapshot and search lists every address whose value could match.",
+            "Pick the right candidate and type the historian tag, then Confirm selected candidate.",
+            "Verify pair (optional, once both rows have a historian tag and the matched registers are tags on a connection): reads both and flags a disagreement instead of trusting the match.",
+            "Save crosswalk to keep the table; Load crosswalk to continue later.",
+        ],
+        "watch": ["A candidate is a proposal, never a fact: several unrelated bytes can land inside tolerance by accident. Confirm against the HMI.",
+                  "Confidence comes from how closely the reading matched, never from how readable the drawing was -- those are different kinds of doubt.",
+                  "This only reads the PLC once per search and once per verify: nothing is written (standing rule 5)."],
+        "skip": "Optional: skip it if every tag name already matches between the drawing and the PLC.",
     },
     "settings": {
         "title": "Settings",
