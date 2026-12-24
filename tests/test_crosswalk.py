@@ -178,3 +178,17 @@ class PairProblem(unittest.TestCase):
         out = crosswalk.verify_pair(a, b, {"ok": True, "label": "x"})
         self.assertIsNone(out["ok"])
         self.assertEqual(a["confidence"], 0.5)
+
+
+class ReviewFollowUps(unittest.TestCase):
+    """Second review on PR #66."""
+
+    def test_coils_are_not_offered_for_a_register_search(self):
+        self.assertNotIn("coil", crosswalk.MODBUS_AREAS)
+
+    def test_verify_pair_returns_the_guarded_result_for_the_dialog(self):
+        a, b = crosswalk.new_row("FIT-1"), crosswalk.new_row("FIT-2")
+        a["historian_tag"] = b["historian_tag"] = "GW_ACME.AI_07"
+        shown = crosswalk.verify_pair(a, b, {"ok": True, "label": "x"})
+        self.assertIsNone(shown["ok"])
+        self.assertIn("same tag", shown["reason"])

@@ -314,8 +314,7 @@ class CrosswalkScreen(ttk.Frame):
             tags = [t for t in conn.tags if t["name"] in (name_a, name_b)]
             from protoprobe import read_tags_once      # local import: protoprobe.py imports this screen, so this stays until called
             results = read_tags_once(conn, tags)
-            compare = cross_check.compare_pair(results, name_a, name_b)
-            crosswalk.verify_pair(row_a, row_b, compare)
+            compare = crosswalk.verify_pair(row_a, row_b, cross_check.compare_pair(results, name_a, name_b))
             self.refresh()
             if compare["ok"] is True:
                 result_label.configure(text="Agree: confidence raised on both rows.", foreground=themes.colour("ok"))

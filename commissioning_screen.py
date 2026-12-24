@@ -639,6 +639,8 @@ class CommissioningScreen(ttk.Frame):
             self.answers["opcua_endpoint"] = str(iface["endpoint"]).strip()     # the address that was proved, not one rebuilt from ip:port
         if want == "bacnet_ip" and iface.get("device_ip") and not str(self.answers.get("plc_ip", "")).strip():
             self.answers["plc_ip"] = str(iface["device_ip"]).strip()
+        if want == "bacnet_ip" and str(iface.get("device_port", "")).strip() and not str(self.answers.get("plc_port", "")).strip():
+            self.answers["plc_port"] = str(iface["device_port"]).strip()      # the UDP port that was proved, not the 47808 default
         self.point_tags = tags
         msg = f"{len(tags)} tag(s) taken from {conn.name}" + (f", {len(skipped)} left out: " + "; ".join(f"{n}: {w}" for n, w in skipped[:3]) if skipped else "") + "."
         self.status.configure(text=msg)

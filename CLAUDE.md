@@ -39,9 +39,10 @@ and the installer on a Windows runner and publishes the release. The tag must eq
   datatype only a label, the agent's readers get the value already typed) and, for OPC UA, that connection's proven endpoint. These tags have
   NO HMI evidence, so they are `unverified` on purpose. `plc.local_ip` is NOT in the pack on purpose: the laptop's IP is not the agent box's
   (the dashboard's On-prem agent tab asks for it). Crosswalk (review on PR #65): Modbus defaults to area `holding` and `_region_for` refuses
-  anything but holding/input/coil (was uppercased "D" -> no candidates); MC/Modbus candidates are saved as the physical register
+  anything but holding/input (was uppercased "D" -> no candidates; coils come back as bits, not registers, so they are not offered); MC/Modbus candidates are saved as the physical register
   (`crosswalk.source_label`, e.g. `holding 5 (u16/10)`, `D100 (...)`, `DB1.10 (...)`), odd-byte candidates on word protocols are dropped;
-  Verify pair refuses the same tag twice (`crosswalk.pair_problem`) and `verify_pair` raises nothing for two rows on one historian tag.
+  Verify pair refuses the same tag twice (`crosswalk.pair_problem`) and `verify_pair` raises nothing for two rows on one historian tag
+  (the dialog shows `verify_pair`'s result). A BACnet connection's `device_port` goes into the pack as `plc.port`.
   Tests: `tests/test_commissioning.py` (NamedPointPacks), `tests/test_crosswalk.py` (PhysicalAddresses, PairProblem),
   `tests/test_screen_practice.py` (ConnectionTags, xvfb). **NOT tried against a real OPC UA server, BACnet device, PLC or Windows.**
 - **Resolve crosswalk screen (branch `crosswalk-screen`, version 0.6.31, 2026-12-23):** sidebar tab **Resolve crosswalk**

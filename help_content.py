@@ -187,7 +187,7 @@ SCREENS = {
         "needs": ["A P&ID graph.json with Instrument nodes (tag, location).", "A connection that can reach the register, and a known value from the HMI."],
         "steps": [
             "Import P&ID graph.json: every tagged instrument becomes an unresolved row.",
-            "Resolve selected: pick the connection, the area/start/count to read (Modbus: holding, input or coil), and the value the HMI shows now. Read snapshot and search lists every address whose value could match, as the real register number.",
+            "Resolve selected: pick the connection, the area/start/count to read (Modbus: holding or input registers), and the value the HMI shows now. Read snapshot and search lists every address whose value could match, as the real register number.",
             "Pick the right candidate and type the historian tag, then Confirm selected candidate.",
             "Verify pair (optional, once both rows have a historian tag and the matched registers are tags on a connection): reads both and flags a disagreement instead of trusting the match.",
             "Save crosswalk to keep the table; Load crosswalk to continue later.",

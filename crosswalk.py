@@ -58,10 +58,10 @@ def words_to_byte_snapshot(protocol, words):
     return out
 
 
-# The register type / area a word-addressed connection reads by default in the Resolve window. Modbus only knows
-# holding / input / coil (the driver refuses anything else), so "D" would find nothing on a Modbus connection.
+# The register type / area a word-addressed connection reads by default in the Resolve window. A Modbus search reads
+# 16-bit registers, so only holding / input make sense ("D" found nothing; coils come back as bits, not registers).
 DEFAULT_AREA = {"s7comm": "DB1", "mc_protocol_3e": "D", "modbus_tcp": "holding", "modbus_rtu": "holding"}
-MODBUS_AREAS = ("holding", "input", "coil")
+MODBUS_AREAS = ("holding", "input")
 
 
 def physical_address(protocol, byte_addr):

@@ -327,7 +327,7 @@ Links a P&ID instrument tag (imported from a graph.json) to the register a conne
 
 **Steps:**
 1. Import P&ID graph.json: every tagged instrument becomes an unresolved row.
-2. Resolve selected: pick the connection, the area/start/count to read (Modbus: holding, input or coil), and the value the HMI shows now. Read snapshot and search lists every address whose value could match, as the real register number.
+2. Resolve selected: pick the connection, the area/start/count to read (Modbus: holding or input registers), and the value the HMI shows now. Read snapshot and search lists every address whose value could match, as the real register number.
 3. Pick the right candidate and type the historian tag, then Confirm selected candidate.
 4. Verify pair (optional, once both rows have a historian tag and the matched registers are tags on a connection): reads both and flags a disagreement instead of trusting the match.
 5. Save crosswalk to keep the table; Load crosswalk to continue later.

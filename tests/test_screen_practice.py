@@ -213,6 +213,14 @@ class ConnectionTags(unittest.TestCase):
         tags, _ = s.use_connection_tags("bms")
         self.assertEqual([t["address"] for t in s.pack_dict()["machines"][0]["tags"]], ["analogInput:1"])
 
+    def test_bacnet_keeps_the_proved_port(self):
+        b = self.Conn("bms", "bacnet_ip", {"device_ip": "127.0.0.2", "local_ip": "127.0.0.1", "device_port": "47809"},
+                      [{"name": "AHU temp", "object_type": "analogInput", "object_instance": "1"}])
+        s = self.make([b])
+        self.answer(s, plc_make="bacnet", plc_ip="127.0.0.2")
+        s.use_connection_tags()
+        self.assertEqual(s.pack_dict()["machines"][0]["plc"]["port"], 47809)
+
     def test_the_button_is_off_for_a_scanned_plc(self):
         s = self.make([])
         self.answer(s, plc_make="mitsubishi", plc_ip="127.0.0.1")
