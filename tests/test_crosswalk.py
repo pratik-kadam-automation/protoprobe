@@ -131,3 +131,50 @@ class SaveLoad(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhysicalAddresses(unittest.TestCase):
+    """Review finding on PR #65: MC / Modbus candidates were saved as the synthetic byte offset (2n), not register n."""
+
+    def test_modbus_match_is_saved_as_the_real_register(self):
+        snap = crosswalk.words_to_byte_snapshot("modbus_tcp", {5: 423})
+        got = [c for c in crosswalk.resolve_candidates(snap, 42.3, protocol="modbus_tcp") if c["encoding"] == "u16/10"]
+        self.assertEqual(got[0]["register"], 5)
+        row = crosswalk.new_row("FIT-0502")
+        crosswalk.confirm_match(row, got[0], "GW_ACME.AI_07", "eng", protocol="modbus_tcp", area="holding")
+        self.assertEqual(row["source_register"], "holding 5 (u16/10)")
+
+    def test_mc_match_names_the_device(self):
+        snap = crosswalk.words_to_byte_snapshot("mc_protocol_3e", {100: 423})
+        c = [c for c in crosswalk.resolve_candidates(snap, 42.3, protocol="mc_protocol_3e") if c["encoding"] == "u16/10"][0]
+        self.assertEqual(crosswalk.source_label(c, "mc_protocol_3e", "D"), "D100 (u16/10)")
+
+    def test_s7_keeps_the_byte_address(self):
+        snap = crosswalk.words_to_byte_snapshot("s7comm", {10: 423})
+        c = [c for c in crosswalk.resolve_candidates(snap, 42.3, protocol="s7comm") if c["encoding"] == "u16/10"][0]
+        self.assertEqual(crosswalk.source_label(c, "s7comm", "DB1"), "DB1.10 (u16/10)")
+
+    def test_word_protocols_drop_half_register_candidates(self):
+        snap = crosswalk.words_to_byte_snapshot("modbus_tcp", {5: 0x00AB, 6: 0xCD00})
+        got = crosswalk.resolve_candidates(snap, 0xABCD, tolerance=0, protocol="modbus_tcp")
+        self.assertFalse(any(c["addr"] % 2 for c in got))
+
+    def test_modbus_default_area_is_one_the_driver_accepts(self):
+        self.assertIn(crosswalk.DEFAULT_AREA["modbus_tcp"], crosswalk.MODBUS_AREAS)
+
+
+class PairProblem(unittest.TestCase):
+    """Review finding on PR #65: the same tag picked twice compared a reading with itself and marked the pair verified."""
+
+    def test_same_tag_twice_is_refused(self):
+        self.assertIsNotNone(crosswalk.pair_problem("AI_07", "AI_07"))
+        self.assertIsNotNone(crosswalk.pair_problem("AI_07", ""))
+        self.assertIsNone(crosswalk.pair_problem("AI_07", "AI_08"))
+
+    def test_rows_on_the_same_historian_tag_do_not_raise_confidence(self):
+        a, b = crosswalk.new_row("FIT-1"), crosswalk.new_row("FIT-2")
+        a["historian_tag"] = b["historian_tag"] = "GW_ACME.AI_07"
+        a["confidence"] = b["confidence"] = 0.5
+        out = crosswalk.verify_pair(a, b, {"ok": True, "label": "x"})
+        self.assertIsNone(out["ok"])
+        self.assertEqual(a["confidence"], 0.5)

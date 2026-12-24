@@ -94,7 +94,11 @@ SCREENS = {
         "needs": ["A PLC connection (or practice mode), and someone at the machine who can read the HMI."],
         "steps": ["1 Questions: describe the machine.", "2 Readings: record readings at moments you choose, while someone confirms the HMI values.",
                   "3 Review: check what was found.", "4 Export: write the commissioning pack the dashboard imports."],
-        "watch": ["Practice mode uses a simulated PLC: it needs no hardware and is the safe way to learn the wizard."],
+        "watch": ["Practice mode uses a simulated PLC: it needs no hardware and is the safe way to learn the wizard.",
+                  "OPC UA and BACnet have no memory to scan: add the connection on Connections, pick the points with Browse, then press "
+                  "Use a connection's tags on step 2. Those tags come in unverified: check each value against the HMI or BMS screen.",
+                  "For OPC UA the pack carries the server address the on-prem agent connects to: the connection's endpoint, or "
+                  "opc.tcp://<PLC IP>:<port>. Type the full endpoint on step 1 if the server has a path."],
         "skip": "Skip it if you only need to read values or diagnose a link.",
     },
     "guided": {
@@ -183,13 +187,14 @@ SCREENS = {
         "needs": ["A P&ID graph.json with Instrument nodes (tag, location).", "A connection that can reach the register, and a known value from the HMI."],
         "steps": [
             "Import P&ID graph.json: every tagged instrument becomes an unresolved row.",
-            "Resolve selected: pick the connection, the area/start/count to read, and the value the HMI shows now. Read snapshot and search lists every address whose value could match.",
+            "Resolve selected: pick the connection, the area/start/count to read (Modbus: holding, input or coil), and the value the HMI shows now. Read snapshot and search lists every address whose value could match, as the real register number.",
             "Pick the right candidate and type the historian tag, then Confirm selected candidate.",
             "Verify pair (optional, once both rows have a historian tag and the matched registers are tags on a connection): reads both and flags a disagreement instead of trusting the match.",
             "Save crosswalk to keep the table; Load crosswalk to continue later.",
         ],
         "watch": ["A candidate is a proposal, never a fact: several unrelated bytes can land inside tolerance by accident. Confirm against the HMI.",
                   "Confidence comes from how closely the reading matched, never from how readable the drawing was -- those are different kinds of doubt.",
+                  "Verify pair needs two different tags: one tag compared with itself always agrees, so it is refused.",
                   "This only reads the PLC once per search and once per verify: nothing is written (standing rule 5)."],
         "skip": "Optional: skip it if every tag name already matches between the drawing and the PLC.",
     },

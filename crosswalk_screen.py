@@ -22,6 +22,11 @@ PROTOCOL_SHORT = {"s7comm": "s7", "mc_protocol_3e": "mc", "modbus_tcp": "modbus_
 
 
 def _region_for(conn, area_text, start, count):
+    if conn.protocol in ("modbus_tcp", "modbus_rtu"):
+        area = area_text.strip().lower()
+        if area not in crosswalk.MODBUS_AREAS:
+            raise ValueError(f"A Modbus area is one of: {', '.join(crosswalk.MODBUS_AREAS)}.")
+        return commissioning.Region(area, area, start, start + count - 1, step=1)
     area_text = area_text.strip().upper()
     if conn.protocol == "s7comm":
         if area_text.startswith("DB") and area_text[2:].isdigit():
@@ -150,12 +155,17 @@ class CrosswalkScreen(ttk.Frame):
         conn_cb = ttk.Combobox(form, values=list(conns), state="readonly", width=20)
         conn_cb.set(next(iter(conns)))
         area_e, start_e, count_e = ttk.Entry(form, width=10), ttk.Entry(form, width=8), ttk.Entry(form, width=8)
-        area_e.insert(0, "DB1" if conns[conn_cb.get()].protocol == "s7comm" else "D")
+        area_e.insert(0, crosswalk.DEFAULT_AREA.get(conns[conn_cb.get()].protocol, "D"))
+
+        def reset_area(_event=None):
+            area_e.delete(0, "end")
+            area_e.insert(0, crosswalk.DEFAULT_AREA.get(conns[conn_cb.get()].protocol, "D"))
+        conn_cb.bind("<<ComboboxSelected>>", reset_area)
         start_e.insert(0, "0")
         count_e.insert(0, "50")
         known_e, tol_e = ttk.Entry(form, width=12), ttk.Entry(form, width=8)
         tol_e.insert(0, "0.02")
-        for r, (label, widget) in enumerate([("Connection", conn_cb), ("Area (e.g. DB1 / M / D)", area_e),
+        for r, (label, widget) in enumerate([("Connection", conn_cb), ("Area (DB1 / M / D / holding)", area_e),
                                              ("Start address", start_e), ("How many words", count_e),
                                              ("Known value (from HMI)", known_e), ("Tolerance", tol_e)]):
             ttk.Label(form, text=label, width=22).grid(row=r, column=0, sticky="w", pady=2)
@@ -173,9 +183,11 @@ class CrosswalkScreen(ttk.Frame):
             conn = conns[conn_cb.get()]
             try:
                 region = _region_for(conn, area_e.get(), int(start_e.get()), int(count_e.get()))
-            except ValueError:
-                status.configure(text="Start address and count must be whole numbers.", foreground=themes.colour("fail"))
+            except ValueError as exc:
+                text = str(exc) if "area" in str(exc) else "Start address and count must be whole numbers."
+                status.configure(text=text, foreground=themes.colour("fail"))
                 return
+            state["area"] = area_e.get().strip()
             state["busy"] = True
             status.configure(text="Reading...", foreground=themes.colour("muted"))
             results = queue.Queue()
@@ -208,10 +220,12 @@ class CrosswalkScreen(ttk.Frame):
                 except ValueError:
                     status.configure(text="Known value and tolerance must be numbers.", foreground=themes.colour("fail"))
                     return
-                state["candidates"] = crosswalk.resolve_candidates(state["snapshot"], known, tol)
+                state["protocol"] = conn.protocol
+                state["candidates"] = crosswalk.resolve_candidates(state["snapshot"], known, tol, protocol=conn.protocol)
                 cand_list.delete(0, "end")
                 for c in state["candidates"]:
-                    cand_list.insert("end", f"addr {c['addr']}  {c['encoding']:<12} value {c['value']:g}  (diff {c['diff']:g})")
+                    where = crosswalk.source_label(c, conn.protocol, state.get("area")).rsplit(" (", 1)[0]
+                    cand_list.insert("end", f"{where:<14} {c['encoding']:<12} value {c['value']:g}  (diff {c['diff']:g})")
                 status.configure(text=f"{len(state['candidates'])} candidate(s). These are proposals, not facts: confirm one against the HMI.",
                                  foreground=themes.colour("ok" if state["candidates"] else "warn"))
 
@@ -238,7 +252,8 @@ class CrosswalkScreen(ttk.Frame):
                 reviewed_by = getpass.getuser()
             except Exception:      # noqa: BLE001
                 reviewed_by = "engineer"
-            crosswalk.confirm_match(row, candidate, hist_e.get().strip(), reviewed_by)
+            crosswalk.confirm_match(row, candidate, hist_e.get().strip(), reviewed_by,
+                                    protocol=state.get("protocol"), area=state.get("area"))
             self.refresh()
             win.destroy()
 
@@ -292,8 +307,9 @@ class CrosswalkScreen(ttk.Frame):
         def run_check():
             conn = conns[conn_cb.get()]
             name_a, name_b = tag_a_cb.get(), tag_b_cb.get()
-            if not name_a or not name_b:
-                messagebox.showinfo("Pick both tags", "Pick the tag that reads each P&ID instrument.", parent=win)
+            problem = crosswalk.pair_problem(name_a, name_b)
+            if problem:
+                messagebox.showinfo("Pick two tags", problem, parent=win)
                 return
             tags = [t for t in conn.tags if t["name"] in (name_a, name_b)]
             from protoprobe import read_tags_once      # local import: protoprobe.py imports this screen, so this stays until called

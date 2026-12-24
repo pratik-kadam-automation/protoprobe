@@ -72,6 +72,7 @@ MAKES = {
     "modbus":     ("modbus_tcp", 502, ("ABCD", "CDAB", "BADC", "DCBA")),      # delta, drives, meters, others: unknown, try all
     "modbus_rtu": ("modbus_rtu", 0, ("ABCD", "CDAB", "BADC", "DCBA")),
     "opcua":      ("opcua", 4840, ("ABCD",)),
+    "bacnet":     ("bacnet", 47808, ("ABCD",)),
 }
 
 # Mirrors the dashboard's machine-type catalogue (machineProfiles.js SIGNAL_CATALOG): the signals a machine of
@@ -137,10 +138,14 @@ QUESTIONS = [
              help="Used to judge whether a counter's rate is plausible for the machine."),
     Question("machine_type", "What kind of machine is it?", "choice", [(k, v["label"]) for k, v in MACHINES.items()], "general", True),
     Question("plc_make", "PLC make", "choice", [("mitsubishi", "Mitsubishi (FX5U, iQ ... MC protocol)"), ("siemens", "Siemens (S7)"),
-             ("modbus", "Modbus TCP device (Delta, drive, meter ...)"), ("modbus_rtu", "Modbus RTU (serial)"), ("opcua", "OPC UA server")], "mitsubishi", True),
+             ("modbus", "Modbus TCP device (Delta, drive, meter ...)"), ("modbus_rtu", "Modbus RTU (serial)"), ("opcua", "OPC UA server"),
+             ("bacnet", "BACnet/IP device")], "mitsubishi", True),
     Question("plc_model", "PLC model (e.g. FX5U, S7-1200)"),
     Question("plc_ip", "PLC IP address", required=True, when=lambda a: a.get("plc_make") != "modbus_rtu"),
     Question("plc_port", "Port", "number", default="", when=lambda a: a.get("plc_make") != "modbus_rtu", help="Leave empty for the usual port."),
+    Question("opcua_endpoint", "OPC UA endpoint, only if the server has a path (e.g. opc.tcp://host:4840/server)",
+             when=lambda a: a.get("plc_make") == "opcua",
+             help="Leave empty to use opc.tcp://<PLC IP>:<port>. The on-prem agent connects to exactly this address."),
     Question("slmp_transport", "SLMP transport (press Test connection to find out)", "choice", [("udp", "UDP"), ("tcp", "TCP")], "udp",
              when=lambda a: (a.get("plc_make") or "mitsubishi") == "mitsubishi"),
     Question("local_ip", "This laptop's IP on the PLC network (only if it has more than one network card)", when=lambda a: a.get("plc_make") != "modbus_rtu"),
@@ -178,8 +183,11 @@ def derive(answers):
     machine = MACHINES.get(mtype, MACHINES["general"])
     missing = [q.key for q in QUESTIONS if q.required and q.visible(a) and not str(a.get(q.key, "")).strip()]
     transport = (a.get("slmp_transport") or "udp") if protocol == "mc" else "tcp"
+    endpoint = ""
+    if protocol == "opcua":
+        endpoint = str(a.get("opcua_endpoint", "")).strip() or (f"opc.tcp://{a['plc_ip']}:{port}" if str(a.get("plc_ip", "")).strip() else "")
     return {"protocol": protocol, "port": port, "byte_orders": orders, "machine": machine, "machine_key": mtype, "missing": missing,
-            "transport": transport, "local_ip": a.get("local_ip", "")}
+            "transport": transport, "local_ip": a.get("local_ip", ""), "endpoint": endpoint}
 
 
 # --------------------------------------------------------------------------- importing the programmer's tag list (GX Works3)
@@ -815,6 +823,72 @@ def make_tag(signal, address, datatype, byte_order, scale, evid, name=None, unit
     return {k: v for k, v in tag.items() if v is not None}
 
 
+# OPC UA and BACnet name their points, so there is no memory to scan: the tags come from a connection the engineer already
+# proved on the Connections screen (Browse picks the nodes / objects). Connection protocol -> pack protocol.
+NAMED_POINT_CONNECTIONS = {"opcua": "opcua", "bacnet_ip": "bacnet"}
+_BINARY_BACNET = ("binaryInput", "binaryOutput", "binaryValue")
+_STATE_WORDS = ("run", "running", "status", "state", "alarm", "fault", "on_off", "onoff", "enable")
+_COUNT_WORDS = ("count", "counter", "parts", "pieces", "pcs", "total", "qty", "cycles", "kwh")
+
+
+def named_point_address(conn_protocol, fields):
+    """The address the on-prem agent reads: the OPC UA node id as typed ("ns=2;s=Line.Speed"), or a BACnet
+    "objectType:instance" ("analogInput:1"). None when a field is missing or not usable."""
+    if conn_protocol == "opcua":
+        node = str(fields.get("node_id", "")).strip()
+        return node or None
+    if conn_protocol == "bacnet_ip":
+        otype, inst = str(fields.get("object_type", "")).strip(), str(fields.get("object_instance", "")).strip()
+        return f"{otype}:{inst}" if otype and inst.isdigit() else None
+    return None
+
+
+def named_point_tags(conn_protocol, conn_tags):
+    """A Connections-screen tag list (OPC UA or BACnet) -> (pack tags, skipped [(name, reason)]).
+    These tags carry NO HMI evidence, so they are 'unverified': the dashboard shows them as such and the engineer still
+    has to prove them. The role is a guess from the name (state / counter / measurement), visible on the Review tab.
+    The datatype is only a label here: the agent's OPC UA / BACnet readers take the value already typed by the server."""
+    if conn_protocol not in NAMED_POINT_CONNECTIONS:
+        raise ValueError(f"'{conn_protocol}' is not an OPC UA or BACnet connection.")
+    tags, skipped, names = [], [], set()
+    for t in conn_tags or []:
+        raw = str(t.get("name", "")).strip()
+        addr = named_point_address(conn_protocol, t)
+        if not addr:
+            skipped.append((raw or "?", "no node id" if conn_protocol == "opcua" else "no object type / whole-number instance"))
+            continue
+        if len(addr) > 80 or not re.fullmatch(r"[A-Za-z0-9_.:;=\[\]/\- ]{1,80}", addr):
+            skipped.append((raw or addr, f"address {addr!r} has characters the dashboard does not accept"))
+            continue
+        name = re.sub(r"[^A-Za-z0-9_.\-\[\]]", "_", raw)[:100] or re.sub(r"[^A-Za-z0-9_]", "_", addr)[:100]
+        if name in names:
+            skipped.append((raw, "the same tag name is listed twice"))
+            continue
+        names.add(name)
+        low = name.lower().replace("-", "_")
+        parts = [x for x in re.split(r"[_.\[\]]", low) if x]
+        is_bool = (conn_protocol == "bacnet_ip" and t.get("object_type") in _BINARY_BACNET) or t.get("data_type") == "bit"
+        if is_bool or (not any(w in low for w in _COUNT_WORDS) and any(x in _STATE_WORDS or x == "run" for x in parts)):
+            role, ttype, dt = "state", "boolean", "bool"
+        elif any(w in low for w in _COUNT_WORDS):
+            role, ttype, dt = "counter", "cumulative", "float64"
+        else:
+            role, ttype, dt = "measurement", "instantaneous", "float64"
+        tag = {"name": name, "address": addr, "datatype": dt, "role": role, "type": ttype,
+               "meaning": f"from connection tag {raw}"[:200], "evidence": []}
+        try:
+            mult, off = float(t.get("multiplier", 1) or 1), float(t.get("offset", 0) or 0)
+        except (TypeError, ValueError):
+            mult, off = 1.0, 0.0
+        if ttype != "boolean":
+            tag["scale"], tag["offset"] = (mult if mult else 1), off
+        if t.get("unit"):
+            tag["unit"] = str(t["unit"])[:20]
+        tag["confidence"] = judge(tag)
+        tags.append(tag)
+    return tags, skipped
+
+
 def build_pack(answers, tags, who=""):
     d = derive(answers)
     a = answers
@@ -825,6 +899,8 @@ def build_pack(answers, tags, who=""):
         plc["port"] = d["port"]
     if d["protocol"] == "mc":
         plc["transport"] = d["transport"]
+    if d["endpoint"]:
+        plc["endpoint"] = d["endpoint"]     # OPC UA: the on-prem agent connects to this address, not to ip:port
     if a.get("prefix"):
         plc["prefix"] = a["prefix"]
     for k in ("unit_id", "rack", "slot"):
@@ -874,8 +950,13 @@ def validate_pack(pack):
         p = f"machines[{mi}]"
         if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", str(m.get("machine_id", ""))):
             errs.append(f"{p}.machine_id: required (letters, digits, . _ -)")
-        if (m.get("plc") or {}).get("protocol") not in PROTOCOLS:
+        plc = m.get("plc") or {}
+        if plc.get("protocol") not in PROTOCOLS:
             errs.append(f"{p}.plc.protocol: one of {', '.join(PROTOCOLS)}")
+        if plc.get("protocol") == "opcua" and not re.fullmatch(r"opc\.tcp://\S{1,190}", str(plc.get("endpoint", ""))):
+            errs.append(f"{p}.plc.endpoint: an OPC UA pack needs the server address (opc.tcp://host:port)")
+        if plc.get("protocol") == "bacnet" and not plc.get("ip"):
+            errs.append(f"{p}.plc.ip: a BACnet pack needs the device's IP address")
         names = set()
         for ti, t in enumerate(m.get("tags") or []):
             tp = f"{p}.tags[{ti}]"

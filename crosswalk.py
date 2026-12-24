@@ -58,18 +58,67 @@ def words_to_byte_snapshot(protocol, words):
     return out
 
 
-def resolve_candidates(snapshot, known_value, tolerance=0.02):
+# The register type / area a word-addressed connection reads by default in the Resolve window. Modbus only knows
+# holding / input / coil (the driver refuses anything else), so "D" would find nothing on a Modbus connection.
+DEFAULT_AREA = {"s7comm": "DB1", "mc_protocol_3e": "D", "modbus_tcp": "holding", "modbus_rtu": "holding"}
+MODBUS_AREAS = ("holding", "input", "coil")
+
+
+def physical_address(protocol, byte_addr):
+    """A snapshot byte address back to the address a person types into the PLC tool. Siemens: the byte IS the address.
+    MC / Modbus: register n was stored at byte 2n (see `words_to_byte_snapshot`), so the register is byte // 2.
+    None for an odd byte on a word-addressed protocol: such a value straddles two registers and is not a real tag."""
+    if protocol == "s7comm" or protocol is None:
+        return byte_addr
+    return None if byte_addr % 2 else byte_addr // 2
+
+
+def resolve_candidates(snapshot, known_value, tolerance=0.02, protocol=None):
     """Every plausible register for one HMI/narrative reading, closest first -- see `value_finder.find_known_value`.
-    These are candidates to show a person, never a fact to save on their own."""
-    return value_finder.find_known_value(snapshot, known_value, tolerance)
+    These are candidates to show a person, never a fact to save on their own. With a word-addressed `protocol`
+    (MC / Modbus), candidates that start half-way into a register are dropped and each gets its real `register`."""
+    out = []
+    for c in value_finder.find_known_value(snapshot, known_value, tolerance):
+        reg = physical_address(protocol, c["addr"])
+        if reg is None:
+            continue
+        out.append(dict(c, register=reg))
+    return out
 
 
-def confirm_match(row, candidate, historian_tag, reviewed_by, evidence=None):
+def source_label(candidate, protocol=None, area=None):
+    """What the crosswalk saves as `source_register`: the physical address and the protocol's own area, e.g.
+    'holding 5 (u16/10)', 'D100 (f32)' or 'DB1.10 (u16/10)'. Without a protocol it stays the old byte form."""
+    if protocol is None:
+        return f"{candidate['addr']} ({candidate['encoding']})"
+    reg = candidate.get("register", physical_address(protocol, candidate["addr"]))
+    area = (area or DEFAULT_AREA.get(protocol, "")).strip()
+    if protocol == "s7comm":
+        where = f"{area}.{reg}" if area.upper().startswith("DB") else f"{area}{reg}"
+    elif protocol in ("modbus_tcp", "modbus_rtu"):
+        where = f"{area.lower()} {reg}"
+    else:
+        where = f"{area.upper()}{reg}"
+    return f"{where} ({candidate['encoding']})"
+
+
+def pair_problem(name_a, name_b):
+    """Why two tags cannot cross-check each other, or None. The same tag twice would compare a reading with itself and
+    'agree' every time, which is no corroboration at all."""
+    if not name_a or not name_b:
+        return "Pick the tag that reads each P&ID instrument."
+    if name_a == name_b:
+        return "Pick two different tags: one tag compared with itself always agrees, which proves nothing."
+    return None
+
+
+def confirm_match(row, candidate, historian_tag, reviewed_by, evidence=None, protocol=None, area=None):
     """A person picked one candidate (a dict from `resolve_candidates`) and is typing the historian tag that reads
     it. Confidence comes from the candidate's own closeness (`diff`), never copied from anything on the P&ID side
-    -- a drawing being hard to read and a tag match being uncertain are different kinds of doubt."""
+    -- a drawing being hard to read and a tag match being uncertain are different kinds of doubt.
+    Pass the connection's `protocol` and the `area` that was read, so the saved address is the physical one."""
     row["historian_tag"] = historian_tag
-    row["source_register"] = f"{candidate['addr']} ({candidate['encoding']})"
+    row["source_register"] = source_label(candidate, protocol, area)
     row["match_method"] = "engineer_confirmed"
     row["confidence"] = 1.0 if candidate["diff"] == 0 else max(0.0, 1.0 - min(candidate["diff"] / max(abs(candidate["value"]), 1.0), 1.0))
     row["evidence"] = evidence or f"value_finder match, diff {candidate['diff']:g}, confirmed by {reviewed_by}"
@@ -81,7 +130,10 @@ def verify_pair(row_a, row_b, cross_check_result):
     """`cross_check_result` is one row from `cross_check.compare_pair()` (or `compare_pairs`) over the two rows'
     historian tags. Agreement raises both rows' confidence above a lone engineer_confirmed match (two independent
     readings of the same real quantity agreeing is the strongest evidence this module can show); a disagreement
-    is a reason to look at the crosswalk itself, not at the PLC -- it is surfaced, never silently dropped."""
+    is a reason to look at the crosswalk itself, not at the PLC -- it is surfaced, never silently dropped.
+    Two rows read through the SAME historian tag are not independent, so their agreement raises nothing."""
+    if row_a is row_b or (row_a.get("historian_tag") and row_a.get("historian_tag") == row_b.get("historian_tag")):
+        return dict(cross_check_result, ok=None, reason="both rows use the same tag, so they cannot confirm each other")
     if cross_check_result["ok"] is True:
         for row in (row_a, row_b):
             row["confidence"] = max(row["confidence"], 0.95)

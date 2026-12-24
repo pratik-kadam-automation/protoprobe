@@ -314,3 +314,57 @@ class Transport(unittest.TestCase):
         self.assertEqual(pack["machines"][0]["plc"]["transport"], "udp")
         self.assertNotIn("local_ip", pack["questionnaire"], "the laptop's own address is not part of the pack")
         self.assertNotIn("plc_ip", pack["questionnaire"])
+
+
+class NamedPointPacks(unittest.TestCase):
+    """OPC UA and BACnet packs for the on-prem edge agent: the agent needs plc.endpoint (OPC UA) and the device IP (BACnet)."""
+    BASE = {"machine_id": "acme_m1", "machine_type": "general"}
+
+    def test_bacnet_is_a_plc_make(self):
+        q = next(q for q in cm.QUESTIONS if q.key == "plc_make")
+        self.assertIn("bacnet", [k for k, _ in q.choices])
+        self.assertEqual(cm.derive(dict(self.BASE, plc_make="bacnet", plc_ip="127.0.0.2"))["protocol"], "bacnet")
+
+    def test_opcua_pack_carries_the_endpoint_built_from_ip_and_port(self):
+        tags, _ = cm.named_point_tags("opcua", [{"name": "Speed", "node_id": "ns=2;s=Line.Speed"}])
+        pack = cm.build_pack(dict(self.BASE, plc_make="opcua", plc_ip="127.0.0.1"), tags)
+        self.assertEqual(pack["machines"][0]["plc"]["endpoint"], "opc.tcp://127.0.0.1:4840")
+        self.assertEqual(cm.validate_pack(pack), [])
+
+    def test_a_typed_endpoint_wins(self):
+        tags, _ = cm.named_point_tags("opcua", [{"name": "Speed", "node_id": "ns=2;s=Line.Speed"}])
+        a = dict(self.BASE, plc_make="opcua", plc_ip="127.0.0.1", opcua_endpoint="opc.tcp://127.0.0.1:4840/server/")
+        self.assertEqual(cm.build_pack(a, tags)["machines"][0]["plc"]["endpoint"], "opc.tcp://127.0.0.1:4840/server/")
+
+    def test_an_opcua_pack_without_endpoint_is_refused(self):
+        tags, _ = cm.named_point_tags("opcua", [{"name": "Speed", "node_id": "ns=2;s=Line.Speed"}])
+        pack = cm.build_pack(dict(self.BASE, plc_make="opcua"), tags)
+        self.assertTrue(any("endpoint" in e for e in cm.validate_pack(pack)))
+
+    def test_bacnet_tags_are_object_type_and_instance(self):
+        tags, skipped = cm.named_point_tags("bacnet_ip", [
+            {"name": "AHU temp", "object_type": "analogInput", "object_instance": "1", "multiplier": 0.1},
+            {"name": "Fan", "object_type": "binaryValue", "object_instance": "3"},
+            {"name": "Bad", "object_type": "analogInput", "object_instance": "x"}])
+        self.assertEqual([t["address"] for t in tags], ["analogInput:1", "binaryValue:3"])
+        self.assertEqual(tags[0]["name"], "AHU_temp")
+        self.assertEqual(tags[0]["scale"], 0.1)
+        self.assertEqual(tags[1]["datatype"], "bool")
+        self.assertEqual(skipped[0][0], "Bad")
+        pack = cm.build_pack(dict(self.BASE, plc_make="bacnet", plc_ip="127.0.0.2"), tags)
+        self.assertEqual(pack["machines"][0]["plc"]["port"], 47808)
+        self.assertEqual(cm.validate_pack(pack), [])
+
+    def test_tags_from_a_connection_are_unverified(self):
+        tags, _ = cm.named_point_tags("opcua", [{"name": "Speed", "node_id": "ns=2;s=Line.Speed"}])
+        self.assertEqual(tags[0]["confidence"], "unverified")
+        self.assertEqual(tags[0]["evidence"], [])
+
+    def test_role_guess_from_the_name(self):
+        roles = {n: cm.named_point_tags("opcua", [{"name": n, "node_id": "ns=2;s=X"}])[0][0]["role"]
+                 for n in ("Run", "Runtime_Hours", "Part_Count", "Temp")}
+        self.assertEqual(roles, {"Run": "state", "Runtime_Hours": "measurement", "Part_Count": "counter", "Temp": "measurement"})
+
+    def test_only_named_point_connections(self):
+        with self.assertRaises(ValueError):
+            cm.named_point_tags("modbus_tcp", [])
