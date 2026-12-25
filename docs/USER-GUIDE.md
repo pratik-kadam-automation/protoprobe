@@ -198,6 +198,8 @@ A guided wizard that finds each signal's address and proves it against the machi
 
 **Watch out:**
 - Practice mode uses a simulated PLC: it needs no hardware and is the safe way to learn the wizard.
+- OPC UA and BACnet have no memory to scan: add the connection on Connections, pick the points with Browse, then press Use a connection's tags on step 2. Those tags come in unverified: check each value against the HMI or BMS screen.
+- For OPC UA the pack carries the server address the on-prem agent connects to: the connection's endpoint, or opc.tcp://<PLC IP>:<port>. Type the full endpoint on step 1 if the server has a path.
 
 **Can I skip it?** Skip it if you only need to read values or diagnose a link.
 
@@ -325,7 +327,7 @@ Links a P&ID instrument tag (imported from a graph.json) to the register a conne
 
 **Steps:**
 1. Import P&ID graph.json: every tagged instrument becomes an unresolved row.
-2. Resolve selected: pick the connection, the area/start/count to read, and the value the HMI shows now. Read snapshot and search lists every address whose value could match.
+2. Resolve selected: pick the connection, the area/start/count to read (Modbus: holding or input registers), and the value the HMI shows now. Read snapshot and search lists every address whose value could match, as the real register number.
 3. Pick the right candidate and type the historian tag, then Confirm selected candidate.
 4. Verify pair (optional, once both rows have a historian tag and the matched registers are tags on a connection): reads both and flags a disagreement instead of trusting the match.
 5. Save crosswalk to keep the table; Load crosswalk to continue later.
@@ -333,6 +335,7 @@ Links a P&ID instrument tag (imported from a graph.json) to the register a conne
 **Watch out:**
 - A candidate is a proposal, never a fact: several unrelated bytes can land inside tolerance by accident. Confirm against the HMI.
 - Confidence comes from how closely the reading matched, never from how readable the drawing was -- those are different kinds of doubt.
+- Verify pair needs two different tags: one tag compared with itself always agrees, so it is refused.
 - This only reads the PLC once per search and once per verify: nothing is written (standing rule 5).
 
 **Can I skip it?** Optional: skip it if every tag name already matches between the drawing and the PLC.

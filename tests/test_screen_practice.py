@@ -167,3 +167,61 @@ class WizardFlow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+@unittest.skipIf(tk is None, "tkinter or display not available")
+class ConnectionTags(unittest.TestCase):
+    """OPC UA / BACnet: the tags come from a connection proved on the Connections screen, and the pack gets its endpoint."""
+
+    class Conn:
+        def __init__(self, name, protocol, interface, tags):
+            self.name, self.protocol, self.interface, self.tags = name, protocol, interface, tags
+
+    def make(self, conns):
+        from commissioning_screen import CommissioningScreen
+        app = type("App", (), {"connections": {c.name: c for c in conns}})()
+        s = CommissioningScreen(root, app=app)
+        s.sync = True
+        return s
+
+    def answer(self, s, **kw):
+        base = {"client": "acme", "machine_id": "acme_m1", "machine_type": "general", "gateway_id": "GW_ACME_001_000001", "deployment_id": "DP_ACME_001"}
+        base.update(kw)
+        for k, v in base.items():
+            s.answer_vars[k].set(v)
+        s._questions_done()
+        root.update()
+
+    def test_opcua_tags_and_the_proved_endpoint_reach_the_pack(self):
+        c = self.Conn("ua", "opcua", {"endpoint": "opc.tcp://127.0.0.1:4840/server/"}, [{"name": "Speed", "node_id": "ns=2;s=Line.Speed"}])
+        s = self.make([c])
+        self.answer(s, plc_make="opcua", plc_ip="127.0.0.1")
+        self.assertEqual(str(s.btn_conn_tags.cget("state")), "normal")
+        tags, skipped = s.use_connection_tags()
+        self.assertEqual(skipped, [])
+        pack = s.pack_dict()
+        self.assertEqual(pack["machines"][0]["plc"]["endpoint"], "opc.tcp://127.0.0.1:4840/server/")
+        self.assertEqual([t["address"] for t in pack["machines"][0]["tags"]], ["ns=2;s=Line.Speed"])
+        self.assertEqual(cm.validate_pack(pack), [])
+
+    def test_bacnet_takes_only_bacnet_connections(self):
+        b = self.Conn("bms", "bacnet_ip", {"device_ip": "127.0.0.2", "local_ip": "127.0.0.1"}, [{"name": "AHU temp", "object_type": "analogInput", "object_instance": "1"}])
+        u = self.Conn("ua", "opcua", {"endpoint": "opc.tcp://127.0.0.1:4840"}, [{"name": "Speed", "node_id": "ns=2;s=Speed"}])
+        s = self.make([b, u])
+        self.answer(s, plc_make="bacnet", plc_ip="127.0.0.2")
+        tags, _ = s.use_connection_tags("bms")
+        self.assertEqual([t["address"] for t in s.pack_dict()["machines"][0]["tags"]], ["analogInput:1"])
+
+    def test_bacnet_keeps_the_proved_port(self):
+        b = self.Conn("bms", "bacnet_ip", {"device_ip": "127.0.0.2", "local_ip": "127.0.0.1", "device_port": "47809"},
+                      [{"name": "AHU temp", "object_type": "analogInput", "object_instance": "1"}])
+        s = self.make([b])
+        self.answer(s, plc_make="bacnet", plc_ip="127.0.0.2")
+        s.use_connection_tags()
+        self.assertEqual(s.pack_dict()["machines"][0]["plc"]["port"], 47809)
+
+    def test_the_button_is_off_for_a_scanned_plc(self):
+        s = self.make([])
+        self.answer(s, plc_make="mitsubishi", plc_ip="127.0.0.1")
+        self.assertEqual(str(s.btn_conn_tags.cget("state")), "disabled")

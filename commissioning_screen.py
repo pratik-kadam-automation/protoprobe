@@ -242,6 +242,8 @@ class CommissioningScreen(ttk.Frame):
         self.btn_review = ttk.Button(bar, text="Next: review", command=self._to_review)
         self.btn_review.pack(side="right")
         ttk.Button(bar, text="Import tag list ...", command=self.import_tag_list).pack(side="left", padx=8)
+        self.btn_conn_tags = ttk.Button(bar, text="Use a connection's tags ...", command=self.use_connection_tags, state="disabled")
+        self.btn_conn_tags.pack(side="left", padx=8)
         self.status = ttk.Label(bar, text="", foreground=themes.colour("muted"))
         self.status.pack(side="left", padx=12)
 
@@ -252,10 +254,13 @@ class CommissioningScreen(ttk.Frame):
         self.mode = "search"
         self.signals = d["machine"]["signals"]
         self.chosen, self.cands, self.moments = {}, {}, []
+        self.point_tags = []
         proto = d["protocol"]
+        self.btn_conn_tags.configure(state="normal" if proto in ("opcua", "bacnet") else "disabled")
         if proto in ("opcua", "bacnet"):
-            self.r_info.configure(text="OPC UA and BACnet expose real tag names, so there is nothing to scan: use Connections > Browse to pick the nodes. "
-                                       "This wizard does not cover them yet; you can still answer the questions and keep notes.")
+            self.r_info.configure(text="OPC UA and BACnet expose real tag names, so there is nothing to scan. Add the connection on Connections, pick the "
+                                       "points with Browse and read them there, then press Use a connection's tags. Those tags come in as 'unverified' "
+                                       "(no HMI readings behind them): check each value against the HMI or the BMS screen before you leave site.")
         elif not self.regions:
             self.r_info.configure(text="No memory regions to read for this answer set.")
         self._render_grid()
@@ -604,6 +609,44 @@ class CommissioningScreen(ttk.Frame):
         return getattr(self, "engineer_var", tk.StringVar()).get().strip()
 
     # ---- review -------------------------------------------------------------------------------
+    def use_connection_tags(self, conn_name=None):
+        """OPC UA / BACnet: take the tags of a connection proved on the Connections screen into the pack (they carry no HMI evidence)."""
+        proto = cm.derive(self.answers)["protocol"]
+        want = {"opcua": "opcua", "bacnet": "bacnet_ip"}.get(proto)
+        if want is None:
+            messagebox.showinfo("Not for this PLC", "Only OPC UA and BACnet tags come from a connection; the other PLCs are found from readings.")
+            return None
+        conns = {c.name: c for c in getattr(self.app, "connections", {}).values() if c.protocol == want}
+        if not conns:
+            messagebox.showinfo("No connection yet", f"Add a {'OPC UA' if want == 'opcua' else 'BACnet/IP'} connection on Connections and pick its points with Browse first.")
+            return None
+        if conn_name is None:
+            if len(conns) == 1:
+                conn_name = next(iter(conns))
+            else:
+                from tkinter import simpledialog
+                conn_name = simpledialog.askstring("Which connection?", "Connection name (" + ", ".join(conns) + "):",
+                                                   initialvalue=next(iter(conns)), parent=self)
+                if not conn_name:
+                    return None
+        conn = conns.get(conn_name.strip())
+        if conn is None:
+            messagebox.showerror("No such connection", f"There is no {want} connection called {conn_name!r}.")
+            return None
+        tags, skipped = cm.named_point_tags(want, conn.tags)
+        iface = conn.interface or {}
+        if want == "opcua" and iface.get("endpoint") and not str(self.answers.get("opcua_endpoint", "")).strip():
+            self.answers["opcua_endpoint"] = str(iface["endpoint"]).strip()     # the address that was proved, not one rebuilt from ip:port
+        if want == "bacnet_ip" and iface.get("device_ip") and not str(self.answers.get("plc_ip", "")).strip():
+            self.answers["plc_ip"] = str(iface["device_ip"]).strip()
+        if want == "bacnet_ip" and str(iface.get("device_port", "")).strip() and not str(self.answers.get("plc_port", "")).strip():
+            self.answers["plc_port"] = str(iface["device_port"]).strip()      # the UDP port that was proved, not the 47808 default
+        self.point_tags = tags
+        msg = f"{len(tags)} tag(s) taken from {conn.name}" + (f", {len(skipped)} left out: " + "; ".join(f"{n}: {w}" for n, w in skipped[:3]) if skipped else "") + "."
+        self.status.configure(text=msg)
+        self.build_tags()
+        return tags, skipped
+
     def _build_review(self):
         ttk.Label(self.t_v, wraplength=980, foreground=themes.colour("muted"), justify="left",
                   text="Every tag with the evidence behind it. 'confirmed' = two fresh readings agreed with the HMI at least 30 s apart with different values; "
@@ -647,6 +690,7 @@ class CommissioningScreen(ttk.Frame):
                 address = cm.format_address(d["protocol"], cand.region, cand.addr, cand.datatype)
                 tag = cm.make_tag(s, address, cand.datatype, cand.byte_order if cand.datatype.endswith("32") else "", cand.scale, ev, name=name)
             tags.append(tag)
+        tags += [dict(t) for t in getattr(self, "point_tags", [])]
         self.tags = tags
         for i in self.tree.get_children():
             self.tree.delete(i)
