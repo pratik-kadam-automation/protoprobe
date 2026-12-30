@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PLC connection guide: Siemens and Mitsubishi over Ethernet</title>
+<style>
+  body { font: 15px/1.5 "Segoe UI", Arial, sans-serif; color: #1b2430; background: #fff; max-width: 900px; margin: 0 auto; padding: 20px; }
+  h1 { font-size: 24px; margin-bottom: 4px; } h2 { font-size: 19px; margin-top: 34px; border-bottom: 2px solid #1f6f78; padding-bottom: 4px; }
+  h3 { font-size: 16px; margin-bottom: 6px; }
+  .note { background: #fff6da; border-left: 4px solid #d99a00; padding: 8px 12px; }
+  table { border-collapse: collapse; width: 100%; } td, th { border: 1px solid #c8d0d8; padding: 6px 9px; vertical-align: top; text-align: left; }
+  th { background: #eef4f5; }
+  svg { width: 100%; height: auto; display: block; margin: 10px 0; }
+  svg text { font: 14px "Segoe UI", Arial, sans-serif; fill: #1b2430; }
+  .box { fill: #eef4f5; stroke: #1f6f78; stroke-width: 2; } .win { fill: #fff; stroke: #5b6b7a; } .bar { fill: #dfe6ec; stroke: #5b6b7a; }
+  .hl { fill: #fff0b8; stroke: #d99a00; stroke-width: 2; } .bad { fill: #fde7e4; stroke: #b3372b; stroke-width: 2; }
+  .wire { stroke: #1f6f78; stroke-width: 4; fill: none; } .arrow { stroke: #5b6b7a; stroke-width: 2; fill: none; marker-end: url(#a); }
+  @media print { h2 { break-after: avoid; } svg { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5b6b7a"/></marker></defs></svg>
+
+<h1>PLC connection guide: Siemens and Mitsubishi over Ethernet</h1>
+<p>For an engineer on site: check the wiring, then the PLC software, then find the step where the connection stops. ProtoProbe only reads; changing a PLC's settings or downloading to it is the PLC owner's decision and can stop the machine.</p>
+<p class="note">The pictures are simplified drawings, not screenshots, and menu names differ between software versions. These steps have <b>not</b> been tried on a real PLC with this guide. Serial links are not covered.</p>
+
+<h2>1. Wiring and IP address</h2>
+<svg viewBox="0 0 860 190" role="img" aria-label="Laptop connected through a switch to the PLC Ethernet port">
+  <rect class="box" x="10" y="40" width="220" height="90" rx="6"/><text x="28" y="68">Laptop (ProtoProbe)</text><text x="28" y="92">IP 192.168.1.50</text><text x="28" y="114">Mask 255.255.255.0</text>
+  <rect class="box" x="340" y="55" width="150" height="60" rx="6"/><text x="366" y="90">Switch (or direct)</text>
+  <rect class="box" x="600" y="40" width="240" height="90" rx="6"/><text x="618" y="68">PLC Ethernet port</text><text x="618" y="92">IP 192.168.1.10</text><text x="618" y="114">Link light on</text>
+  <path class="wire" d="M230 85H340M490 85H600"/>
+  <text x="10" y="165">Example addresses: the first three numbers match, the last one differs.</text>
+  <text x="10" y="185">No link light: cable, port or PLC power. A port marked PROFINET on a Siemens CPU is its Ethernet port.</text>
+</svg>
+
+<h2>2. Siemens S7 (TIA Portal)</h2>
+<svg viewBox="0 0 860 210" role="img" aria-label="CPU properties with PUT/GET permission ticked">
+  <rect class="win" x="10" y="10" width="840" height="190"/><rect class="bar" x="10" y="10" width="840" height="30"/><text x="22" y="30">Device configuration &gt; click the CPU &gt; Properties</text>
+  <rect class="bar" x="10" y="40" width="240" height="160"/><text x="22" y="68">General</text><text x="22" y="94">PROFINET interface</text><text x="22" y="120">Protection &amp; Security</text><text x="38" y="146">Connection mechanisms</text>
+  <rect class="hl" x="270" y="80" width="560" height="44"/><text x="284" y="107">[x] Permit access with PUT/GET communication from remote partner</text>
+  <text x="270" y="160">Then compile and download the hardware configuration (machine owner's permission).</text>
+</svg>
+<svg viewBox="0 0 860 150" role="img" aria-label="Data block attributes with optimized block access unticked">
+  <rect class="win" x="10" y="10" width="840" height="130"/><rect class="bar" x="10" y="10" width="840" height="30"/><text x="22" y="30">Each data block to be read &gt; right-click &gt; Properties &gt; Attributes</text>
+  <rect class="hl" x="30" y="58" width="380" height="40"/><text x="44" y="83">[ ] Optimized block access  (unticked)</text>
+  <text x="30" y="125">With it ticked there are no fixed addresses, so DB1.DBW0 cannot be read. I, Q and M are not affected.</text>
+</svg>
+<table>
+  <tr><th>PLC</th><th>Rack</th><th>Slot</th><th>Port</th></tr>
+  <tr><td>S7-1200, S7-1500</td><td>0</td><td>1</td><td>102 (fixed)</td></tr>
+  <tr><td>S7-300</td><td>0</td><td>2</td><td>102</td></tr>
+  <tr><td>S7-400</td><td>0</td><td>as in the hardware configuration (often 2 or 3)</td><td>102</td></tr>
+</table>
+
+<h2>3. Mitsubishi (MC protocol / SLMP)</h2>
+<h3>FX5U (GX Works3)</h3>
+<svg viewBox="0 0 860 230" role="img" aria-label="FX5U external device configuration with an SLMP connection">
+  <rect class="win" x="10" y="10" width="840" height="210"/><rect class="bar" x="10" y="10" width="840" height="30"/><text x="22" y="30">Parameter &gt; FX5UCPU &gt; Module Parameter &gt; Ethernet Port &gt; External Device Configuration</text>
+  <rect class="hl" x="30" y="60" width="370" height="100"/><text x="44" y="86">SLMP Connection Module</text><text x="44" y="112">Protocol: TCP (or UDP)</text><text x="44" y="138">Port No.: 5007</text>
+  <rect class="hl" x="430" y="60" width="390" height="44"/><text x="444" y="87">Communication data code: Binary</text>
+  <text x="30" y="192">Apply, Write to PLC, then power the PLC off and on.</text>
+</svg>
+<h3>Q series (GX Works2)</h3>
+<svg viewBox="0 0 860 210" role="img" aria-label="Q series open setting for MC protocol">
+  <rect class="win" x="10" y="10" width="840" height="190"/><rect class="bar" x="10" y="10" width="840" height="30"/><text x="22" y="30">PLC Parameter &gt; Built-in Ethernet Port Setting &gt; Open Setting</text>
+  <rect class="bar" x="30" y="58" width="800" height="30"/><text x="44" y="79">Protocol</text><text x="250" y="79">Open system</text><text x="520" y="79">Host station port No. (may be hex)</text>
+  <rect class="hl" x="30" y="88" width="800" height="34"/><text x="44" y="111">TCP or UDP</text><text x="250" y="111">MC Protocol</text><text x="520" y="111">1388 hex = 5000 decimal</text>
+  <text x="30" y="150">Data code: binary. Write the parameters, then power the PLC off and on.</text>
+  <text x="30" y="175">ProtoProbe wants the port in decimal, and the same TCP / UDP choice in the connection.</text>
+</svg>
+<p>Only a CPU with E or V in its name (for example Q03UDE, Q03UDV) has Ethernet built in; others need an Ethernet module. A part named like Q64PN is the power supply. There is no default port.</p>
+
+<h2>4. Where did it stop?</h2>
+<svg viewBox="0 0 860 470" role="img" aria-label="Flow of checks: link, ping, port, read">
+  <rect class="box" x="30" y="10" width="300" height="50" rx="6"/><text x="48" y="41">1. Link light on both ends?</text>
+  <rect class="box" x="30" y="130" width="300" height="50" rx="6"/><text x="48" y="161">2. PLC answers a ping?</text>
+  <rect class="box" x="30" y="250" width="300" height="50" rx="6"/><text x="48" y="281">3. Communication port answers?</text>
+  <rect class="box" x="30" y="370" width="300" height="50" rx="6"/><text x="48" y="401">4. A value reads?</text>
+  <path class="arrow" d="M180 60V128"/><path class="arrow" d="M180 180V248"/><path class="arrow" d="M180 300V368"/>
+  <text x="190" y="100">yes</text><text x="190" y="220">yes</text><text x="190" y="340">yes</text>
+  <path class="arrow" d="M330 35H448"/><path class="arrow" d="M330 155H448"/><path class="arrow" d="M330 275H448"/><path class="arrow" d="M330 395H448"/>
+  <text x="378" y="28">no</text><text x="378" y="148">no</text><text x="378" y="268">no</text><text x="378" y="388">no</text>
+  <rect class="bad" x="450" y="10" width="400" height="50" rx="6"/><text x="464" y="41">Cable, switch, PLC power, correct PLC port</text>
+  <rect class="bad" x="450" y="125" width="400" height="66" rx="6"/><text x="464" y="152">Laptop IP and mask, PLC IP, same network</text><text x="464" y="176">(some networks block ping: try step 3 anyway)</text>
+  <rect class="bad" x="450" y="245" width="400" height="66" rx="6"/><text x="464" y="272">Mitsubishi: open setting written? port? TCP/UDP?</text><text x="464" y="296">Siemens: port 102 blocked by a firewall?</text>
+  <rect class="bad" x="450" y="365" width="400" height="66" rx="6"/><text x="464" y="392">Siemens: rack/slot, PUT/GET, optimized DB, address</text><text x="464" y="416">Mitsubishi: device and number, data code binary</text>
+  <text x="30" y="455">In ProtoProbe: Connection doctor (Mitsubishi) and Capture traffic (both) show which step fails.</text>
+</svg>
+
+<h2>5. What the message means</h2>
+<table>
+  <tr><th>What you see</th><th>Likely reason</th><th>Check</th></tr>
+  <tr><td>no answer from the PLC (timeout)</td><td>Nothing came back</td><td>IP, subnet, cable, firewall; Mitsubishi port and TCP/UDP</td></tr>
+  <tr><td>connection refused</td><td>The PLC is there, nothing listens on that port</td><td>Port number; settings written and PLC restarted</td></tr>
+  <tr><td>the PLC's address cannot be reached</td><td>Laptop is in another network</td><td>Laptop IP and mask</td></tr>
+  <tr><td>Siemens: object does not exist</td><td>That data block is not in the PLC</td><td>DB number; was the program downloaded?</td></tr>
+  <tr><td>Siemens: invalid address / out of range</td><td>The address is past the end of the area, the DB is empty or optimized</td><td>Offset column of the DB; optimized block access</td></tr>
+  <tr><td>Siemens: connects, every read refused</td><td>Often PUT/GET not permitted</td><td>Section 2</td></tr>
+  <tr><td>MC protocol end code error</td><td>The PLC understood and refused: the connection itself works</td><td>Device letter and number; note the code and look it up in the PLC manual</td></tr>
+  <tr><td>A 32-bit whole number from Mitsubishi looks wrong</td><td>ProtoProbe has no low-word-first 32-bit integer type yet</td><td>Read the two words separately</td></tr>
+</table>
+
+<h2>6. Before you leave the site</h2>
+<p>Save the connection report (Help &gt; Open connection reports folder), note PLC model, software name and version, port, TCP or UDP, and what the message said.</p>
+<p>More settings by PLC brand, for HMI connections: <a href="https://docs.we-con.com.cn/xwiki/bin/view/PIStudio/PLC%20Protocol/">We-Con PIStudio PLC protocol pages</a> (a third-party vendor's site; check its values against your PLC).</p>
+</body>
+</html>

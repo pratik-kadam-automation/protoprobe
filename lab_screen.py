@@ -13,6 +13,7 @@ import lab_broker
 import lab_flow
 import lab_mqtt_view
 import lab_setup
+import lab_sims
 import lab_st
 import lab_window
 import prefs
@@ -104,6 +105,7 @@ class LabScreen(ttk.Frame):
         ttk.Label(sim, foreground=themes.colour("muted"), wraplength=1000, justify="left",
                   text="Same registers in every scenario: " + "; ".join(f"{n} ({'HR' if rt == 'holding' else 'IR'}{a}, {dt})" for n, rt, a, dt, _ in lab.SIM_TAGS) +
                        ". Add it as a connection, read it, build a flow on the Node-RED flow tab, then press 'Copy lab flow' there and import it into the lab Node-RED.").pack(anchor="w", padx=8, pady=(0, 6))
+        self.build_standins()
         mq = ttk.LabelFrame(self, text="MQTT check (listen; test message to this laptop only)")
         mq.pack(fill="x", padx=20, pady=4)
         m = ttk.Frame(mq)
@@ -359,6 +361,83 @@ class LabScreen(ttk.Frame):
             self.broker.stop()
             self.broker = None
         self.stop_sim()
+        for kind in list(self.standins):
+            self.stop_standin(kind)
+
+    # ---- Siemens and Mitsubishi stand-ins --------------------------------------------------------------------------------------
+    def build_standins(self):
+        self.standins, self.standin_rows = {}, {}
+        box = ttk.LabelFrame(self, text="Siemens and Mitsubishi stand-ins (Ethernet only, reads only)")
+        box.pack(fill="x", padx=20, pady=4)
+        for kind, (title, _, port) in lab_sims.KINDS.items():
+            row = ttk.Frame(box)
+            row.pack(fill="x", padx=8, pady=2)
+            ttk.Label(row, text=title, width=22).pack(side="left")
+            ttk.Label(row, text="Port:").pack(side="left")
+            var = tk.StringVar(value=str(port))
+            ttk.Entry(row, textvariable=var, width=7).pack(side="left", padx=4)
+            button = ttk.Button(row, text="Start", command=lambda k=kind: self.toggle_standin(k))
+            button.pack(side="left", padx=6)
+            ttk.Button(row, text="Add it as a connection", command=lambda k=kind: self.add_standin_connection(k)).pack(side="left", padx=2)
+            label = ttk.Label(row, text="stopped")
+            label.pack(side="left", padx=10)
+            self.standin_rows[kind] = {"port": var, "button": button, "label": label}
+        ttk.Label(box, foreground=themes.colour("muted"), wraplength=1000, justify="left",
+                  text="They follow the scenario chosen above, not a Structured Text program. SIMULATION: a read that works here does not prove "
+                       "a real PLC's settings (PUT/GET, optimized DB, rack/slot, Open settings). Serial links are not covered.").pack(anchor="w", padx=8, pady=(0, 4))
+
+    def toggle_standin(self, kind):
+        stand = self.standins.get(kind)
+        if stand and stand.running():
+            self.stop_standin(kind)
+            return None
+        title, cls, _ = lab_sims.KINDS[kind]
+        row = self.standin_rows[kind]
+        try:
+            port = int(row["port"].get())
+        except ValueError:
+            self.say("The port must be a number.")
+            return "bad port"
+        stand = cls(port)
+        stand.set_scenario(self.scenario_key())
+        try:
+            stand.start()
+        except OSError as exc:
+            self.say(f"Could not start the {title} stand-in on port {port}: {exc}. Try another port.")
+            return "busy"
+        self.standins[kind] = stand
+        row["button"].configure(text="Stop")
+        row["label"].configure(text=f"running on 127.0.0.1:{stand.port} (SIMULATION)", foreground=themes.colour("ok"))
+        self.say(f"{title} stand-in running on 127.0.0.1:{stand.port}. Reads only; the values are simulated.")
+        return None
+
+    def stop_standin(self, kind):
+        stand = self.standins.pop(kind, None)
+        if stand:
+            stand.stop()
+        row = self.standin_rows[kind]
+        row["button"].configure(text="Start")
+        row["label"].configure(text="stopped", foreground=themes.colour("muted"))
+
+    def add_standin_connection(self, kind):
+        import protoprobe
+        stand = self.standins.get(kind)
+        try:
+            port = stand.port if stand else int(self.standin_rows[kind]["port"].get())
+        except ValueError:
+            self.say("The port must be a number.")
+            return ""
+        protocol, plc_type, interface, tags = lab_sims.connection_spec(kind, port)
+        base = f"lab_{kind}"
+        name, n = base, 2
+        while name in self.app.connections:
+            name, n = f"{base}_{n}", n + 1
+        self.app.connections[name] = protoprobe.Connection(name, protocol, interface, plc_type)
+        self.app.connections[name].tags = tags
+        self.app.screens["connections"].refresh()
+        self.app.refresh_dashboard()
+        self.say(f"Connection '{name}' added (127.0.0.1:{port}, {len(tags)} simulated tags). Start the stand-in, then Read a Value.")
+        return name
 
     # ---- simulated PLC --------------------------------------------------------------------------------------------------------
     def toggle_sim(self):
@@ -402,6 +481,8 @@ class LabScreen(ttk.Frame):
     def choose_scenario(self):
         key = self.scenario_key()
         self.scenario_note.configure(text=lab.SCENARIOS[key][1])
+        for stand in self.standins.values():
+            stand.set_scenario(key)
         if self.sim and self.sim.running():
             had_program = self.sim.program is not None
             self.sim.set_scenario(key)
