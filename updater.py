@@ -12,7 +12,7 @@ import re
 import sys
 import urllib.request
 
-OWNER_REPO = "pratik-kadam-automation/protoprobe"
+OWNER_REPO = "pratik-kadam-automation/protoprobe-releases"      # public, installers only: the source repository can be private
 LATEST_URL = f"https://api.github.com/repos/{OWNER_REPO}/releases/latest"
 _ALLOWED_HOSTS = ("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
 _SETUP_RE = re.compile(r"^ProtoProbe-Setup-(\d+)\.(\d+)\.(\d+)\.exe$")

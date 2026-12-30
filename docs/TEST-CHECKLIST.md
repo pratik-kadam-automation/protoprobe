@@ -52,6 +52,33 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 - [ ] Closing ProtoProbe stops what it started (check Task Manager).
 - [ ] Dashboard address: type it once in Send diagnostics or Node-RED flow; it is prefilled next time and on the other screen.
 
+## Connection reports (not released yet)
+- [ ] Read a Value that works, one that fails: both are in Help > Open connection reports folder, opened in Excel.
+- [ ] Start All with the PLC unplugged, then plugged in: one FAIL line, then one OK line, not one per poll.
+
+- [ ] Help > Send connection reports to my dashboard on the VPN: they appear in the dashboard's support reports; off the VPN they are sent later.
+
+- [ ] After `new-key`: the status bar says EVALUATION COPY; after `sign this --days 0` and a restart it is gone.
+
+- [ ] Without an admin licence, Win+Shift+S and a Teams screen share show no ProtoProbe window (main and a second window); with `--admin` they do.
+
+## Lab window (not released yet)
+- [ ] Node-RED row > Open window: one window, Editor tab works (drag a node, Deploy), /<name>/view updates.
+- [ ] Add an http in GET node and Deploy: a new tab appears within a few seconds; delete it: the tab goes.
+- [ ] Switching tabs keeps the editor as it was.
+
+## Standard flow in the lab (not released yet)
+- [ ] Empty lab folder: Start Node-RED: the standard flow is there, /demo/view shows the simulated values.
+- [ ] A lab that already has a flow: Start leaves it as it is; Load standard flow asks first and keeps a backup.
+- [ ] Edit CONFIG, Deploy, Export for M300: the file has your CONFIG, no PC TEST ONLY block, and warns about demo values.
+- [ ] Import the export on an M300 (not done yet).
+
+## MQTT viewer (not released yet)
+- [ ] Test lab > Open MQTT viewer > Connect to 127.0.0.1:1883, topic protoprobe-lab/#: messages are listed; clicking one shows the whole JSON.
+- [ ] Two or more topics: each is listed with a count; clicking one shows only its messages; "all topics" shows everything again.
+- [ ] Follow newest off: the chosen message stays on screen while new ones arrive.
+- [ ] A real broker with TLS certificates (read-only account, Client ID empty): connects and shows messages.
+
 ## Test lab, no installs (0.6.1)
 - [ ] With no Mosquitto: Start on the Mosquitto row (or just press "Send a test message and listen"): the log says the built-in broker runs and the test message is heard.
 - [ ] Node-RED row: Set up for me asks first, downloads, then Start: no black console window, and its page opens by itself in an app window.
@@ -65,6 +92,13 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 - [ ] Node-RED flow tab: **Suggest from names** fills run / count guesses (check each); the tick box "Keep data while the internet is down" asks the dashboard for the queue + drain nodes. **Needs the backend branch `flow-store-forward` merged and tagged**: before that the dashboard ignores the option.
 - [ ] Not tried on Windows or a real gateway.
 
+
+## Test lab scenarios and Structured Text (not released yet)
+- [ ] Pick each Scenario with the simulated PLC running and watch Live Values: furnace temperature climbs and falls, the counter goes back to 0, the line stops, and "PLC goes offline" shows read errors for 20 s then recovers.
+- [ ] Structured Text program... > Run: the variable table changes; Add it as a connection reads the same values. Stop holds them.
+- [ ] Type a mistake and press Run: the message names the line and nothing starts.
+- [ ] The window and the Test lab screen fit on the laptop display, including after maximising.
+- [ ] Packaged ProtoProbe.exe: the Test lab opens (the new module is inside).
 
 ## Installer components (0.6.5)
 - [ ] Run `ProtoProbe-Setup-0.6.5.exe`: a page asks Standard / With the Test lab add-ons / Custom. Standard installs only ProtoProbe (small, nothing else downloaded).

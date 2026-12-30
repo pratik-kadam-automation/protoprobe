@@ -27,7 +27,36 @@ A full-app start-up check under xvfb (every screen shows) was used by hand. `.gi
 
 ## How a release works
 Raise `APP_VERSION`, merge, then the owner pushes the tag (`git tag v0.3.1 && git push origin v0.3.1`). The *Release (Windows)* workflow runs the tests, builds `ProtoProbe.exe`, `plcread.exe`
-and the installer on a Windows runner and publishes the release. The tag must equal `v` + `APP_VERSION`. Builds are not code-signed (SmartScreen warns).
+and the installer on a Windows runner and publishes the release, here and in the public `protoprobe-releases` repository (secret
+`RELEASES_TOKEN`, a fine-grained token that expires: note the date). Installed copies from 0.7.0 look for updates only there. The tag must equal `v` + `APP_VERSION`. Builds are not code-signed (SmartScreen warns).
+
+## State on 2026-12-29
+- **0.7.0, preparing to make this repository private (not tagged):** `updater.py` reads `protoprobe-releases`; `release.yml` publishes to both. Make this repository private
+  only AFTER every installed copy has updated to 0.7.0 (older ones look here and would stop finding updates). Neither workflow step has run yet.
+- **Licence after a 15 day trial (not released, OFF until a key exists):** `app_licence.py` + `licence_key.py` (`PUBLIC_KEY` empty = nothing enforced). The owner runs
+  `python tools/licence_tool.py new-key` once (private key in his home folder, NEVER in the repo), commits the public key, and signs one file per PC
+  (`sign MACHINE-ID --days 90`; `sign this --days 0 --admin` for his own). Without an `admin` licence the Tk windows are excluded from screen capture
+  (`SetWindowDisplayAffinity`; not the browser windows such as the Lab window, not native message boxes; NOT seen with a real screenshot tool). A copy without a licence shows EVALUATION COPY in the status bar. Checked at start of the app and of `plcread`; a running session is not cut off. Not copy protection: the
+  source is public and copies already installed are unaffected. NOT tried in a packaged exe.
+- **Find my PLC tries more ports (not released).** Mitsubishi 1025, 4999, 5008, 5009 (SLMP probe), and `find_plc.OTHER_PORTS` names brands with no reader
+  (found, not readable). From the We-Con HMI protocol pages; Delta on port 201 deliberately left out. TCP connect only; NOT tried on any of these PLCs.
+- **Connection reports (not released):** `conn_report.py` writes, silently, one CSV per month to `reports/` beside the workspace: Read a Value, scans, DB discovery, live polling
+  changes, connection doctor and capture verdicts, success and failure, with connection settings (no passwords) and tag values from reads. Local only, nothing is sent.
+  Help > **Open connection reports folder**. Help > **Send connection reports to my dashboard** (off by default, asks once) posts new lines to the existing
+  `/api/support-reports` every 10 minutes; unsent lines are kept. No support code is stored. NOT tried against the real backend. It holds site IPs and values: never commit one. Find my PLC is not recorded.
+- **Lab window (not released):** `lab_window.py`. Node-RED's "Open window" (and the auto-open) shows one Edge / Chrome app window with tabs: the editor and each GET `http in` page of the
+  deployed flow, served by a read-only server on 127.0.0.1 (Host header checked). Also runs alone (`python lab_window.py`). No new dependency.
+- **Standard flow in the Test lab (not released):** `lab_flow.py`. An empty lab Node-RED gets the standard v4 flow set up for the SIMULATED PLC only; **Load standard flow...** replaces
+  an existing one after asking, keeping a backup; **Export for M300...** saves the standard flow with the lab's CONFIG (without the PC block) and CALC, with warnings. The standard
+  node bodies are still NOT in this repo: they are read from `nodered-gateway-reference` (sibling folder or a chosen file). Real-PLC mode is not built. Export NOT tried on an M300.
+- **MQTT viewer (not released):** Test lab > **Open MQTT viewer...** (`lab_mqtt_view.py`): subscribe-only client for any broker (user / password, TLS with CA and client
+  certificate files), topic list with counts, message list and full JSON view, last 500 messages (a topic's only message is kept), also runs alone (`python lab_mqtt_view.py`), nothing saved, random client ID unless typed. No publish on purpose. Tried against the
+  built-in broker on Windows only; NOT tried with TLS, a password or any real broker.
+- **Test lab scenarios, Structured Text, Node.js 12 pin (not released, no version change yet):** the simulated PLC has time-based scenarios with one register layout
+  (`lab.SCENARIOS`), and `lab_st.py` runs a small ST subset (IF, TON, CTU, BOOL / INT / REAL) behind the same read-only server. "Set up for me" and the installer
+  add-on now download **Node.js v12.22.12** (`lab_setup.NODE_VERSION`), not the newest long-term release: Node-RED 2.2.3 crashed at start on v26.15.1
+  (`util.log is not a function`). On Windows the PC's own node is no longer used for the lab's Node-RED. Node 12 no longer gets security fixes; the lab listens on 127.0.0.1 only.
+  Not built: ladder editor, OpenPLC (Windows setup and licence not checked). Not tried: the packaged exe, the installer, a real PLC or M300.
 
 ## State on 2026-12-24
 - **OPC UA / BACnet packs for the on-prem edge agent, and the three PR #65 review findings (branch `edge-agent-link`, version 0.6.32, 2026-12-24):**

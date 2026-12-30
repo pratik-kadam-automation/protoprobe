@@ -15,7 +15,10 @@ import arpscan
 import slmp_probe
 
 TCP_PORTS = (102, 502, 4840, 44818)
-MC_PORTS = (1388, 5000, 5001, 5002, 5003, 5004, 5005, 5006, 5007, 5010)
+MC_PORTS = (1025, 1388, 4999, 5000, 5001, 5002, 5003, 5004, 5005, 5006, 5007, 5008, 5009, 5010)
+# Ports ProtoProbe can find but has NO reader for (from the We-Con HMI protocol pages; TCP connect only, none tried on the real brand). The label is a hint.
+OTHER_PORTS = {2004: "LS XGK (FEnet)", 2404: "IEC 60870-5-104", 3004: "Hitachi EHV", 3005: "Hitachi EHV", 3006: "Hitachi EHV", 3007: "Hitachi EHV",
+               9600: "Omron FINS", 11740: "CODESYS V3", 12939: "Inovance H5U", 32769: "Panasonic FP (MEWTOCOL)", 33818: "We-Con LX6V", 48898: "Beckhoff TwinCAT"}
 EXTRA_SERVICES = (("http", 80, "HTTP"), ("https", 443, "HTTPS"), ("ftp", 21, "FTP"), ("ssh", 22, "SSH"), ("rdp", 3389, "RDP"), ("vnc", 5900, "VNC"))   # like a scanner's "Resources" tab
 SPEED_WORKERS = {1: 8, 2: 16, 3: 32, 4: 64, 5: 128}      # the "Scanning speed" slider: how many addresses are asked at the same time
 DEFAULT_OPTIONS = {"speed": 3, "accurate": False, "services": [], "custom_ports": "", "web_titles": False}
@@ -47,6 +50,14 @@ def suggest(ip, open_ports, slmp=None, vendor_hint=""):
     if 44818 in open_ports:
         out.append({"key": None, "protocol": None, "interface": {}, "title": "EtherNet/IP (Allen-Bradley / Rockwell style, port 44818)",
                     "why": "ProtoProbe has no reader for EtherNet/IP yet, so this device can be found but not read.", "can_add": False, "proven": False})
+    seen = {}
+    for p in open_ports:
+        if p in OTHER_PORTS:
+            seen.setdefault(OTHER_PORTS[p], p)                    # one line per brand, however many of its ports are open
+    for label, p in seen.items():
+        out.append({"key": None, "protocol": None, "interface": {}, "title": f"Maybe {label} (port {p} is open): found, not readable",
+                    "why": "ProtoProbe has no reader for this, so it can be found but not read. An open port is a hint, not proof of the brand: check the nameplate.",
+                    "can_add": False, "proven": False})
     if slmp:
         say = "the PLC answered and D0 is readable" if slmp["status"] == "ok" else f"the PLC speaks SLMP ({slmp['text']})"
         out.append({"key": "Q_TCP", "protocol": "mc_protocol_3e",
@@ -126,9 +137,9 @@ def scan(prefix, start, end, ping, tcp_open, read_arp, oui=None, probe=slmp_prob
             break
         say(f"Step 2 of 3: looking at {row['ip']} ({i} of {len(rows)})...")
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-            ports = list(TCP_PORTS) + list(MC_PORTS) + [p for p, _l in extra]
+            ports = list(TCP_PORTS) + list(MC_PORTS) + list(OTHER_PORTS) + [p for p, _l in extra]
             found = [p for p, ok in zip(ports, pool.map(lambda p: tcp_open(row["ip"], p), ports)) if ok]
-        opened = [p for p in found if p in TCP_PORTS or p in MC_PORTS]
+        opened = [p for p in found if p in TCP_PORTS or p in MC_PORTS or p in OTHER_PORTS]
         services = []
         for p, label in extra:
             if p in found:

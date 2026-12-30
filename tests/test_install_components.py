@@ -51,6 +51,9 @@ class Install(unittest.TestCase):
             red = os.path.join(base, "tools", "nodered", "node_modules", "node-red")
             os.makedirs(red)
             open(os.path.join(red, "red.js"), "w").close()
+            node = os.path.join(base, "tools", "node", "node-v12.22.12-win-x64")    # on Windows Node-RED counts only with the pinned Node.js
+            os.makedirs(node)
+            open(os.path.join(node, "node.exe"), "w").close()
             fake = FakeSetup()
             self.assertEqual(ic.install(["nodered"], base, lambda t: None, fake), {"nodered": "already there"})
             self.assertEqual(fake.calls, [])

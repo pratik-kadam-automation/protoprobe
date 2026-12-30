@@ -2,7 +2,7 @@
 broker or dashboard. Pure Python (no screens): lab_screen.py draws it.
 
 What is here: finding and starting local Node-RED (full palette), Mosquitto and Grafana when they are installed (ProtoProbe never installs anything); a simulated PLC (a Modbus
-TCP server on 127.0.0.1 that only answers reads); a "lab copy" of a Node-RED flow that cannot reach a real PLC or broker; and an MQTT listen / test-publish helper.
+TCP server on 127.0.0.1 that only answers reads, with time-based scenarios or a Structured Text program from lab_st.py behind its registers); a "lab copy" of a Node-RED flow that cannot reach a real PLC or broker; and an MQTT listen / test-publish helper.
 
 Rules (the owner's "no dummy values" rule): everything here is SIMULATION. The simulated values are never real. A lab copy of a flow is pointed at loopback only and is
 checked again before it is offered. A test message is published only to a broker on this laptop and only on a `protoprobe-lab/` topic; against any other broker the helper
@@ -211,6 +211,57 @@ def sim_registers(now, t0=0.0):
     return holding, inp
 
 
+# Scenarios: the same register layout as SIM_TAGS in every one, only the behaviour over time differs. name -> (title, what the registers do)
+SCENARIOS = {
+    "basic": ("Basic signals", "; ".join(f"{n}: {d}" for n, _, _, _, d in SIM_TAGS)),
+    "furnace": ("Furnace heat cycles", "90 s cycle: 10 s idle, 40 s heating to 1450, 20 s hold, 20 s cooling. Sim_Speed is the power in kW, Sim_PartCount counts finished "
+                                       "heats, Sim_Flow is cooling water, Sim_Running is 1 while heating or holding."),
+    "counter_reset": ("Counter that resets", "Sim_PartCount counts up once a second and goes back to 0 every 30 s. The other registers as in Basic signals."),
+    "line_stops": ("Line speed with stops", "60 s cycle: 45 s running (Sim_Speed climbs to 600), 15 s stopped (Sim_Speed and Sim_Flow 0). Sim_PartCount only counts while running."),
+    "offline": ("PLC goes offline", "Basic signals for 40 s, then 20 s with no answer at all (a client sees timeouts)."),
+}
+
+
+def _layout(speed, temp, count, flow, running):
+    """The one register layout: -> ({holding address: word}, {input address: word})."""
+    count = int(count) & 0xFFFFFFFF
+    hi, lo = struct.unpack(">HH", struct.pack(">f", flow))
+    return ({0: int(speed) & 0xFFFF, 1: int(temp) & 0xFFFF, 2: (count >> 16) & 0xFFFF, 3: count & 0xFFFF, 4: lo, 5: hi},     # float32_le: low word first
+            {0: 1 if running else 0})
+
+
+def scenario_registers(name, t):
+    """The registers of scenario `name`, `t` seconds after it was chosen. Pure, so tests can check exact values."""
+    if name in ("basic", "offline"):
+        return sim_registers(t)
+    if name == "counter_reset":
+        holding, inp = sim_registers(t)
+        holding[2], holding[3] = 0, int(t % 30)
+        return holding, inp
+    if name == "furnace":
+        ph = t % 90
+        if ph < 10:
+            power, temp = 20, 40
+        elif ph < 50:
+            power, temp = 900, 40 + 1410 * (ph - 10) / 40
+        elif ph < 70:
+            power, temp = 400, 1450
+        else:
+            power, temp = 0, 1450 - 1410 * (ph - 70) / 20
+        return _layout(power, round(temp), (t + 20) // 90, 8.0 if temp > 500 else 2.0, 10 <= ph < 70)
+    if name == "line_stops":
+        ph = t % 60
+        running = ph < 45
+        run_seconds = (t // 60) * 45 + min(ph, 45)
+        return _layout(min(600, 120 * ph) if running else 0, 55 if running else 45, run_seconds // 2, 6.0 if running else 0.0, running)
+    raise ValueError(f"unknown scenario {name!r}")
+
+
+def scenario_online(name, t):
+    """False while the scenario's PLC is silent."""
+    return name != "offline" or (t % 60) < 40
+
+
 class SimPLC:
     """A Modbus TCP server on 127.0.0.1 for practice. It ONLY answers reads (function 3 and 4); anything else gets the 'illegal function' exception. Every answer is a
     simulated value."""
@@ -221,6 +272,8 @@ class SimPLC:
         self.stop_flag = False
         self.thread = None
         self.requests = 0
+        self.scenario = "basic"
+        self.program = None                                               # a lab_st.Runner: while set, its variables are the registers
 
     def start(self):
         self.srv = socket.socket()
@@ -255,17 +308,33 @@ class SimPLC:
                 return
             threading.Thread(target=self._serve, args=(c,), daemon=True).start()
 
+    def set_scenario(self, name):
+        """Switch to a time-based scenario (from its start). Ends a program that was running."""
+        if name not in SCENARIOS:
+            raise ValueError(f"unknown scenario {name!r}")
+        self.use_program(None)
+        self.scenario, self.t0 = name, self.clock()
+
+    def use_program(self, runner):
+        """Serve a program's variables instead of the scenario (None: back to the scenario). Clients can still only read."""
+        old, self.program = self.program, runner
+        if old is not None and old is not runner:
+            old.stop()
+
     def answer(self, frame):
-        """One MBAP request -> the reply bytes (or None to stay silent for another unit)."""
+        """One MBAP request -> the reply bytes (or None to stay silent: another unit, or a scenario that is offline)."""
         tid, _pid, _ln, unit, fn = struct.unpack(">HHHBB", frame[:8])
         if unit != self.unit:
+            return None
+        program, t = self.program, self.clock() - self.t0
+        if program is None and not scenario_online(self.scenario, t):
             return None
         if fn not in (3, 4):
             return struct.pack(">HHHBBB", tid, 0, 3, unit, fn | 0x80, 1)
         start, count = struct.unpack(">HH", frame[8:12])
         if count < 1 or count > 125:
             return struct.pack(">HHHBBB", tid, 0, 3, unit, fn | 0x80, 3)
-        holding, inp = sim_registers(self.clock(), self.t0)
+        holding, inp = program.registers() if program is not None else scenario_registers(self.scenario, t)
         table = holding if fn == 3 else inp
         words = [table.get(start + i, 0) for i in range(count)]
         pdu = bytes((fn, count * 2)) + b"".join(struct.pack(">H", w) for w in words)
@@ -299,9 +368,10 @@ class SimPLC:
                 pass
 
 
-def sim_connection_spec(port=SIM_PORT):
-    """(interface dict, tags) for a ProtoProbe Modbus TCP connection to the simulated PLC."""
-    tags = [{"name": n, "address": int(a), "register_type": rt, "data_type": dt, "multiplier": 1.0, "offset": 0.0, "mqtt_key": n} for n, rt, a, dt, _ in SIM_TAGS]
+def sim_connection_spec(port=SIM_PORT, sim_tags=None):
+    """(interface dict, tags) for a ProtoProbe Modbus TCP connection to the simulated PLC. sim_tags: like SIM_TAGS (a program's variables), default SIM_TAGS."""
+    tags = [{"name": n, "address": int(a), "register_type": rt, "data_type": dt, "multiplier": 1.0, "offset": 0.0, "mqtt_key": n}
+            for n, rt, a, dt, _ in (SIM_TAGS if sim_tags is None else sim_tags)]
     return {"ip": "127.0.0.1", "port": port, "unit_id": 1}, tags
 
 
