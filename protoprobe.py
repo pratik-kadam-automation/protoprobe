@@ -1778,6 +1778,9 @@ class ConnectionsScreen(ttk.Frame):
                 return
 
             if existing:
+                # an S7 port other than 102 has no field (only the Test lab's stand-in uses one): keep it when the connection is edited
+                if protocol_key == "s7comm" == existing.protocol and existing.interface.get("port"):
+                    interface["port"] = existing.interface["port"]
                 existing.protocol = protocol_key
                 existing.interface = interface
                 existing.plc_type = chosen_type

@@ -250,6 +250,7 @@ A practice area on THIS laptop only: start a full Node-RED (any node, dashboards
 7. Open MQTT viewer to read every message in full: it connects to any broker (user, password and TLS certificate files if it needs them), lists every topic it heard with a count (click one to see only that topic), and shows the message you click. It only listens.
 8. Pick a Scenario for the simulated PLC (furnace heat cycles, a counter that resets, line stops, PLC offline): the registers stay the same, only the values behave differently.
 9. Structured Text program: type a small program, press Run, and the simulated PLC serves its variables (AT %MW0 is holding register 0). Stop holds the last values. The text is not saved when ProtoProbe closes.
+10. Siemens and Mitsubishi stand-ins: press Start, then Add it as a connection, and read it like a real PLC (S7 on port 102; MC protocol on port 5007, TCP or UDP). They follow the chosen Scenario and only answer reads. If a port is in use, type another one.
 
 **Watch out:**
 - Everything here is SIMULATION: the values are made up and must never be mistaken for a real reading.
@@ -258,6 +259,7 @@ A practice area on THIS laptop only: start a full Node-RED (any node, dashboards
 - Use a client ID that no real gateway uses: lab client IDs are random and start with protoprobe-lab-.
 - In the MQTT viewer leave Client ID empty on a live system: connecting with a device's ID disconnects that device.
 - The Structured Text runtime is a small practice subset, not a PLC: a program that runs here is not proven on a real controller.
+- A stand-in that reads does not prove the real PLC will: PUT/GET permission, optimized DB access, rack/slot and the Open settings in GX Works are not simulated. Serial links are not covered.
 
 **Can I skip it?** Optional. Skip it when you are on site with the real machine.
 

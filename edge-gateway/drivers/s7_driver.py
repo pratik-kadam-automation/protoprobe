@@ -67,9 +67,10 @@ class S7Driver(BaseDriver):
         loop = asyncio.get_event_loop()
         self.client = snap7.client.Client()
         # snap7 calls are blocking C calls -- run off the event loop thread
-        await loop.run_in_executor(
-            None, self.client.connect, iface["ip"], iface["rack"], iface["slot"]
-        )
+        address = [iface["ip"], iface["rack"], iface["slot"]]
+        if iface.get("port"):                       # only the Test lab's stand-in on another port; a real PLC is always 102
+            address.append(int(iface["port"]))
+        await loop.run_in_executor(None, self.client.connect, *address)
         self.connected = self.client.get_connected()
         if not self.connected:
             raise ConnectionError(f"[{self.group_id}] S7 connect failed")

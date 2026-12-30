@@ -100,6 +100,12 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 - [ ] The window and the Test lab screen fit on the laptop display, including after maximising.
 - [ ] Packaged ProtoProbe.exe: the Test lab opens (the new module is inside).
 
+## Siemens and Mitsubishi stand-ins (not released yet)
+- [ ] Test lab > Siemens S7 > Start > Add it as a connection > Read a Value: the values move. If port 102 is in use (TIA Portal installed), type 1102 and start again.
+- [ ] Same for Mitsubishi MC; then edit the connection to transport udp and read again.
+- [ ] Change the Scenario while both run: their values follow it.
+- [ ] Packaged ProtoProbe.exe: the Siemens stand-in starts (the python-snap7 server is inside).
+
 ## Installer components (0.6.5)
 - [ ] Run `ProtoProbe-Setup-0.6.5.exe`: a page asks Standard / With the Test lab add-ons / Custom. Standard installs only ProtoProbe (small, nothing else downloaded).
 - [ ] Choose the Test lab add-ons: after copying, the install shows "Downloading and setting up Node-RED..." (a few minutes), (Grafana is no longer fetched by the installer; use Test lab > Set up for me). No window pops up, no administrator prompt. Look at `%APPDATA%\ProtoProbe\lab\install-components.log` for what happened.

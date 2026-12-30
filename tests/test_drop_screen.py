@@ -42,7 +42,7 @@ class DropScreen(unittest.TestCase):
         self.tk._default_root = self._saved_root
         self.tmp.cleanup()
 
-    def pump(self, until, seconds=8):
+    def pump(self, until, seconds=30):                 # 8 s was too short once on a loaded Windows release runner
         end = time.time() + seconds
         while time.time() < end and not until():
             self.app.update()
