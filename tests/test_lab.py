@@ -349,7 +349,7 @@ class Screen(unittest.TestCase):
             scr._tick()
         finally:
             lab.port_open = real
-        self.assertEqual(opened, ["http://127.0.0.1:1880"])                  # once only
+        self.assertEqual(opened, [scr.tabs_window.start()])                  # once only: the Lab window
 
     def test_simulated_plc_becomes_a_connection_that_reads(self):
         scr = self.app.screens["lab"]

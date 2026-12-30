@@ -350,7 +350,7 @@ class FindPlcWindow(tk.Toplevel):
             return
         d, slmp = value
         if not slmp:
-            self.status.configure(text=f"{d['ip']} did not answer Mitsubishi SLMP on UDP or TCP ports 5000 to 5010 or 1388. If it is a Mitsubishi PLC, "
+            self.status.configure(text=f"{d['ip']} did not answer Mitsubishi SLMP on UDP or TCP ports 5000 to 5010, 1025, 1388 or 4999. If it is a Mitsubishi PLC, "
                                        "write the Open settings to it and power-cycle it (see Help).", foreground=themes.colour("warn"))
             self.mitsu_btn.configure(state="normal")
             return

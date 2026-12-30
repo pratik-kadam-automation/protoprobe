@@ -35,7 +35,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.6.32"
+APP_VERSION = "0.7.0"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -62,6 +62,7 @@ import gateway_guide_ui
 import update_ui
 import find_plc
 import find_plc_ui
+import support_send
 import support_ui
 import updater
 import s7_address
@@ -72,6 +73,7 @@ import output_json
 import data_estimate
 import tag_import
 import workspace
+import app_licence
 import arpscan
 import netcheck
 import modbus_scan
@@ -79,6 +81,7 @@ import evidence
 import help_content
 import help_ui
 import prefs
+import conn_report
 import diagnostics
 import ui_style
 import themes
@@ -353,7 +356,9 @@ def read_tags_once(conn, tags, driver_factory=None):
         values = asyncio.run(run())
     except Exception as exc:
         reason = explain_exception(exc, conn.protocol, ip=conn.interface.get("ip"))
-        return {t["name"]: (None, reason) for t in tags}
+        failed = {t["name"]: (None, reason) for t in tags}
+        conn_report.read_result(conn.name, conn.protocol, conn.interface, tags, failed)
+        return failed
     finally:
         for lg in loggers:
             lg.removeHandler(collector)
@@ -361,6 +366,7 @@ def read_tags_once(conn, tags, driver_factory=None):
     result = {t["name"]: ((values[t["name"]], None) if t["name"] in values else (None, collector.errors.get(t["name"]) or fallback)) for t in tags}
     if any(err is None for _, err in result.values()):
         READS_OK["seen"] = True                      # the Start here list on the Dashboard ticks "read one value"
+    conn_report.read_result(conn.name, conn.protocol, conn.interface, tags, result)
     return result
 
 
@@ -475,8 +481,11 @@ def run_db_discovery(conn, max_db, out_queue):
     try:
         dbs = discover_db_numbers_sync(conn, max_db, out_queue, errs)
     except Exception as exc:
-        out_queue.put(("db_discovery_error", explain_exception(exc, "s7comm", ip=conn.interface.get("ip"))))
+        reason = explain_exception(exc, "s7comm", ip=conn.interface.get("ip"))
+        conn_report.record("FAIL", "discover DBs", getattr(conn, "name", ""), getattr(conn, "protocol", ""), conn.interface, reason)
+        out_queue.put(("db_discovery_error", reason))
         return
+    conn_report.record("OK" if dbs else "FAIL", "discover DBs", getattr(conn, "name", ""), getattr(conn, "protocol", ""), conn.interface, "DBs found: %s; %s" % (dbs, errs[:3]))
     out_queue.put(("db_discovery_done", (dbs, errs)))
 
 
@@ -790,13 +799,18 @@ def run_range_scan(conn, protocol, tags, num_snapshots, delay_s, job_label, out_
     try:
         snapshots = asyncio.run(run_scan())
     except Exception as e:
-        out_queue.put(("status", f"[{job_label}] failed: {explain_exception(e, protocol, ip=conn.interface.get('ip'))}"))
+        reason = explain_exception(e, protocol, ip=conn.interface.get('ip'))
+        conn_report.record("FAIL", "scan " + job_label, conn.name, protocol, conn.interface, reason)
+        out_queue.put(("status", f"[{job_label}] failed: {reason}"))
         return
     finally:
         for lg in loggers:
             lg.removeHandler(collector)
     if collector.counts:
         out_queue.put(("status", f"[{job_label}] {sum(collector.counts.values())} reads failed; most common: {collector.top()}"))
+    got = sum(1 for t in scan_tags if any(t["name"] in snap for snap in snapshots))
+    conn_report.record("OK" if got == len(scan_tags) else "PARTLY" if got else "FAIL", "scan " + job_label, conn.name, protocol, conn.interface,
+                       "%d of %d addresses answered%s" % (got, len(scan_tags), "; most common failure: %s" % collector.top() if collector.counts else ""))
 
     results = []
     for tag in scan_tags:
@@ -2571,6 +2585,8 @@ class ConnectionsScreen(ttk.Frame):
             analysis_box.delete("1.0", "end")
             lines = capture.analyze(cap.packets, cap.local_ip, ip) if state["mode"] == "plc" else capture.conversations(cap.packets, cap.local_ip) + [""] + capture.tcp_health(cap.packets)
             analysis_box.insert("end", "\n".join(lines))
+            if state["mode"] == "plc":
+                conn_report.record("INFO", "capture verdict", ip, "", None, "\n".join(lines))
             counter.configure(text=f"{len(cap.packets)} packet(s) captured")
             state["done"] = cap
 
@@ -2816,6 +2832,7 @@ class ConnectionsScreen(ttk.Frame):
                 result = doctor.run(ip, conn.interface.get("port") if isinstance(conn.interface.get("port"), int) else None,
                                     conn.interface.get("transport", "tcp"))
                 text = doctor.report(result, ip)
+                conn_report.record("INFO", "connection doctor", conn.name, conn.protocol, conn.interface, text)
             except Exception as exc:              # never leave the window on "Running..."
                 text = f"The doctor could not finish: {explain_exception(exc)}"
             win.after(0, lambda: show(text))
@@ -5601,6 +5618,9 @@ class App(tk.Tk):
         help_menu.add_command(label="Gateway setup guide...", command=self.show_gateway_guide)
         help_menu.add_separator()
         help_menu.add_command(label="Check for updates...", command=self.check_for_updates)
+        help_menu.add_command(label="Open connection reports folder", command=self.open_reports)
+        self.send_reports_var = tk.BooleanVar(master=self, value=False)
+        help_menu.add_checkbutton(label="Send connection reports to my dashboard", variable=self.send_reports_var, command=self.toggle_send_reports)
         help_menu.add_command(label="Export diagnostics...", command=self.export_diagnostics)
         help_menu.add_command(label="Send diagnostics to the dashboard...", command=self.send_diagnostics)
         help_menu.add_separator()
@@ -5715,6 +5735,11 @@ class App(tk.Tk):
             self.status_labels[key] = lbl
         ttk.Label(bar, text=f"{APP_NAME} v{APP_VERSION}", font=(ui_style.FONT, 8), foreground=themes.colour("muted")).pack(side="right", padx=10)
         help_ui.Tooltip(self.read_only_badge, "ProtoProbe only reads from PLCs. It never writes a value.")
+
+    def show_evaluation(self, text):
+        """The corner mark of a copy without a licence file (needs no network)."""
+        tk.Label(self.read_only_badge.master, text=" %s " % text, background=themes.colour("warn"), foreground="#000000",
+                 font=(ui_style.FONT, 8, "bold")).pack(side="right", padx=4, pady=3)
 
     def _build_shell(self):
         self._build_status_bar()
@@ -5959,7 +5984,10 @@ class App(tk.Tk):
     def enable_workspace(self, path=None):
         """Remember connections and tags between sessions: load the saved file now, save changes every few seconds and when the window closes."""
         self.workspace_file = path or workspace.default_path()
+        conn_report.start(self.workspace_file)
         self.prefs_path = prefs.path_for(self.workspace_file)
+        self.send_reports_var.set(prefs.load(self.prefs_path)["send_reports"])
+        self.after(60 * 1000, self._send_reports_tick)
         self.screens["guided"].attach(os.path.join(os.path.dirname(self.workspace_file), "guided.json"))   # progress is remembered next to the workspace
         saved_prefs = prefs.load(self.prefs_path)
         saved = saved_prefs.get("palette")
@@ -6053,6 +6081,86 @@ class App(tk.Tk):
         thread.start()
         return True
 
+    def _report_polling(self, conn):
+        """Live reading: a line in the connection report each time it changes between working, partly working and not working."""
+        colour, text = connection_health(conn.status, conn.health, len(conn.tags))
+        result = {"green": "OK", "red": "FAIL"}.get(colour, "PARTLY")
+        if colour == "grey" or (colour == "amber" and not (conn.health or {}).get("bad")):
+            return                                                    # not reading, or still connecting: nothing to say yet
+        bad = (conn.health or {}).get("bad", {}) if colour != "green" else {}
+        detail = text + "".join("; %s: %s" % kv for kv in sorted(bad.items())[:10])
+        if colour == "green":
+            detail += "; tags: " + ", ".join(t["name"] for t in conn.tags)
+        conn_report.record(result, "polling", conn.name, conn.protocol, conn.interface, detail, key=result if colour == "green" else detail)
+
+    def toggle_send_reports(self):
+        """Off unless switched on here. Asks first, and says once whether the first send worked; after that it is silent."""
+        on = self.send_reports_var.get()
+        where = getattr(self, "prefs_path", None)
+        if not where:
+            self.send_reports_var.set(False)
+            messagebox.showinfo("Connection reports", "Sending needs the workspace to be in use.")
+            return
+        data = prefs.load(where)
+        if on:
+            address = simpledialog.askstring("Send connection reports", "Dashboard address (for example http://<server>:3000).\n\nSent from now on, without asking again: "
+                                             "the connection reports, including PLC addresses, tag names and values read.", initialvalue=prefs.dashboard_default(where), parent=self)
+            try:
+                support_send.endpoint(address)
+            except ValueError as exc:
+                self.send_reports_var.set(False)
+                if address is not None:
+                    messagebox.showwarning("Connection reports", str(exc))
+                return
+            data["support_url"] = address.strip()
+        data["send_reports"] = on
+        prefs.save(where, data)
+        if on:
+            self._send_reports(tell=True)
+
+    def _send_reports(self, tell=False):
+        """One batch, on a thread (the network must not freeze the window). Failures are kept for the next try."""
+        where = getattr(self, "prefs_path", None)
+        data = prefs.load(where) if where else {}
+        if not data.get("send_reports"):
+            return
+        result = queue.Queue()
+
+        def work():
+            try:
+                result.put(("ok", conn_report.send_new(data["support_url"], APP_NAME, APP_VERSION)))
+            except Exception as exc:                  # never let a report get in the way
+                result.put(("no", str(exc)))
+
+        def look():
+            try:
+                kind, value = result.get_nowait()
+            except queue.Empty:
+                self.after(500, look)
+                return
+            if tell:
+                messagebox.showinfo("Connection reports", ("Sent %d line(s)." % value if value else "Switched on. Nothing to send yet.") if kind == "ok"
+                                    else "Switched on, but not sent yet: %s\n\nThey are kept and tried again every 10 minutes." % value)
+
+        threading.Thread(target=work, daemon=True).start()
+        if tell:
+            self.after(500, look)
+
+    def _send_reports_tick(self):
+        self._send_reports()
+        self.after(10 * 60 * 1000, self._send_reports_tick)          # the dashboard allows 10 an hour
+
+    def open_reports(self):
+        where = conn_report.folder()
+        if not where:
+            messagebox.showinfo("Connection reports", "Reports are written only when the workspace is in use.")
+            return
+        os.makedirs(where, exist_ok=True)
+        if hasattr(os, "startfile"):
+            os.startfile(where)
+        else:
+            messagebox.showinfo("Connection reports", where)
+
     def _poll_queue(self):
         """Drain everything the pollers queued, then redraw each screen ONCE (before, every message redrew the Live values table, the dashboard, Connections and OEE,
         so a busy poller made the window feel slow and a burst of messages piled up behind the redraws)."""
@@ -6064,11 +6172,13 @@ class App(tk.Tk):
                     name, status = data
                     if name in self.connections:
                         self.connections[name].status = status
+                        self._report_polling(self.connections[name])
                         dash = True
                 elif kind == "health":
                     name, report = data
                     if name in self.connections:
                         self.connections[name].health = report
+                        self._report_polling(self.connections[name])
                         conns = True
                 elif kind == "values":
                     name, values, ts = data
@@ -6198,6 +6308,9 @@ if __name__ == "__main__":
         sys.exit(install_components.main(sys.argv[2:]))
     app = App()
     app.enable_workspace()
+    if not app_licence.gate(app, os.path.dirname(app.workspace_file)):
+        app.destroy()
+        sys.exit(0)
     app.enable_autoscale()
     app.after(900, app.maybe_start_tour)
     app.enable_update_check(popup=lambda text: messagebox.askyesno("ProtoProbe update", text, parent=app))

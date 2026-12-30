@@ -2,9 +2,8 @@
 Everything goes into <workspace>/lab/tools, nothing is installed system-wide, nothing needs administrator rights, and the person is asked first (the screen shows what will
 be downloaded and from where). Downloads are checked against the publisher's own checksum and refused if it is missing or wrong. The network and the child programs are
 parameters, so the tests never touch either.
-Sources: Node.js from nodejs.org (its index.json and SHASUMS256.txt), Node-RED from the npm registry (npm install), Grafana OSS from dl.grafana.com (the .sha256 file beside the zip)."""
+Sources: Node.js (one pinned version, NODE_VERSION) from nodejs.org, checked against its SHASUMS256.txt, Node-RED from the npm registry (npm install), Grafana OSS from dl.grafana.com (the .sha256 file beside the zip)."""
 import hashlib
-import json
 import os
 import time
 import re
@@ -16,7 +15,7 @@ import zipfile
 
 GRAFANA_VERSION = "11.3.0"                       # a release number to be confirmed on the first real run (see CLAUDE.md)
 GRAFANA_URL = "https://dl.grafana.com/oss/release/grafana-%s.windows-amd64.zip"
-NODE_INDEX = "https://nodejs.org/dist/index.json"
+NODE_VERSION = "v12.22.12"           # the M300 runs Node.js 12; pinned because Node-RED 2.2.3 crashes at start on new releases (seen on v26.15.1: util.log is not a function)
 NODE_DIST = "https://nodejs.org/dist/%s/"
 NODERED_SPEC = "node-red@2.2.3"       # the version the owner saw on the M300 (menu: v2.2.3, 2026-12-05); a local test must behave like the gateway, so it is pinned, not "latest"
 ALLOWED_HOSTS = ("nodejs.org", "dl.grafana.com", "registry.npmjs.org")
@@ -97,29 +96,22 @@ def run_hidden(cmd, cwd, env=None, timeout=900):
 # ---- Node.js (Windows only: elsewhere the person's own node is used) -------------------------------------------------------------
 
 def lab_node(base):
-    d = os.path.join(tools_dir(base), "node")
-    for root, _dirs, files in os.walk(d):
-        if "node.exe" in files:
-            return os.path.join(root, "node.exe")
-    return ""
+    """The pinned node.exe in the lab folder, or "". Another version left by an earlier setup does not count."""
+    exe = os.path.join(tools_dir(base), "node", f"node-{NODE_VERSION}-win-x64", "node.exe")
+    return exe if os.path.exists(exe) else ""
 
 
 def setup_node(base, say=lambda t: None, fetch=get_bytes):
-    say("Looking up the current Node.js long-term-support release...")
+    say(f"Node.js {NODE_VERSION} (the version Node-RED 2.2.3 is used with on the M300)...")
+    name = f"node-{NODE_VERSION}-win-x64.zip"
     try:
-        index = json.loads(fetch(NODE_INDEX).decode("utf-8"))
+        sums = fetch(NODE_DIST % NODE_VERSION + "SHASUMS256.txt").decode("utf-8", "replace")
     except SetupError:
         raise
     except Exception as exc:
-        raise SetupError(f"could not read the Node.js release list: {getattr(exc, 'reason', exc)}") from None
-    pick = next((e for e in index if e.get("lts") and "win-x64-zip" in e.get("files", [])), None)
-    if not pick:
-        raise SetupError("no Windows Node.js release found in the list")
-    ver = pick["version"]
-    name = f"node-{ver}-win-x64.zip"
-    sums = fetch(NODE_DIST % ver + "SHASUMS256.txt").decode("utf-8", "replace")
+        raise SetupError(f"could not read the Node.js checksum file: {getattr(exc, 'reason', exc)}") from None
     dest = os.path.join(tools_dir(base), "downloads", name)
-    data = download(NODE_DIST % ver + name, dest, fetch, say)
+    data = download(NODE_DIST % NODE_VERSION + name, dest, fetch, say)
     try:
         check_sha256(data, sums, name)
     except SetupError:
@@ -136,8 +128,11 @@ def setup_node(base, say=lambda t: None, fetch=get_bytes):
 
 # ---- Node-RED ---------------------------------------------------------------------------------------------------------------------
 
-def lab_red_js(base):
+def lab_red_js(base, platform=None):
+    """The lab's Node-RED, or "". On Windows it counts only with the pinned Node.js beside it, so an earlier setup on a newer Node.js is offered again."""
     p = os.path.join(tools_dir(base), "nodered", "node_modules", "node-red", "red.js")
+    if (platform or sys.platform).startswith("win") and not lab_node(base):
+        return ""
     return p if os.path.exists(p) else ""
 
 
@@ -150,11 +145,12 @@ def npm_cli_for(node_exe):
 def setup_nodered(base, say=lambda t: None, fetch=get_bytes, run=run_hidden, which=shutil.which, platform=None):
     """-> the node program to start it with. Raises SetupError in words."""
     windows = (platform or sys.platform).startswith("win")
-    node = lab_node(base) or which("node") or ""
-    if not node:
-        if not windows:
+    if windows:                                       # never the PC's own node: it may be too new for Node-RED 2.2.3
+        node = lab_node(base) or setup_node(base, say, fetch)
+    else:
+        node = which("node") or ""
+        if not node:
             raise SetupError("Node.js is not installed. Install Node.js (nodejs.org) and press Set up again.")
-        node = setup_node(base, say, fetch)
     npm = npm_cli_for(node) or ([which("npm")] if which("npm") else None)
     if not npm:
         raise SetupError("npm was not found next to Node.js")
@@ -164,7 +160,7 @@ def setup_nodered(base, say=lambda t: None, fetch=get_bytes, run=run_hidden, whi
     env = dict(os.environ)
     env["PATH"] = os.path.dirname(node) + os.pathsep + env.get("PATH", "")
     code, tail = run(npm + ["install", "--prefix", prefix, "--no-audit", "--no-fund", "--loglevel=error", NODERED_SPEC], prefix, env)
-    if code != 0 or not lab_red_js(base):
+    if code != 0 or not lab_red_js(base, platform):
         raise SetupError("npm could not install Node-RED. Last output:\n" + tail.strip())
     return node
 

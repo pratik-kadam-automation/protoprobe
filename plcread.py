@@ -24,6 +24,7 @@ import io
 import json
 import math
 import re
+import os
 import sys
 import time
 
@@ -278,4 +279,9 @@ def main(argv=None, out=None, driver_factory=None):
 
 
 if __name__ == "__main__":
+    import app_licence
+    import workspace
+    licence = app_licence.Licence(os.path.dirname(workspace.default_path())).status()
+    if not licence["ok"]:
+        sys.exit(licence["message"] + " Open ProtoProbe to load it.")
     sys.exit(main())

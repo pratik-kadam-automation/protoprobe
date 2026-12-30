@@ -23,6 +23,16 @@ class Engine(unittest.TestCase):
     def run_scan(self, **kw):
         return fp.scan(NET, 1, 20, oui={}, **fake_net(**kw))
 
+    def test_brands_without_a_reader_are_named_once_and_cannot_be_added(self):
+        out = fp.suggest(f"{NET}.7", [9600, 3004, 3005])
+        self.assertEqual([x["title"] for x in out], ["Maybe Omron FINS (port 9600 is open): found, not readable",
+                                                     "Maybe Hitachi EHV (port 3004 is open): found, not readable"])
+        self.assertFalse(any(x["can_add"] or x["proven"] for x in out))
+        self.assertTrue({1025, 4999} <= set(fp.MC_PORTS))
+        self.assertNotIn(201, set(fp.OTHER_PORTS) | set(fp.MC_PORTS) | set(fp.TCP_PORTS))
+        r = self.run_scan(alive={f"{NET}.3"}, ports={f"{NET}.3": (48898,)})
+        self.assertEqual(r["devices"][0]["open_ports"], [48898])
+
     def test_a_siemens_a_modbus_and_a_silent_device(self):
         r = self.run_scan(alive={f"{NET}.5", f"{NET}.6", f"{NET}.7"}, ports={f"{NET}.5": (102,), f"{NET}.6": (502, 4840)})
         d = {x["ip"]: x for x in r["devices"]}

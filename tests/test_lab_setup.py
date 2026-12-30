@@ -1,7 +1,6 @@
 """'Set up for me' for the Test lab: checksums, safe unzip, the Node.js / Node-RED / Grafana steps with a fake network and fake child programs."""
 import hashlib
 import io
-import json
 import os
 import tempfile
 import unittest
@@ -46,13 +45,10 @@ class Checks(unittest.TestCase):
 
 class NodeAndRed(unittest.TestCase):
     def fake_net(self, node_zip):
-        name = "node-v22.1.0-win-x64.zip"
-        index = [{"version": "v23.0.0", "lts": False, "files": ["win-x64-zip"]}, {"version": "v22.1.0", "lts": "Jod", "files": ["win-x64-zip", "linux-x64"]}]
+        name = "node-v12.22.12-win-x64.zip"
         sums = f"{hashlib.sha256(node_zip).hexdigest()}  {name}\n"
 
         def fetch(url, timeout=30):
-            if url.endswith("index.json"):
-                return json.dumps(index).encode()
             if url.endswith("SHASUMS256.txt"):
                 return sums.encode()
             if url.endswith(name):
@@ -60,8 +56,8 @@ class NodeAndRed(unittest.TestCase):
             raise ls.SetupError("unexpected " + url)
         return fetch
 
-    def test_windows_without_node_downloads_the_lts_checks_and_unpacks_it(self):
-        z = make_zip({"node-v22.1.0-win-x64/node.exe": "MZ", "node-v22.1.0-win-x64/node_modules/npm/bin/npm-cli.js": "//"})
+    def test_windows_downloads_the_pinned_node_checks_and_unpacks_it(self):
+        z = make_zip({"node-v12.22.12-win-x64/node.exe": "MZ", "node-v12.22.12-win-x64/node_modules/npm/bin/npm-cli.js": "//"})
         with tempfile.TemporaryDirectory() as d:
             calls = []
 
@@ -71,16 +67,16 @@ class NodeAndRed(unittest.TestCase):
                 os.makedirs(red, exist_ok=True)
                 open(os.path.join(red, "red.js"), "w").close()
                 return 0, ""
-            node = ls.setup_nodered(d, fetch=self.fake_net(z), run=run, which=lambda n: None, platform="win32")
+            node = ls.setup_nodered(d, fetch=self.fake_net(z), run=run, which=lambda n: r"C:\nodejs\node.exe", platform="win32")   # the PC's own node is not used
             self.assertTrue(node.endswith("node.exe") and os.path.exists(node))
             self.assertEqual(calls[0][0], node)
             self.assertTrue(calls[0][1].endswith("npm-cli.js"))
             self.assertIn("node-red@2.2.3", calls[0])
-            self.assertTrue(ls.lab_red_js(d))
-            self.assertFalse(os.path.exists(os.path.join(d, "tools", "downloads", "node-v22.1.0-win-x64.zip")))   # the download is removed
+            self.assertTrue(ls.lab_red_js(d, "win32"))
+            self.assertFalse(os.path.exists(os.path.join(d, "tools", "downloads", "node-v12.22.12-win-x64.zip")))   # the download is removed
 
     def test_a_wrong_checksum_deletes_the_download_and_installs_nothing(self):
-        z = make_zip({"node-v22.1.0-win-x64/node.exe": "MZ"})
+        z = make_zip({"node-v12.22.12-win-x64/node.exe": "MZ"})
         net = self.fake_net(z)
 
         def tampered(url, timeout=30):
@@ -91,6 +87,15 @@ class NodeAndRed(unittest.TestCase):
             self.assertIn("checksum", str(cm.exception))
             self.assertFalse(ls.lab_node(d))
             self.assertEqual(os.listdir(os.path.join(d, "tools", "downloads")), [])
+
+    def test_a_newer_node_from_an_earlier_setup_does_not_count(self):
+        with tempfile.TemporaryDirectory() as d:
+            for rel in (("node", "node-v26.15.1-win-x64", "node.exe"), ("nodered", "node_modules", "node-red", "red.js")):
+                os.makedirs(os.path.join(d, "tools", *rel[:-1]))
+                open(os.path.join(d, "tools", *rel), "w").close()
+            self.assertEqual(ls.lab_node(d), "")
+            self.assertEqual(ls.lab_red_js(d, "win32"), "")                    # so Set up for me is offered again
+            self.assertTrue(ls.lab_red_js(d, "linux"))
 
     def test_elsewhere_without_node_says_to_install_it(self):
         with tempfile.TemporaryDirectory() as d:
