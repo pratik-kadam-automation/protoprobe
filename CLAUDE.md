@@ -34,7 +34,7 @@ and the installer on a Windows runner and publishes the release, here and in the
 - **Siemens and Mitsubishi stand-ins (not released):** `lab_sims.py`: S7 (python-snap7's server, every request except set-up and read refused) and MC/SLMP 3E binary (TCP and UDP, batch word read only), 127.0.0.1 only, following the Test lab scenarios. The S7 driver takes an optional `port` (only for the stand-in; no form field, kept when the connection is edited). Tried with the real drivers on Windows (`tests/test_lab_sims.py`); NOT tried in a packaged exe. No serial links.
 - **Connection guide:** `docs/plc-connection-guide.html` (offline page, own schematic drawings: wiring, TIA / GX Works settings, "where did it stop", messages). Not opened by the app. Its PLC steps are NOT tried on a real PLC.
 - **Gap found, not fixed:** there is no low-word-first 32-bit whole-number type (only `float32_le`), so a Mitsubishi 32-bit counter read as `int32` / `uint32` would have its words swapped. Not tried on a real PLC.
-- **0.7.0 release:** the first run failed publishing to `protoprobe-releases` (token permission); the re-run failed two `test_drop_screen` tests that passed before (8 s wait, now 30 s).
+- **Version 0.7.1 (not tagged yet)** replaces 0.7.0 for `protoprobe-releases`: the `v0.7.0` run failed publishing there (token permission), and both re-runs failed in `test_drop_screen` (8 s wait, now 30 s; the cause is a likely but unproven slow retry). `v0.7.0` files exist on this repository's releases only. Stand-ins above ship in 0.7.1.
 
 ## State on 2026-12-29
 - **0.7.0, preparing to make this repository private (not tagged):** `updater.py` reads `protoprobe-releases`; `release.yml` publishes to both. Make this repository private
