@@ -12,20 +12,22 @@ ProtoProbe only READS. Nothing in it writes a value to a PLC, and the Capture tr
 
 ## Overview
 
-### Dashboard
+### Home
 
-A one-page overview: your connections with their status, and the OEE estimate from the formula you set under OEE config.
+Carry on with the last machine, see every saved job with its step, proved tags and backup, and this laptop's state.
 
-**Use it:** Open it first to see what is connected and what to do next. The Start here list ticks itself off as you go.
+**Use it:** Open it first. It answers where you were and what is left on each machine.
 
 **Steps:**
-1. Read the Start here list: it shows the next step.
-2. Look at the connection list for each connection's status.
+1. Press Continue to carry on with the last job, or pick a machine and press Open.
+2. Press New machine for another one. A job is saved by itself once it has a machine name.
 
 **Watch out:**
-- The OEE cards stay at -- until you configure OEE and start polling.
+- Practice mode is never saved.
+- Saved jobs stay on this PC (home-jobs.json next to the workspace): they hold names and readings.
+- Remove deletes the saved answers and readings. Backup folders are kept.
 
-**Can I skip it?** Nothing to configure here. Skip it once you know your way around.
+**Can I skip it?** Nothing to configure here.
 
 ## Connect
 
@@ -98,7 +100,7 @@ What your scans found, across all connections: addresses whose value changed fir
 
 ### Network tools
 
-Find devices on this PC's network and check which industrial ports are open: an IP scanner (with the ARP table) and a port scanner.
+Find devices on a network (IP scanner with the ARP table, search, favourites and save) and check which industrial ports one device has open.
 
 **Use it:** When you do not know a PLC's address or port.
 
@@ -106,33 +108,66 @@ Find devices on this PC's network and check which industrial ports are open: an 
 - This PC on the same network segment as the devices.
 
 **Steps:**
-1. IP scanner: enter the first three numbers, a start and an end, Scan.
-2. Port scanner: enter the PLC's IP and a port range (for example 5000-5020), Scan.
+1. Devices: choose the network adapter or type a range (for example 192.168.1.50-70), then Scan. Pause and Stop work while it runs.
+2. Search the list, show only devices that answer ping or only favourites, and Save list to a CSV file.
+3. Click a device for details and Add as connection. Right-click it to copy, open its web page, ping, trace, Remote Desktop, SSH, open shared folders, scan its ports, give its row a colour or keep it as a favourite with a note. This laptop's own row says This PC.
+4. Ports of one device: enter the IP and a port range (for example 5000-5020), Scan.
 
 **Watch out:**
-- A device that ignores ping can still show as ARP only. Only this PC's own network segment is covered.
+- A device that ignores ping can still show as ARP only, but only on this PC's own network segment.
+- Choosing an adapter fills in its range; which adapter the traffic leaves by is decided by Windows from the addresses.
+- Scan only networks you are allowed to test.
 
 **Can I skip it?** Skip it when you already know the IP and port.
 
 ### Modbus test
 
-A ModScan-style Modbus tester (TCP over Ethernet or RTU over a serial line): see registers in several number formats, the raw bytes and the device's answer.
+A ModScan-style Modbus tester on one page: find the device, read it over TCP, a serial line or an RTU gateway, and see the raw bytes and the device's answer.
 
-**Use it:** To check a Modbus device by hand, find its unit ID, or see exactly what it answers.
+**Use it:** To check a Modbus device by hand, find its IP address or device ID, or see exactly what it answers.
 
 **You need:**
-- For TCP: IP and port. For RTU: a COM port with the right baud rate, parity and stop bits.
+- For TCP: the IP and port (Search IP can find the IP). For RTU: a COM port with the right baud rate, parity, data and stop bits.
 
 **Steps:**
-1. Choose Modbus TCP or RTU.
-2. Set unit, function (1 to 4) and the start address and count.
-3. Read now, or poll; use Find unit IDs if the unit is unknown.
+1. Choose how to connect, then enter the IP or press Search IP.
+2. Choose what to read (function 1 to 4, from, count, format), then Read once or Start polling.
+3. Address scan reads a whole range and finds a value in it. Right-click a value to give it a description or colour; click a traffic line to see what it says.
+4. Connection details sets timeout, retries, delay and the serial lines. Display definition sets scan rate, address style (plain, 40001 or 400001), columns and the traffic log.
+5. Addresses can be typed in hex (0x64 or 64h). A failed answer is red in the traffic; right-click a traffic line to copy it.
+6. The scanner (Search IP, or Scan serial for RTU) tries a range of addresses and ports, or baud rates and parities.
+7. Find device IDs if the ID is unknown. Show traffic, Decode pasted bytes and Record to file help when the answer is wrong.
+8. Add to tags puts what you read on the Connections screen. Save setup keeps the settings for next time.
 
 **Watch out:**
 - Only the read functions 1 to 4 exist: there is no write function.
+- Search IP asks every address in the range you give. Use it only on a network you are allowed to test.
 - A value that looks absurd (for example 7e-40) usually means the wrong word order: try the other orders.
 
 **Can I skip it?** Skip it if you do not use Modbus.
+
+### OPC UA test
+
+Connects to an OPC UA server, shows what it offers, and watches values live. It only reads.
+
+**Use it:** To check an OPC UA server by hand, find its node ids, or see which security and login it accepts.
+
+**You need:**
+- The server address (opc.tcp://IP:port). A user name and password if the server asks for one.
+
+**Steps:**
+1. Type the address and press Find endpoints. Use practice server starts a simulated one on this PC.
+2. Pick the security, type a login if needed, then Connect. For a secure endpoint, compare the certificate thumbprint with the server's before you trust it.
+3. Open the folders on the left. Click a value for its details; double-click it to watch it.
+4. Add watched to Connections keeps the values as tags. Commission machine step 2 can then use that connection's tags.
+
+**Watch out:**
+- There is no write and no method call on this screen.
+- If the server rejects this PC's certificate, someone must trust ProtoProbe on the server first.
+- The password is used for this connection only and is never saved.
+- Connections reads without security or a login: a secured server may refuse it there.
+
+**Can I skip it?** Skip it if the machine has no OPC UA server.
 
 ## Commission
 
@@ -148,7 +183,7 @@ The path from the first connection to the finished Node-RED flow, in order: prov
 **Steps:**
 1. Follow the steps from the top; the first one that is not green is the one to do.
 2. Step 3 has two copy buttons: the JSON with live values to test here, and the names-only template to paste into the M300's own report page.
-3. Step 5 builds the Node-RED flow on the Node-RED flow tab, with the raw log files and (if you tick it) a queue that holds data while the internet is down.
+3. Step 5 is Commission machine > 5 Deploy (your standard Node-RED flow), with the raw log files and (if you tick it) a queue that holds data while the internet is down.
 
 **Watch out:**
 - Nothing here writes to a PLC.
@@ -156,7 +191,7 @@ The path from the first connection to the finished Node-RED flow, in order: prov
 
 **Can I skip it?** Optional. Every tab still works on its own.
 
-### Guided checklist
+### Site visit
 
 A short list (7 steps) for a visit to a machine: safety and permission, find the PLC and confirm it answers, machine questions, photos / clips / voice notes, an event log, a good-enough check (with a button to the AI review) and a final check before you leave.
 
@@ -193,8 +228,8 @@ A guided wizard that finds each signal's address and proves it against the machi
 **Steps:**
 1. 1 Questions: describe the machine.
 2. 2 Readings: record readings at moments you choose, while someone confirms the HMI values.
-3. 3 Review: check what was found.
-4. 4 Export: write the commissioning pack the dashboard imports.
+3. Step 4 Cloud data shows the message the gateway will send and about how much mobile data it uses.
+4. Step 5 Deploy: gateway screens only, or Node-RED (test with the real PLC on this laptop, then export). Save backup folder keeps everything for the machine; it says NOT TESTED unless you confirmed a test.
 
 **Watch out:**
 - Practice mode uses a simulated PLC: it needs no hardware and is the safe way to learn the wizard.
@@ -242,7 +277,7 @@ A practice area on THIS laptop only: start a full Node-RED (any node, dashboards
 
 **Steps:**
 1. Start the simulated PLC and press Add it as a connection, then read it like a real PLC.
-2. Build a flow on the Node-RED flow tab and press Copy lab flow: it points at the simulated PLC and the local broker only.
+2. Build a flow in Node-RED and press Copy lab flow: it points at the simulated PLC and the local broker only.
 3. The first time Node-RED starts with an empty lab it gets the standard gateway flow, set up for the simulated PLC (the flow file is read from the nodered-gateway-reference folder). Edit CONFIG above the 'PC TEST ONLY' block and Deploy. 'Export for M300' saves a gateway copy with your CONFIG and CALC.
 4. Press Start on the broker and on Node-RED: Node-RED's page opens in its own window by itself when it is ready. Import > Clipboard, paste, Deploy.
 5. Use MQTT check to listen on protoprobe-lab/# and see the flow's messages arrive.
@@ -484,7 +519,7 @@ Usual causes:
 - The PLC was never configured in ProtoProbe, or you only know it is 'somewhere on the network'.
 
 What to do:
-- Connections > Find my PLC. It looks at this PC's network, lists what answers, tries the ports PLCs use (102 Siemens, 502 Modbus, 4840 OPC UA, Mitsubishi 5000 to 5010, 1025, 1388, 4999) and suggests the connection: Add as connection, then Read a Value to prove it. It also names some brands it cannot read (for example Omron, LS, Beckhoff, CODESYS): "found, not readable". An open port is a hint, not proof. It only reads.
+- Network tools > Devices, then press Scan. It looks at this PC's network, lists what answers, tries the ports PLCs use (102 Siemens, 502 Modbus, 4840 OPC UA, Mitsubishi 5000 to 5010, 1025, 1388, 4999) and suggests the connection: Add as connection, then Read a Value to prove it. It also names some brands it cannot read (for example Omron, LS, Beckhoff, CODESYS): "found, not readable". An open port is a hint, not proof. It only reads.
 
 ### I want to see afterwards what connected and what did not
 
@@ -513,7 +548,7 @@ What to do:
 ## Field help
 
 - **ip**: The PLC's IP address, for example 192.168.1.50. This PC must be in the same network (the first three numbers equal with mask 255.255.255.0) or have a route to it.
-- **port**: The TCP/UDP port. Modbus TCP is usually 502. Mitsubishi MC has NO default: it is the port set under Open settings in the PLC. Not known? Network tools > Port scanner, or Connection doctor.
+- **port**: The TCP/UDP port. Modbus TCP is usually 502. Mitsubishi MC has NO default: it is the port set under Open settings in the PLC. Not known? Network tools > Ports of one device, or Connection doctor.
 - **transport**: tcp or udp. For Mitsubishi MC it must match the protocol chosen under Open settings in the PLC. If a read times out on tcp, try udp.
 - **rack**: Siemens rack number. S7-1200 and S7-1500 use 0.
 - **slot**: Siemens CPU slot. S7-1200 and S7-1500 use 1, S7-300 usually 2. For an S7-400 it depends on the hardware layout.

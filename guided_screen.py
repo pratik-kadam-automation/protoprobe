@@ -80,7 +80,7 @@ class GuidedScreen(ttk.Frame):
     def _build(self):
         head = ttk.Frame(self)
         head.pack(fill="x", padx=20, pady=(16, 2))
-        ttk.Label(head, text="Guided checklist", font=("Segoe UI", 16)).pack(side="left")
+        ttk.Label(head, text="Site visit", font=("Segoe UI", 16)).pack(side="left")
         ttk.Label(head, text=f"Guide version {guided.GUIDE_VERSION}  ({guided.GUIDE_DATE})", foreground=themes.colour("muted")).pack(side="left", padx=12)
         self.progress = ttk.Label(head, text="")
         self.progress.pack(side="right")
@@ -115,6 +115,24 @@ class GuidedScreen(ttk.Frame):
         scrollwheel.attach(self.canvas)
         for s in guided.STEPS:
             self._build_step(s)
+        self.apply_palette()
+        self.bind("<Map>", lambda _e: self.fill_names())
+
+    def apply_palette(self):
+        """The plain Tk canvas follows the colour scheme."""
+        canvas = getattr(self, "canvas", None)
+        if canvas is not None:
+            canvas.configure(background=ttk.Style(self).lookup("TFrame", "background") or canvas.cget("background"))
+
+    def fill_names(self):
+        """Client and machine are typed once, on Commission machine: an empty box here takes them from there."""
+        commission = getattr(self.app, "screens", {}).get("commission")
+        if commission is None or not hasattr(self, "customer_var"):
+            return
+        answers = commission.collect_answers()
+        for var, key in ((self.customer_var, "client"), (self.machine_var, "machine_name")):
+            if not var.get().strip() and str(answers.get(key, "")).strip():
+                var.set(str(answers[key]).strip())
 
     def _build_step(self, s):
         key = s["key"]

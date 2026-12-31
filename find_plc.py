@@ -10,6 +10,8 @@ Steps (all read-only, nothing is written to any device, no administrator rights)
      first Read a Value on the connection that gets added.
 Every network action is a parameter, so tests use fakes and never touch a network."""
 import concurrent.futures
+import time
+import re
 
 import arpscan
 import slmp_probe
@@ -22,7 +24,8 @@ OTHER_PORTS = {2004: "LS XGK (FEnet)", 2404: "IEC 60870-5-104", 3004: "Hitachi E
 EXTRA_SERVICES = (("http", 80, "HTTP"), ("https", 443, "HTTPS"), ("ftp", 21, "FTP"), ("ssh", 22, "SSH"), ("rdp", 3389, "RDP"), ("vnc", 5900, "VNC"))   # like a scanner's "Resources" tab
 SPEED_WORKERS = {1: 8, 2: 16, 3: 32, 4: 64, 5: 128}      # the "Scanning speed" slider: how many addresses are asked at the same time
 DEFAULT_OPTIONS = {"speed": 3, "accurate": False, "services": [], "custom_ports": "", "web_titles": False}
-MAX_HOSTS = 64                       # a /24 full of PCs and printers: stop after this many devices (the rest is said, not hidden)
+MAX_HOSTS = 1024                     # stop looking at devices after this many (the rest is said, not hidden)
+MAX_ADDRESSES = 4096                 # the most addresses one search may ask
 
 
 def prefix_of(ip):
@@ -31,6 +34,37 @@ def prefix_of(ip):
     if len(parts) == 4 and all(p.isdigit() and 0 <= int(p) <= 255 for p in parts):
         return ".".join(parts[:3])
     return None
+
+
+def parse_ranges(text):
+    """'x.y.z.1-100, x.y.z.200' -> the addresses in order, without repeats. Also 'a.b.c.d-a.b.c.e' and 'a.b.c' (that whole .1 to .254).
+    ValueError says in words what is wrong."""
+    def number(ip):
+        parts = ip.split(".")
+        if len(parts) != 4 or not all(p.isdigit() and int(p) <= 255 for p in parts):
+            raise ValueError(f"'{ip}' is not an IP address. Example: the first three numbers, then .1-100")
+        return sum(int(p) << shift for p, shift in zip(parts, (24, 16, 8, 0)))
+
+    found = {}
+    for item in re.split(r"[,;\s]+", str(text or "").strip()):
+        if not item:
+            continue
+        first, dash, last = item.partition("-")
+        if not dash and len(first.split(".")) == 3:
+            first, last, dash = first + ".1", first + ".254", "-"
+        a = number(first)
+        b = a
+        if dash:
+            b = number(last) if "." in last else number(first.rsplit(".", 1)[0] + "." + last)
+        if b < a:
+            raise ValueError(f"'{item}' ends before it starts.")
+        if len(found) + b - a >= MAX_ADDRESSES:
+            raise ValueError(f"That is more than {MAX_ADDRESSES} addresses. Search a smaller range.")
+        for n in range(a, b + 1):
+            found[".".join(str((n >> shift) & 255) for shift in (24, 16, 8, 0))] = True
+    if not found:
+        raise ValueError("Type the addresses to search, for example the first three numbers, then .1-254.")
+    return list(found)
 
 
 def suggest(ip, open_ports, slmp=None, vendor_hint=""):
@@ -99,7 +133,7 @@ def custom_ports(text):
     return [n for n in dict.fromkeys(out) if 1 <= n <= 65535][:20]
 
 
-def scan(prefix, start, end, ping, tcp_open, read_arp, oui=None, probe=slmp_probe.probe, progress=None, stop=None, resolve=None, options=None, web_title=None):
+def scan(prefix, start, end, ping, tcp_open, read_arp, oui=None, probe=slmp_probe.probe, progress=None, stop=None, resolve=None, options=None, web_title=None, targets=None, pause=None):
     """-> {"devices": [ {ip, mac, vendor, status, open_ports, services, slmp, suggestions} ], "skipped": n}.
     ping(ip)->bool, tcp_open(ip, port)->bool, read_arp()->[{ip, mac}], progress(text) optional, stop() -> True to give up early.
     options (DEFAULT_OPTIONS): speed 1-5, accurate (ask twice), services (keys of EXTRA_SERVICES to try), custom_ports, web_titles (read the page title of an open
@@ -108,18 +142,30 @@ def scan(prefix, start, end, ping, tcp_open, read_arp, oui=None, probe=slmp_prob
     say = progress or (lambda text: None)
     stopped = stop or (lambda: False)
     pinged = {}
+    addresses = list(targets) if targets else [f"{prefix}.{n}" for n in range(start, end + 1)]
+
+    def wait_while_paused():
+        while pause and pause() and not stopped():
+            time.sleep(0.1)
+
+    def ask(ip):
+        wait_while_paused()
+        return False if stopped() else bool(ping(ip))
     extra = [(port, label) for key, port, label in EXTRA_SERVICES if key in opts["services"]] + [(n, f"port {n}") for n in custom_ports(opts["custom_ports"])]
-    say(f"Step 1 of 3: asking {end - start + 1} addresses to answer...")
+    say(f"Step 1 of 3: asking {len(addresses)} addresses to answer...")
     with concurrent.futures.ThreadPoolExecutor(max_workers=SPEED_WORKERS.get(int(opts["speed"]), 32)) as pool:
-        futs = {pool.submit(ping, f"{prefix}.{n}"): f"{prefix}.{n}" for n in range(start, end + 1)}
+        futs = {pool.submit(ask, ip): ip for ip in addresses}
         for f in concurrent.futures.as_completed(futs):
             pinged[futs[f]] = bool(f.result())
         if opts["accurate"]:                                           # "high accuracy": a second try for every address that did not answer (slower)
             say("Asking the silent addresses a second time...")
-            again = {pool.submit(ping, ip): ip for ip, ok in pinged.items() if not ok}
+            again = {pool.submit(ask, ip): ip for ip, ok in pinged.items() if not ok}
             for f in concurrent.futures.as_completed(again):
                 pinged[again[f]] = bool(f.result())
-    rows = arpscan.merge(pinged, read_arp(), oui or {}, prefix + ".")
+    if targets:                                   # only addresses that were asked, whichever networks they are on
+        rows = arpscan.merge(pinged, [e for e in read_arp() if e["ip"] in pinged], oui or {}, "")
+    else:
+        rows = arpscan.merge(pinged, read_arp(), oui or {}, prefix + ".")
     skipped = max(0, len(rows) - MAX_HOSTS)
     rows = rows[:MAX_HOSTS]
     names = {}
@@ -133,6 +179,7 @@ def scan(prefix, start, end, ping, tcp_open, read_arp, oui=None, probe=slmp_prob
                     names[r_["ip"]] = ""
     devices = []
     for i, row in enumerate(rows, 1):
+        wait_while_paused()
         if stopped():
             break
         say(f"Step 2 of 3: looking at {row['ip']} ({i} of {len(rows)})...")

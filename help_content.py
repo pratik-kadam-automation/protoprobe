@@ -12,20 +12,30 @@ SAFETY = ("ProtoProbe only READS. Nothing in it writes a value to a PLC, and the
 GROUPS = [
     ("Overview", ["dashboard"]),
     ("Connect", ["connections", "live_values"]),
-    ("Discover", ["scan_results", "network", "modbus_test"]),
+    ("Discover", ["scan_results", "network", "modbus_test", "opcua_test"]),
     ("Commission", ["workflow", "guided", "commission", "nodered", "lab", "evidence", "oee", "output", "crosswalk"]),
     ("System", ["settings"]),
 ]
 
+# Sidebar entries that hold several screens: one button, the screens side by side on a row above the page.
+MENU_GROUPS = (
+    ("Commission machine", ("commission", "nodered", "evidence", "workflow")),
+    ("Site visit", ("guided",)),
+    ("Test lab", ("lab",)),
+    ("Tools", ("oee", "crosswalk", "output")),
+)
+HIDDEN_TABS = ("nodered", "evidence", "workflow")   # no button of their own: step 5 is the one route to the gateway and opens the AI review file
+
 SCREENS = {
     "dashboard": {
-        "title": "Dashboard",
-        "summary": "A one-page overview: your connections with their status, and the OEE estimate from the formula you set under OEE config.",
-        "use_when": "Open it first to see what is connected and what to do next. The Start here list ticks itself off as you go.",
+        "title": "Home",
+        "summary": "Carry on with the last machine, see every saved job with its step, proved tags and backup, and this laptop's state.",
+        "use_when": "Open it first. It answers where you were and what is left on each machine.",
         "needs": [],
-        "steps": ["Read the Start here list: it shows the next step.", "Look at the connection list for each connection's status."],
-        "watch": ["The OEE cards stay at -- until you configure OEE and start polling."],
-        "skip": "Nothing to configure here. Skip it once you know your way around.",
+        "steps": ["Press Continue to carry on with the last job, or pick a machine and press Open.", "Press New machine for another one. A job is saved by itself once it has a machine name."],
+        "watch": ["Practice mode is never saved.", "Saved jobs stay on this PC (home-jobs.json next to the workspace): they hold names and readings.",
+                  "Remove deletes the saved answers and readings. Backup folders are kept."],
+        "skip": "Nothing to configure here.",
     },
     "connections": {
         "title": "Connections",
@@ -70,22 +80,49 @@ SCREENS = {
     },
     "network": {
         "title": "Network tools",
-        "summary": "Find devices on this PC's network and check which industrial ports are open: an IP scanner (with the ARP table) and a port scanner.",
+        "summary": "Find devices on a network (IP scanner with the ARP table, search, favourites and save) and check which industrial ports one device has open.",
         "use_when": "When you do not know a PLC's address or port.",
         "needs": ["This PC on the same network segment as the devices."],
-        "steps": ["IP scanner: enter the first three numbers, a start and an end, Scan.", "Port scanner: enter the PLC's IP and a port range (for example 5000-5020), Scan."],
-        "watch": ["A device that ignores ping can still show as ARP only. Only this PC's own network segment is covered."],
+        "steps": ["Devices: choose the network adapter or type a range (for example 192.168.1.50-70), then Scan. Pause and Stop work while it runs.",
+                  "Search the list, show only devices that answer ping or only favourites, and Save list to a CSV file.",
+                  "Click a device for details and Add as connection. Right-click it to copy, open its web page, ping, trace, Remote Desktop, SSH, open shared folders, scan its ports, give its row a colour or keep it as a favourite with a note. This laptop's own row says This PC.",
+                  "Ports of one device: enter the IP and a port range (for example 5000-5020), Scan."],
+        "watch": ["A device that ignores ping can still show as ARP only, but only on this PC's own network segment.",
+                  "Choosing an adapter fills in its range; which adapter the traffic leaves by is decided by Windows from the addresses.",
+                  "Scan only networks you are allowed to test."],
         "skip": "Skip it when you already know the IP and port.",
     },
     "modbus_test": {
         "title": "Modbus test",
-        "summary": "A ModScan-style Modbus tester (TCP over Ethernet or RTU over a serial line): see registers in several number formats, the raw bytes and the device's answer.",
-        "use_when": "To check a Modbus device by hand, find its unit ID, or see exactly what it answers.",
-        "needs": ["For TCP: IP and port. For RTU: a COM port with the right baud rate, parity and stop bits."],
-        "steps": ["Choose Modbus TCP or RTU.", "Set unit, function (1 to 4) and the start address and count.", "Read now, or poll; use Find unit IDs if the unit is unknown."],
+        "summary": "A ModScan-style Modbus tester on one page: find the device, read it over TCP, a serial line or an RTU gateway, and see the raw bytes and the device's answer.",
+        "use_when": "To check a Modbus device by hand, find its IP address or device ID, or see exactly what it answers.",
+        "needs": ["For TCP: the IP and port (Search IP can find the IP). For RTU: a COM port with the right baud rate, parity, data and stop bits."],
+        "steps": ["Choose how to connect, then enter the IP or press Search IP.", "Choose what to read (function 1 to 4, from, count, format), then Read once or Start polling.",
+                  "Address scan reads a whole range and finds a value in it. Right-click a value to give it a description or colour; click a traffic line to see what it says.",
+                  "Connection details sets timeout, retries, delay and the serial lines. Display definition sets scan rate, address style (plain, 40001 or 400001), columns and the traffic log.",
+                  "Addresses can be typed in hex (0x64 or 64h). A failed answer is red in the traffic; right-click a traffic line to copy it.",
+                  "The scanner (Search IP, or Scan serial for RTU) tries a range of addresses and ports, or baud rates and parities.",
+                  "Find device IDs if the ID is unknown. Show traffic, Decode pasted bytes and Record to file help when the answer is wrong.",
+                  "Add to tags puts what you read on the Connections screen. Save setup keeps the settings for next time."],
         "watch": ["Only the read functions 1 to 4 exist: there is no write function.",
+                  "Search IP asks every address in the range you give. Use it only on a network you are allowed to test.",
                   "A value that looks absurd (for example 7e-40) usually means the wrong word order: try the other orders."],
         "skip": "Skip it if you do not use Modbus.",
+    },
+    "opcua_test": {
+        "title": "OPC UA test",
+        "summary": "Connects to an OPC UA server, shows what it offers, and watches values live. It only reads.",
+        "use_when": "To check an OPC UA server by hand, find its node ids, or see which security and login it accepts.",
+        "needs": ["The server address (opc.tcp://IP:port). A user name and password if the server asks for one."],
+        "steps": ["Type the address and press Find endpoints. Use practice server starts a simulated one on this PC.",
+                  "Pick the security, type a login if needed, then Connect. For a secure endpoint, compare the certificate thumbprint with the server's before you trust it.",
+                  "Open the folders on the left. Click a value for its details; double-click it to watch it.",
+                  "Add watched to Connections keeps the values as tags. Commission machine step 2 can then use that connection's tags."],
+        "watch": ["There is no write and no method call on this screen.",
+                  "If the server rejects this PC's certificate, someone must trust ProtoProbe on the server first.",
+                  "The password is used for this connection only and is never saved.",
+                  "Connections reads without security or a login: a secured server may refuse it there."],
+        "skip": "Skip it if the machine has no OPC UA server.",
     },
     "commission": {
         "title": "Commissioning",
@@ -93,7 +130,7 @@ SCREENS = {
         "use_when": "When you set up a new machine and want every tag checked before the gateway goes live.",
         "needs": ["A PLC connection (or practice mode), and someone at the machine who can read the HMI."],
         "steps": ["1 Questions: describe the machine.", "2 Readings: record readings at moments you choose, while someone confirms the HMI values.",
-                  "3 Review: check what was found.", "4 Export: write the commissioning pack the dashboard imports."],
+                  "Step 4 Cloud data shows the message the gateway will send and about how much mobile data it uses.", "Step 5 Deploy: gateway screens only, or Node-RED (test with the real PLC on this laptop, then export). Save backup folder keeps everything for the machine; it says NOT TESTED unless you confirmed a test."],
         "watch": ["Practice mode uses a simulated PLC: it needs no hardware and is the safe way to learn the wizard.",
                   "OPC UA and BACnet have no memory to scan: add the connection on Connections, pick the points with Browse, then press "
                   "Use a connection's tags on step 2. Those tags come in unverified: check each value against the HMI or BMS screen.",
@@ -102,7 +139,7 @@ SCREENS = {
         "skip": "Skip it if you only need to read values or diagnose a link.",
     },
     "guided": {
-        "title": "Guided checklist",
+        "title": "Site visit",
         "summary": "A short list (7 steps) for a visit to a machine: safety and permission, find the PLC and confirm it answers, machine questions, photos / clips / voice notes, an event log, a good-enough check (with a button to the AI review) and a final check before you leave.",
         "use_when": "At the start of a commissioning visit, and again before you leave site.",
         "needs": ["Nothing to start. Some steps open other screens (Connections, Commissioning)."],
@@ -133,7 +170,7 @@ SCREENS = {
         "use_when": "At the start of a commissioning, and whenever you are not sure what comes next.",
         "needs": ["A PLC you can reach; the dashboard (VPN) for step 5."],
         "steps": ["Follow the steps from the top; the first one that is not green is the one to do.", "Step 3 has two copy buttons: the JSON with live values to test here, and the names-only template to paste into the M300's own report page.",
-                  "Step 5 builds the Node-RED flow on the Node-RED flow tab, with the raw log files and (if you tick it) a queue that holds data while the internet is down."],
+                  "Step 5 is Commission machine > 5 Deploy (your standard Node-RED flow), with the raw log files and (if you tick it) a queue that holds data while the internet is down."],
         "watch": ["Nothing here writes to a PLC.", "A step is never ticked for you: if a green step looks wrong, check it on its own screen."],
         "skip": "Optional. Every tab still works on its own.",
     },
@@ -142,7 +179,7 @@ SCREENS = {
         "summary": "A practice area on THIS laptop only: start a full Node-RED (any node, dashboards), a local MQTT broker (built in: nothing to install) and Grafana, run a simulated PLC, and check MQTT.",
         "use_when": "To explore Node-RED, rehearse a flow before it goes to a gateway, or practise without a machine.",
         "needs": ["Nothing for the MQTT broker and the simulated PLC. For Node-RED and Grafana press Set up for me (internet, asks first, goes into ProtoProbe's own lab folder, no administrator rights), or use ones you installed."],
-        "steps": ["Start the simulated PLC and press Add it as a connection, then read it like a real PLC.", "Build a flow on the Node-RED flow tab and press Copy lab flow: it points at the simulated PLC and the local broker only.",
+        "steps": ["Start the simulated PLC and press Add it as a connection, then read it like a real PLC.", "Build a flow in Node-RED and press Copy lab flow: it points at the simulated PLC and the local broker only.",
                   "The first time Node-RED starts with an empty lab it gets the standard gateway flow, set up for the simulated PLC (the flow file is read from the nodered-gateway-reference folder). Edit CONFIG above the 'PC TEST ONLY' block and Deploy. 'Export for M300' saves a gateway copy with your CONFIG and CALC.",
                   "Press Start on the broker and on Node-RED: Node-RED's page opens in its own window by itself when it is ready. Import > Clipboard, paste, Deploy.", "Use MQTT check to listen on protoprobe-lab/# and see the flow's messages arrive.",
                   "Node-RED opens in the Lab window: one window with an Editor tab and a tab for every web page (GET http in) of the deployed flow, for example /demo/view. A page you add appears as a new tab after Deploy.",
@@ -260,7 +297,7 @@ TROUBLESHOOTING = [
      ["Help > Send diagnostics to the dashboard: type the dashboard address, read the text shown, tick that you read it, and press Send (the laptop must be on the VPN). Or use Help > Export diagnostics to save a file."]),
     ("I do not know the PLC's address or protocol",
      ["The PLC was never configured in ProtoProbe, or you only know it is 'somewhere on the network'."],
-     ["Connections > Find my PLC. It looks at this PC's network, lists what answers, tries the ports PLCs use (102 Siemens, 502 Modbus, 4840 OPC UA, Mitsubishi 5000 to 5010, 1025, 1388, 4999) and suggests the connection: Add as connection, then Read a Value to prove it. It also names some brands it cannot read (for example Omron, LS, Beckhoff, CODESYS): \"found, not readable\". An open port is a hint, not proof. It only reads."]),
+     ["Network tools > Devices, then press Scan. It looks at this PC's network, lists what answers, tries the ports PLCs use (102 Siemens, 502 Modbus, 4840 OPC UA, Mitsubishi 5000 to 5010, 1025, 1388, 4999) and suggests the connection: Add as connection, then Read a Value to prove it. It also names some brands it cannot read (for example Omron, LS, Beckhoff, CODESYS): \"found, not readable\". An open port is a hint, not proof. It only reads."]),
     ("I want to see afterwards what connected and what did not",
      ["ProtoProbe keeps a record on this PC: Read a Value, scans, DB discovery, live reading changes, the connection doctor and capture verdicts."],
      ["Help > Open connection reports folder. One file per month, opens in Excel. It stays on this PC unless you switch on Help > Send connection reports to my dashboard (needs the VPN; tried again every 10 minutes). It holds PLC addresses and values."]),
@@ -274,7 +311,7 @@ TROUBLESHOOTING = [
 
 FIELD_HELP = {
     "ip": "The PLC's IP address, for example 192.168.1.50. This PC must be in the same network (the first three numbers equal with mask 255.255.255.0) or have a route to it.",
-    "port": "The TCP/UDP port. Modbus TCP is usually 502. Mitsubishi MC has NO default: it is the port set under Open settings in the PLC. Not known? Network tools > Port scanner, or Connection doctor.",
+    "port": "The TCP/UDP port. Modbus TCP is usually 502. Mitsubishi MC has NO default: it is the port set under Open settings in the PLC. Not known? Network tools > Ports of one device, or Connection doctor.",
     "transport": "tcp or udp. For Mitsubishi MC it must match the protocol chosen under Open settings in the PLC. If a read times out on tcp, try udp.",
     "rack": "Siemens rack number. S7-1200 and S7-1500 use 0.",
     "slot": "Siemens CPU slot. S7-1200 and S7-1500 use 1, S7-300 usually 2. For an S7-400 it depends on the hardware layout.",
@@ -319,7 +356,7 @@ def tour_cards():
             cards.append((s["title"], f"{s['summary']}\n\nUse it: {s['use_when']}\n\nCan I skip it? {s['skip']}"))
     cards.append(("You are ready",
                   "Start with Connections: add a connection, then read one value. If something does not work, open Help > Troubleshooting, or run "
-                  "Connection doctor / Capture traffic on the Connections screen. Press F1 on any screen for help about that screen."))
+                  "Connection doctor / Capture traffic on Network tools. Press F1 on any screen for help about that screen."))
     return cards
 
 

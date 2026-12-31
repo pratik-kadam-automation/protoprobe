@@ -24,10 +24,14 @@ class Toolbar(unittest.TestCase):
             app.show_screen("connections") if hasattr(app, "show_screen") else None
             app.update()
             screen = app.screens["connections"]
-            wanted = {"Connection doctor", "Capture traffic", "Import tags from file..."}
-            found = {b.cget("text"): b for b in buttons(screen) if b.cget("text") in wanted}
-            self.assertEqual(set(found), wanted)
-            for b in found.values():
+            moved = {"Connection doctor", "Capture traffic", "Connection states"}
+            self.assertFalse(moved & {b.cget("text") for b in buttons(screen)})
+            found = [b for b in buttons(screen) if b.cget("text") == "Import tags from file..."]
+            app.show_screen("network")
+            app.update()
+            tools = {b.cget("text"): b for b in buttons(app.screens["network"]) if b.cget("text") in moved}
+            self.assertEqual(set(tools), moved)
+            for b in found + list(tools.values()):
                 right = b.winfo_rootx() + b.winfo_width() - app.winfo_rootx()
                 self.assertLessEqual(right, 1000)
         finally:

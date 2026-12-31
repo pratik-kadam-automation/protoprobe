@@ -39,7 +39,7 @@ STEPS = [
      "what": "Get the PLC's IP, make and protocol, then read one value.",
      "why": "Every later step needs a working address. Do not guess alone for hours: call the office.",
      "how": ["Look at the SCADA, the electrical drawing, the PLC program's hardware settings, the HMI network page or the switch / router list.",
-             "Connections > Find my PLC scans your own subnet for the usual PLC ports.", "Add the connection, then Connections > Read a Value.",
+             "Network tools > Devices scans your own subnet for the usual PLC ports.", "Add the connection, then Connections > Read a Value.",
              "If it fails: Connection doctor (Mitsubishi) or Capture traffic, and read the plain-words verdict.",
              "Once it reads, start logging in the background (Scan for Live Tags, or Live values > Start All) so waiting time is used."],
      "open": "connections", "open_label": "Open Connections"},

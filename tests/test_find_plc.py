@@ -112,23 +112,120 @@ class Window(unittest.TestCase):
             time.sleep(0.02)
         self.assertTrue(until())
 
-    def test_search_list_select_and_add(self):
+    def panel(self, scan_fn=None, add_fn=None, adapters=()):
         import find_plc_ui
-        added = []
-        result = {"devices": [{"ip": f"{NET}.5", "mac": "", "vendor": "", "status": "", "open_ports": [102], "slmp": None,
+        w = find_plc_ui.ScannerPanel(self.app, self.app, lambda: list(adapters), scan_fn or (lambda *a: {"devices": [], "skipped": 0}), add_fn or (lambda *a: "x"))
+        w.load_adapters()
+        return w
+
+    def test_search_list_select_and_add(self):
+        added, asked = [], []
+        result = {"devices": [{"ip": f"{NET}.5", "mac": "", "vendor": "", "status": "Answers ping", "open_ports": [102], "slmp": None,
                                "suggestions": fp.suggest(f"{NET}.5", [102])}], "skipped": 0}
-        w = find_plc_ui.FindPlcWindow(self.app, [(f"{NET}.50", "255.255.255.0")], lambda pre, a, b, prog, stop, **kw: result,
-                                      lambda ip, s: added.append((ip, s["protocol"])) or "plc_5")
-        self.assertEqual(w.prefix.get(), NET)                         # the PC's own network is filled in
+        w = self.panel(lambda targets, *a: asked.extend(targets) or result, lambda ip, s: added.append((ip, s["protocol"])) or "plc_5",
+                       [{"name": "Wi-Fi", "ip": "10.0.0.9", "kind": "Wi-Fi"}, {"name": "Ethernet", "ip": f"{NET}.50", "kind": "Ethernet"}])
+        self.assertEqual(w.range.get(), f"{NET}.1-254")                   # the wired network is filled in first
         w.start()
         self.pump(lambda: len(w.tree.get_children()) == 1)
+        self.assertEqual(len(asked), 254)
         self.assertEqual(str(w.add_btn.cget("state")), "disabled")
-        w.tree.selection_set("0")
+        w.tree.selection_set(f"{NET}.5")
         w.show_selected()
         self.assertEqual(str(w.add_btn.cget("state")), "normal")
         w.add()
         self.assertEqual(added, [(f"{NET}.5", "s7comm")])
         self.assertIn("Read a Value", w.status.cget("text"))
+
+    def test_search_box_filters_favourites_and_saving_the_list(self):
+        self.app.prefs_path = os.path.join(tempfile.mkdtemp(), "prefs.json")
+        w = self.panel()
+        w.devices = [{"ip": f"{NET}.{n}", "name": name, "mac": "", "vendor": "", "status": status, "open_ports": [], "services": [], "slmp": None,
+                      "suggestions": fp.suggest(f"{NET}.{n}", [])} for n, name, status in ((5, "press", "Answers ping"), (6, "oven", "ARP only: does not answer ping"))]
+        w.redraw()
+        self.assertEqual(len(w.tree.get_children()), 2)
+        w.search.set("ove")
+        self.assertEqual(list(w.tree.get_children()), [f"{NET}.6"])
+        w.search.set("")
+        w.show_arp.set(False)
+        w.redraw()
+        self.assertEqual(list(w.tree.get_children()), [f"{NET}.5"])
+        w.tree.selection_set(f"{NET}.5")
+        w.add_favourite()
+        w.set_note(f"{NET}.5", "line 2 press")
+        path = os.path.join(tempfile.mkdtemp(), "list.csv")
+        w.save_list(path)
+        with open(path, encoding="utf-8") as f:
+            saved = f.read()
+        self.assertIn("line 2 press", saved)
+        self.assertNotIn("oven", saved)
+        again = self.panel()                                             # favourites are kept without a new search
+        again.only_favourites.set(True)
+        again.redraw()
+        self.assertEqual(list(again.tree.get_children()), [f"{NET}.5"])
+
+    def test_pause_holds_the_search_until_resume_or_stop(self):
+        import threading
+        asked, paused = [], threading.Event()
+        paused.set()
+        t = threading.Thread(target=fp.scan, args=(NET, 1, 3, lambda ip: asked.append(ip), lambda ip, p: False, lambda: []),
+                             kwargs={"pause": paused.is_set}, daemon=True)
+        t.start()
+        time.sleep(0.3)
+        self.assertEqual(asked, [])
+        paused.clear()
+        t.join(5)
+        self.assertEqual(len(asked), 3)
+
+    def test_device_tools_build_safe_commands(self):
+        import find_plc_ui
+        ran = []
+        run = lambda kind, user="": find_plc_ui.open_tool(kind, f"{NET}.5", user, "win32", lambda cmd, **kw: ran.append(cmd), ran.append)
+        for kind in ("ping", "tracert", "rdp", "shares"):
+            run(kind)
+        run("ssh", "admin")
+        self.assertEqual(ran, [["cmd", "/k", "ping", f"{NET}.5"], ["cmd", "/k", "tracert", f"{NET}.5"], ["mstsc", f"/v:{NET}.5"], "\\\\" + f"{NET}.5",
+                               ["cmd", "/k", "ssh", f"admin@{NET}.5"]])
+        for ip, user in ((f"{NET}.5 & calc", ""), (f"{NET}.5", "a&calc"), (f"{NET}.5", "-oProxyCommand=x")):
+            with self.assertRaises(ValueError):
+                find_plc_ui.open_tool("ssh", ip, user, "win32", lambda *a, **k: self.fail("must not start"))
+
+    def test_this_pc_is_labelled_and_rows_keep_their_colour(self):
+        self.app.prefs_path = os.path.join(tempfile.mkdtemp(), "prefs.json")
+        mine, other = f"{NET}.50", f"{NET}.5"
+        adapters = [{"name": "Wi-Fi", "ip": mine, "kind": "Wi-Fi"}]
+        w = self.panel(adapters=adapters)
+        w.devices = [{"ip": ip, "name": "", "mac": "", "vendor": "", "status": "Answers ping", "open_ports": [102], "services": [], "slmp": None,
+                      "suggestions": fp.suggest(ip, [102])} for ip in (mine, other)]
+        w.redraw()
+        self.assertIn("This PC", str(w.tree.item(mine)["values"][6]))
+        self.assertIn("Siemens", str(w.tree.item(other)["values"][6]))
+        w.tree.selection_set(mine)
+        w.show_selected()
+        self.assertEqual(str(w.add_btn.cget("state")), "disabled")
+        w.tree.selection_set(other)
+        w.set_colour("Green")
+        self.assertIn("Green", w.tree.item(other)["tags"])
+        self.assertEqual(self.panel(adapters=adapters).colours, {other: "Green"})
+
+    def test_an_adapter_plugged_in_later_shows_when_the_list_is_opened(self):
+        adapters = [{"name": "Wi-Fi", "ip": f"{NET}.9", "kind": "Wi-Fi"}]
+        w = self.panel(adapters=())
+        w._adapters_fn = lambda: list(adapters)
+        w.load_adapters(again=True)
+        self.assertEqual(w.range.get(), f"{NET}.1-254")
+        adapters.insert(0, {"name": "Ethernet", "ip": "10.0.1.9", "kind": "Ethernet"})
+        w.load_adapters(again=True)
+        self.assertEqual(list(w.adapter["values"])[0], "Ethernet  10.0.1.9")
+        self.assertTrue(w.adapter.get().startswith("Wi-Fi"))              # the choice and the range stay
+        self.assertEqual(w.range.get(), f"{NET}.1-254")
+
+    def test_ranges(self):
+        self.assertEqual(fp.parse_ranges(f"{NET}.9-10, {NET}.9 {NET}.20"), [f"{NET}.9", f"{NET}.10", f"{NET}.20"])
+        self.assertEqual(len(fp.parse_ranges(NET)), 254)
+        self.assertEqual(len(fp.parse_ranges(f"{NET}.250-{NET}.255")), 6)
+        for bad in ("", "hello", f"{NET}.9-3", f"{NET}.300", "10.0.0.0-10.1.0.0"):
+            with self.assertRaises(ValueError, msg=bad):
+                fp.parse_ranges(bad)
 
     def test_add_found_connection_makes_the_connection_with_a_free_name(self):
         screen = self.app.screens["connections"]
@@ -156,25 +253,28 @@ class Window(unittest.TestCase):
         self.assertEqual(fp.custom_ports("8080, x, 9000-9002, 99999"), [8080, 9000, 9001, 9002])
 
     def test_options_window_saves_and_the_comment_lists_services(self):
-        import find_plc_ui, prefs
+        import find_plc_ui
         self.app.prefs_path = os.path.join(tempfile.mkdtemp(), "prefs.json")
-        w = find_plc_ui.FindPlcWindow(self.app, [], lambda *a, **k: {"devices": [], "skipped": 0}, lambda *a: "x")
+        w = self.panel()
         win = w.open_options()
         self.app.update()
         win.destroy()
         w.options["services"] = ["http"]
         w._save_options()
-        w2 = find_plc_ui.FindPlcWindow(self.app, [], lambda *a, **k: {"devices": [], "skipped": 0}, lambda *a: "x")
-        self.assertEqual(w2.options["services"], ["http"])
+        self.assertEqual(self.panel().options["services"], ["http"])
         d = {"ip": f"{NET}.5", "suggestions": fp.suggest(f"{NET}.5", []), "services": [{"port": 80, "label": "HTTP", "title": "My gateway"}], "open_ports": []}
-        self.assertIn('HTTP "My gateway"', find_plc_ui.FindPlcWindow._comment(d))
+        self.assertIn('HTTP "My gateway"', find_plc_ui.ScannerPanel._comment(d))
 
-    def test_a_bad_network_text_is_refused_in_words(self):
-        import find_plc_ui
-        w = find_plc_ui.FindPlcWindow(self.app, [], lambda *a: self.fail("must not search"), lambda *a: "x")
-        w.prefix.set("hello")
+    def test_a_bad_range_is_refused_in_words(self):
+        w = self.panel(lambda *a: self.fail("must not search"))
+        w.range.set("hello")
         w.start()
-        self.assertIn("first three numbers", w.status.cget("text"))
+        self.assertIn("is not an IP address", w.status.cget("text"))
+
+    def test_find_my_plc_opens_the_scanner_on_network_tools(self):
+        panel = self.app.screens["connections"].open_find_plc()
+        panel.adapters = []
+        self.assertIs(panel, self.app.screens["network"].scanner)
 
 
 if __name__ == "__main__":

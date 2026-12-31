@@ -55,6 +55,7 @@ from guided_screen import GuidedScreen
 from node_red_screen import NodeRedScreen
 from lab_screen import LabScreen
 from workflow_screen import WorkflowScreen
+from home_screen import HomeScreen
 from crosswalk_screen import CrosswalkScreen
 from plc_reader import build_range_tags
 import plc_catalog
@@ -77,6 +78,8 @@ import app_licence
 import arpscan
 import netcheck
 import modbus_scan
+from modbus_screen import ModbusTestScreen
+from opcua_screen import OpcUaScreen, cert_folder
 import evidence
 import help_content
 import help_ui
@@ -93,21 +96,22 @@ import tshark_live
 import netstat_tools
 
 NAV_ITEMS = [
-    ("dashboard", "Dashboard"),
+    ("dashboard", "Home"),
     ("connections", "Connections"),
     ("scan_results", "Scan results"),
     ("live_values", "Live values"),
     ("workflow", "Workflow"),
-    ("guided", "Guided checklist"),
+    ("guided", "Site visit"),
     ("commission", "Commissioning"),
     ("nodered", "Node-RED flow"),
     ("lab", "Test lab"),
     ("evidence", "Evidence"),
     ("oee", "OEE config"),
-    ("output", "Output"),
+    ("output", "Publish from this laptop"),
     ("crosswalk", "Resolve crosswalk"),
     ("network", "Network tools"),
     ("modbus_test", "Modbus test"),
+    ("opcua_test", "OPC UA test"),
     ("settings", "Settings"),
 ]
 
@@ -441,7 +445,7 @@ def doctor_not_for(protocol, ip=""):
                 "For a Siemens PLC use:\n"
                 " - Read a Value: it reads one address and says in words why a read is refused (PUT/GET off, optimized block, wrong rack/slot).\n"
                 " - Capture traffic: it shows whether the PLC answers the S7 connect request (run ProtoProbe as administrator).\n"
-                " - Find my PLC: to check that the IP is the PLC.\n\n"
+                " - Network tools > Devices: to check that the IP is the PLC.\n\n"
                 "To use the doctor, select a Mitsubishi row first.")
     return ("The Connection doctor only checks Mitsubishi (MC / SLMP) connections; the row you selected is a different type.\n\n"
             "Use Read a Value and Capture traffic for this connection, or select a Mitsubishi row to use the doctor.")
@@ -1191,102 +1195,6 @@ class MQTTPublisher:
         self.connected = False
 
 
-# --- Dashboard -------------------------------------------------------------
-
-class DashboardScreen(ttk.Frame):
-    def __init__(self, parent, app):
-        super().__init__(parent)
-        self.app = app
-        self._build()
-
-    def _build(self):
-        header = ttk.Frame(self)
-        header.pack(fill="x", padx=20, pady=(20, 12))
-        ttk.Label(header, text="Dashboard", font=(ui_style.FONT, 16)).pack(side="left")
-        self.status_label = ttk.Label(header, text="", foreground=themes.colour("muted"))
-        self.status_label.pack(side="right")
-
-        cards = ttk.Frame(self)
-        cards.pack(fill="x", padx=20, pady=8)
-        for i in range(4):
-            cards.columnconfigure(i, weight=1)
-
-        self.availability_val = self._metric_card(cards, "Availability today", "--", 0)
-        self.cycles_val = self._metric_card(cards, "Cycles today", "--", 1)
-        self.mode_val = self._metric_card(cards, "Mode", "--", 2)
-        self.oee_val = self._metric_card(cards, "OEE (est.)", "--", 3)
-
-        start = ttk.LabelFrame(self, text="Start here")
-        start.pack(fill="x", padx=20, pady=(4, 0))
-        self.start_labels = []
-        for _ in range(4):
-            lbl = ttk.Label(start, text="", wraplength=900, justify="left")
-            lbl.pack(anchor="w", padx=10, pady=1)
-            self.start_labels.append(lbl)
-        start_row = ttk.Frame(start)
-        start_row.pack(anchor="w", padx=8, pady=(4, 6))
-        ttk.Button(start_row, text="Take the tour", command=self.app.start_tour).pack(side="left", padx=2)
-        ttk.Button(start_row, text="Open Help", command=lambda: self.app.show_help("dashboard")).pack(side="left", padx=2)
-
-        conn_frame = ttk.LabelFrame(self, text="Connections")
-        conn_frame.pack(fill="both", expand=True, padx=20, pady=12)
-        self.conn_tree = ttk.Treeview(
-            conn_frame, columns=("protocol", "status", "tags"), show="headings", height=8
-        )
-        for col, label, w in [("protocol", "Protocol", 220), ("status", "Status", 140), ("tags", "# Tags", 80)]:
-            self.conn_tree.heading(col, text=label)
-            self.conn_tree.column(col, width=w, anchor="w")
-        self.conn_tree.pack(fill="both", expand=True, padx=8, pady=8)
-
-    def _metric_card(self, parent, label, value, col):
-        card = ttk.Frame(parent, relief="ridge", borderwidth=1)
-        card.grid(row=0, column=col, padx=6, sticky="nsew")
-        ttk.Label(card, text=label, foreground=themes.colour("muted"), font=(ui_style.FONT, 9)).pack(
-            anchor="w", padx=12, pady=(10, 0)
-        )
-        val_label = ttk.Label(card, text=value, font=(ui_style.FONT, 20))
-        val_label.pack(anchor="w", padx=12, pady=(0, 10))
-        return val_label
-
-    def update_checklist(self):
-        for lbl, (done, text) in zip(self.start_labels, self.app.checklist()):
-            lbl.configure(text=("[x] " if done else "[  ] ") + text)
-
-    def refresh(self):
-        conns = self.app.connections
-        self.update_checklist()
-        self.status_label.configure(
-            text=f"{len(conns)} connection(s) configured" if conns else "No connections yet"
-        )
-        self.conn_tree.delete(*self.conn_tree.get_children())
-        for name, conn in conns.items():
-            self.conn_tree.insert("", "end", iid=name, values=(
-                PROTOCOL_LABELS[conn.protocol], conn.status, len(conn.tags)
-            ))
-
-        oee = self.app.compute_oee()
-
-        self.availability_val.configure(
-            text=f"{oee['availability']:.1f}%" if oee["availability"] is not None else "--"
-        )
-        self.cycles_val.configure(
-            text=str(oee["cycles"]) if oee["cycles"] is not None else "--"
-        )
-        self.mode_val.configure(text=oee["mode"] or "--")
-
-        if oee["oee"] is not None:
-            self.oee_val.configure(text=f"{oee['oee']:.1f}%")
-        elif self.app.oee_config.get("last_result") is not None:
-            # fall back to the last manual custom-formula test, if the
-            # standard mapping isn't complete enough for a live OEE% yet
-            cfg = self.app.oee_config
-            self.oee_val.configure(
-                text=f"{cfg['last_result']:.1f}%" if cfg.get("as_percent") else f"{cfg['last_result']:.2f}"
-            )
-        else:
-            self.oee_val.configure(text="--")
-
-
 # --- OEE Configuration --------------------------------------------------------
 
 class OEEScreen(ttk.Frame):
@@ -1295,6 +1203,20 @@ class OEEScreen(ttk.Frame):
         self.app = app
         self.test_value_entries = {}
         self._build()
+
+    def refresh_cards(self):
+        oee = self.app.compute_oee()
+        cfg = self.app.oee_config
+        if oee["oee"] is not None:
+            total = f"{oee['oee']:.1f}%"
+        elif cfg.get("last_result") is not None:          # the last manual formula test, until the mapping is complete
+            total = f"{cfg['last_result']:.1f}%" if cfg.get("as_percent") else f"{cfg['last_result']:.2f}"
+        else:
+            total = "--"
+        values = (f"{oee['availability']:.1f}%" if oee["availability"] is not None else "--",
+                  str(oee["cycles"]) if oee["cycles"] is not None else "--", oee["mode"] or "--", total)
+        for label, value in zip(self.cards, values):
+            label.configure(text=value)
 
     def _build(self):
         ttk.Label(self, text="OEE configuration", font=(ui_style.FONT, 16)).pack(
@@ -1306,6 +1228,18 @@ class OEEScreen(ttk.Frame):
                  "to check the math -- live wiring to real polled values comes in Step 3.",
             foreground=themes.colour("muted"), wraplength=760, justify="left",
         ).pack(anchor="w", padx=20, pady=(0, 12))
+
+        cards = ttk.Frame(self)                                 # today's figures, once the formula is set and polling runs
+        cards.pack(fill="x", padx=20, pady=(0, 6))
+        self.cards = []
+        for i, title in enumerate(("Availability today", "Cycles today", "Mode", "OEE (est.)")):
+            cards.columnconfigure(i, weight=1)
+            card = ttk.Frame(cards, relief="ridge", borderwidth=1)
+            card.grid(row=0, column=i, padx=4, sticky="nsew")
+            ttk.Label(card, text=title, foreground=themes.colour("muted"), font=(ui_style.FONT, 9)).pack(anchor="w", padx=10, pady=(4, 0))
+            value = ttk.Label(card, text="--", font=(ui_style.FONT, 14))
+            value.pack(anchor="w", padx=10, pady=(0, 4))
+            self.cards.append(value)
 
         std_frame = ttk.LabelFrame(self, text="Standard mapping (optional -- fills the formula box for you)")
         std_frame.pack(fill="x", padx=20, pady=6)
@@ -1522,10 +1456,6 @@ class ConnectionsScreen(ttk.Frame):
         ttk.Button(btn_row, text="Scan for Live Tags", command=self.open_scan_dialog).pack(side="left", padx=2)
         btn_row2 = ttk.Frame(self)                      # a second row: one row of nine buttons ran off the right edge of a normal window
         btn_row2.pack(fill="x", padx=20, pady=(0, 4))
-        ttk.Button(btn_row2, text="Find my PLC", command=self.open_find_plc, style="Accent.TButton").pack(side="left", padx=2)
-        ttk.Button(btn_row2, text="Connection doctor", command=self.open_doctor).pack(side="left", padx=2)
-        ttk.Button(btn_row2, text="Capture traffic", command=self.open_capture).pack(side="left", padx=2)
-        ttk.Button(btn_row2, text="Connection states", command=self.open_netstat).pack(side="left", padx=2)
         ttk.Button(btn_row2, text="Import tags from file...", command=self.open_import_dialog).pack(side="left", padx=2)
 
         self.conn_tree = ttk.Treeview(
@@ -1581,57 +1511,12 @@ class ConnectionsScreen(ttk.Frame):
         self._connection_dialog(existing=None)
 
     def open_find_plc(self):
-        """Connections > Find my PLC: look at this PC's network, list what answers and add the suggested connection in one click."""
-        import socket as socket_mod
-        hidden = hidden_subprocess_kwargs()
-
-        def tcp_open(ip, port):
-            sock = socket_mod.socket(socket_mod.AF_INET, socket_mod.SOCK_STREAM)
-            sock.settimeout(0.5)
-            try:
-                return sock.connect_ex((ip, port)) == 0
-            except OSError:
-                return False
-            finally:
-                sock.close()
-
-        ws_dir = os.path.dirname(workspace.default_path())
-
-        def load_vendors():
-            for path in arpscan.default_oui_paths(ws_dir):
-                if os.path.exists(path):
-                    return arpscan.load_oui(path)
-            return {}
-
-        def resolve(ip):
-            try:
-                return socket_mod.gethostbyaddr(ip)[0]
-            except OSError:
-                return ""
-
-        def web_title(ip, port):
-            """The <title> of a device's start page (one GET, no redirects followed, first 8 KB). '' when there is none."""
-            import http.client
-            import re as _re
-            import ssl as _ssl
-            try:
-                conn = (http.client.HTTPSConnection(ip, port, timeout=2, context=_ssl._create_unverified_context()) if port in (443, 8443)
-                        else http.client.HTTPConnection(ip, port, timeout=2))
-                conn.request("GET", "/", headers={"User-Agent": "ProtoProbe", "Connection": "close"})
-                body = conn.getresponse().read(8192).decode("utf-8", "replace")
-                conn.close()
-            except Exception:
-                return ""
-            m = _re.search(r"<title[^>]*>(.*?)</title>", body, _re.I | _re.S)
-            return " ".join(m.group(1).split())[:80] if m else ""
-
-        def scan_fn(prefix, start, end, progress, stop, options=None):
-            return find_plc.scan(prefix, start, end, ping_once, tcp_open, lambda: arpscan.read_arp_table(hidden_kwargs=hidden),
-                                 load_vendors(), progress=progress, stop=stop, resolve=resolve, options=options, web_title=web_title)
-
-        def get_vendors():
-            return arpscan.download_oui(os.path.join(ws_dir, "oui.csv"))
-        return find_plc_ui.FindPlcWindow(self, netcheck.local_adapters(hidden_kwargs=hidden), scan_fn, self.add_found_connection, vendor_fn=get_vendors)
+        """Network tools > Devices: the scanner that finds a PLC."""
+        self.app.show_screen("network")
+        screen = self.app.screens["network"]
+        screen.tabs.select(screen.scanner)
+        screen.scanner.load_adapters()
+        return screen.scanner
 
     def add_found_connection(self, ip, suggestion):
         """Create the connection a Find my PLC suggestion describes. Returns its name."""
@@ -4493,7 +4378,7 @@ class ScanResultsScreen(ttk.Frame):
         if conn is None or conn.protocol != "s7comm":
             conn = next((c for c in self.app.connections.values() if c.protocol == "s7comm"), None)
         if conn is None:
-            messagebox.showinfo("No Siemens connection", "Add a Siemens S7 connection first (Connections > Add Connection, or Find my PLC).")
+            messagebox.showinfo("No Siemens connection", "Add a Siemens S7 connection first (Connections > Add Connection, or Network tools > Devices).")
             return None
         if any(t["name"] == name for t in conn.tags):
             messagebox.showinfo("Already there", f"{name} is already a tag of {conn.name}.")
@@ -4617,54 +4502,32 @@ class NetworkToolsScreen(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent)
         self.app = app
-        self._ip_queue = queue.Queue()
         self._port_queue = queue.Queue()
-        self._ip_scanning = False
         self._port_scanning = False
         self._build()
 
     def _build(self):
-        ttk.Label(self, text="Network tools", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 4))
+        ttk.Label(self, text="Network tools", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(12, 0))
         ttk.Label(
-            self, text="Find PLCs and check which industrial ports are open, without a "
-                       "separate tool like Advanced IP Scanner or ModScan.",
+            self, text="Find the devices on a network, then look at one device's ports. Nothing is written to any device.",
             foreground=themes.colour("muted"), wraplength=900,
-        ).pack(anchor="w", padx=20, pady=(0, 12))
+        ).pack(anchor="w", padx=20, pady=(0, 6))
+        bar = ttk.LabelFrame(self, text="Troubleshoot a PLC connection")
+        bar.pack(fill="x", padx=20, pady=(0, 8))
+        ttk.Label(bar, text="Connection").pack(side="left", padx=(10, 4), pady=6)
+        self.connection_box = ttk.Combobox(bar, state="readonly", width=26, postcommand=self.load_connections)
+        self.connection_box.pack(side="left", padx=(0, 12), pady=6)
+        for text, tool in (("Connection doctor", "open_doctor"), ("Capture traffic", "open_capture"), ("Connection states", "open_netstat")):
+            ttk.Button(bar, text=text, command=lambda t=tool: self.open_tool(t)).pack(side="left", padx=2, pady=6)
+        self.bind("<Map>", lambda _e: self.load_connections())
+        self.tabs = ttk.Notebook(self)
+        self.tabs.pack(fill="both", expand=True, padx=20, pady=(0, 8))
+        self.scanner = self._build_scanner()
+        self.tabs.add(self.scanner, text="Devices")
 
-        ip_frame = ttk.LabelFrame(self, text="IP scanner")
-        ip_frame.pack(fill="both", expand=True, padx=20, pady=6)
-
-        row = ttk.Frame(ip_frame)
-        row.pack(fill="x", padx=8, pady=6)
-        ttk.Label(row, text="Base (first 3 octets)").pack(side="left")
-        self.ip_base_entry = ttk.Entry(row, width=16)
-        self.ip_base_entry.insert(0, "192.168.3")
-        self.ip_base_entry.pack(side="left", padx=(4, 12))
-        ttk.Label(row, text="Start").pack(side="left")
-        self.ip_start_entry = ttk.Entry(row, width=6)
-        self.ip_start_entry.insert(0, "1")
-        self.ip_start_entry.pack(side="left", padx=(4, 12))
-        ttk.Label(row, text="End").pack(side="left")
-        self.ip_end_entry = ttk.Entry(row, width=6)
-        self.ip_end_entry.insert(0, "254")
-        self.ip_end_entry.pack(side="left", padx=(4, 12))
-        self.ip_scan_btn = ttk.Button(row, text="Scan", command=self.start_ip_scan)
-        self.ip_scan_btn.pack(side="left", padx=4)
-        self.ip_progress_label = ttk.Label(row, text="", foreground=themes.colour("muted"))
-        self.ip_progress_label.pack(side="left", padx=12)
-
-        self.ip_tree = ttk.Treeview(ip_frame, columns=("ip", "status", "mac", "vendor", "hint"), show="headings", height=8)
-        for col, text, width, anchor in (("ip", "IP address", 120, "center"), ("status", "Status", 190, "center"), ("mac", "MAC address", 130, "center"),
-                                         ("vendor", "Vendor (IEEE list)", 180, "w"), ("hint", "What to try (a hint, not a fact)", 380, "w")):
-            self.ip_tree.heading(col, text=text)
-            self.ip_tree.column(col, width=width, anchor=anchor)
-        self.ip_tree.pack(fill="both", expand=True, padx=8, pady=8)
-        self.ip_note = ttk.Label(ip_frame, text="After the sweep the PC's ARP table is read too: a device that ignores ping still answers ARP, so it shows as 'ARP only'. "
-                                 "Needs no administrator rights.", foreground=themes.colour("muted"), wraplength=900, justify="left")
-        self.ip_note.pack(anchor="w", padx=8, pady=(0, 6))
-
-        port_frame = ttk.LabelFrame(self, text="Port scanner")
-        port_frame.pack(fill="both", expand=True, padx=20, pady=6)
+        port_frame = ttk.Frame(self.tabs)
+        self.tabs.add(port_frame, text="Ports of one device")
+        self.port_tab = port_frame
 
         prow = ttk.Frame(port_frame)
         prow.pack(fill="x", padx=8, pady=6)
@@ -4686,6 +4549,23 @@ class NetworkToolsScreen(ttk.Frame):
         self.port_tree.column("status", width=100, anchor="center")
         self.port_tree.column("likely", width=320, anchor="w")
         self.port_tree.pack(fill="both", expand=True, padx=8, pady=8)
+
+    def load_connections(self):
+        """The saved connections; the one selected on the Connections screen is offered first."""
+        names = list(self.app.connections)
+        self.connection_box.configure(values=names)
+        if self.connection_box.get() not in names:
+            selected = self.app.screens["connections"]._conn_selection()
+            self.connection_box.set(selected[0] if selected else names[0] if names else "")
+
+    def open_tool(self, tool):
+        """Run a troubleshooting tool on the chosen connection."""
+        self.load_connections()
+        screen = self.app.screens["connections"]
+        name = self.connection_box.get()
+        if name and screen.conn_tree.exists(name):
+            screen.conn_tree.selection_set(name)
+        return getattr(screen, tool)()
 
     def start_ip_scan(self):
         if self._ip_scanning:
@@ -4775,8 +4655,67 @@ class NetworkToolsScreen(ttk.Frame):
             self.ip_tree.insert("", "end", values=(r["ip"], r["status"], r["mac"], r["vendor"], r["hint"]))
         self._arp_extra = sum(1 for r in rows if r["status"].startswith("ARP only"))
         if not arpscan.oui_is_full(oui):
-            self.ip_note.configure(text="Only a few vendor names are built in. Connections > Find my PLC > Get vendor names downloads the full IEEE list (or put "
+            self.ip_note.configure(text="Only a few vendor names are built in. Network tools > Devices > Get vendor names downloads the full IEEE list (or put "
                                    f"oui.csv in {os.path.dirname(workspace.default_path())} ).")
+
+    def show_ports(self, ip):
+        self.port_ip_entry.delete(0, "end")
+        self.port_ip_entry.insert(0, ip)
+        self.tabs.select(self.port_tab)
+        self.start_port_scan()
+
+    def _build_scanner(self):
+        import socket as socket_mod
+        hidden = hidden_subprocess_kwargs()
+
+        def tcp_open(ip, port):
+            sock = socket_mod.socket(socket_mod.AF_INET, socket_mod.SOCK_STREAM)
+            sock.settimeout(0.5)
+            try:
+                return sock.connect_ex((ip, port)) == 0
+            except OSError:
+                return False
+            finally:
+                sock.close()
+
+        ws_dir = os.path.dirname(workspace.default_path())
+
+        def load_vendors():
+            for path in arpscan.default_oui_paths(ws_dir):
+                if os.path.exists(path):
+                    return arpscan.load_oui(path)
+            return {}
+
+        def resolve(ip):
+            try:
+                return socket_mod.gethostbyaddr(ip)[0]
+            except OSError:
+                return ""
+
+        def web_title(ip, port):
+            """The <title> of a device's start page (one GET, no redirects followed, first 8 KB). '' when there is none."""
+            import http.client
+            import re as _re
+            import ssl as _ssl
+            try:
+                conn = (http.client.HTTPSConnection(ip, port, timeout=2, context=_ssl._create_unverified_context()) if port in (443, 8443)
+                        else http.client.HTTPConnection(ip, port, timeout=2))
+                conn.request("GET", "/", headers={"User-Agent": "ProtoProbe", "Connection": "close"})
+                body = conn.getresponse().read(8192).decode("utf-8", "replace")
+                conn.close()
+            except Exception:
+                return ""
+            m = _re.search(r"<title[^>]*>(.*?)</title>", body, _re.I | _re.S)
+            return " ".join(m.group(1).split())[:80] if m else ""
+
+        def scan_fn(targets, progress, stop, pause, options):
+            return find_plc.scan("", 0, 0, ping_once, tcp_open, lambda: arpscan.read_arp_table(hidden_kwargs=hidden), load_vendors(), progress=progress,
+                                 stop=stop, resolve=resolve, options=options, web_title=web_title, targets=targets, pause=pause)
+
+        def get_vendors():
+            return arpscan.download_oui(os.path.join(ws_dir, "oui.csv"))
+        return find_plc_ui.ScannerPanel(self.tabs, self.app, lambda: netcheck.named_adapters(hidden_kwargs=hidden), scan_fn,
+                                        lambda ip, s: self.app.screens["connections"].add_found_connection(ip, s), vendor_fn=get_vendors, ports_fn=self.show_ports)
 
     def start_port_scan(self):
         if self._port_scanning:
@@ -5003,252 +4942,6 @@ def _norm_address(text):
     if m:
         return f"DB{m.group(1)}.{m.group(2)}" + (m.group(3) or "")
     return t
-
-
-class ModbusTestScreen(ttk.Frame):
-    """A ModScan-style Modbus master (TCP over Ethernet, or RTU over a serial port) for testing a device on site (modbus_scan.py). READ ONLY: functions 1 to 4, nothing is ever written."""
-    def __init__(self, parent, app):
-        super().__init__(parent)
-        self.app = app
-        self.stats = modbus_scan.Stats()
-        self._queue = queue.Queue()
-        self._polling = False
-        self._busy = False
-        self._stop_sweep = False
-        self._tid = 0
-        ttk.Label(self, text="Modbus test", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 2))
-        ttk.Label(self, foreground=themes.colour("muted"), wraplength=1000, justify="left",
-                  text="Read a Modbus device (Ethernet TCP or serial RTU) the way ModScan does: see the registers in decimal, hex, binary and as 32-bit numbers, the raw bytes, "
-                       "the device's error in words, and find which unit IDs answer. Reading only: there is no write function in this tool.").pack(anchor="w", padx=20)
-        form = ttk.Frame(self)
-        form.pack(fill="x", padx=20, pady=(8, 2))
-        ttk.Label(form, text="Connection").pack(side="left")
-        self.mode = ttk.Combobox(form, state="readonly", width=36, values=["Modbus TCP (Ethernet)", "Modbus RTU (serial, RS-485 / RS-232)"])
-        self.mode.current(0)
-        self.mode.bind("<<ComboboxSelected>>", lambda e: self._mode_changed())
-        self.mode.pack(side="left", padx=(2, 12))
-        self.net = ttk.Frame(form)                       # TCP fields
-        self.net.pack(side="left")
-        self.host = self._entry(self.net, "IP address", "", 16)
-        self.port = self._entry(self.net, "Port", "502", 6)
-        self.ser = ttk.Frame(form)                       # serial fields (shown when RTU is chosen)
-        ttk.Label(self.ser, text="Port").pack(side="left")
-        self.com = ttk.Combobox(self.ser, width=12, values=[])
-        self.com.pack(side="left", padx=(2, 4))
-        ttk.Button(self.ser, text="Refresh", command=self.refresh_ports).pack(side="left", padx=(0, 10))
-        ttk.Label(self.ser, text="Baud").pack(side="left")
-        self.baud = ttk.Combobox(self.ser, width=7, values=["1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200"])
-        self.baud.set("9600")
-        self.baud.pack(side="left", padx=(2, 8))
-        ttk.Label(self.ser, text="Parity").pack(side="left")
-        self.parity = ttk.Combobox(self.ser, state="readonly", width=6, values=list(modbus_scan.PARITIES.values()))
-        self.parity.current(0)
-        self.parity.pack(side="left", padx=(2, 8))
-        ttk.Label(self.ser, text="Stop bits").pack(side="left")
-        self.stopbits = ttk.Combobox(self.ser, state="readonly", width=3, values=["1", "2"])
-        self.stopbits.current(0)
-        self.stopbits.pack(side="left", padx=(2, 8))
-        form = ttk.Frame(self)
-        form.pack(fill="x", padx=20, pady=(2, 4))
-        self.unit = self._entry(form, "Unit ID", "1", 5)
-        ttk.Label(form, text="Function").pack(side="left")
-        self.fn = ttk.Combobox(form, state="readonly", width=24, values=list(modbus_scan.FUNCTIONS.values()))
-        self.fn.current(2)
-        self.fn.pack(side="left", padx=(2, 10))
-        form2 = ttk.Frame(self)
-        form2.pack(fill="x", padx=20, pady=(0, 6))
-        self.start = self._entry(form2, "Start address", "0", 7)
-        self.count = self._entry(form2, "Count", "10", 5)
-        self.base = tk.IntVar(value=0)
-        ttk.Label(form2, text="Address base").pack(side="left")
-        ttk.Radiobutton(form2, text="0", variable=self.base, value=0, command=self._redraw).pack(side="left")
-        ttk.Radiobutton(form2, text="1", variable=self.base, value=1, command=self._redraw).pack(side="left", padx=(0, 10))
-        ttk.Label(form2, text="32-bit order").pack(side="left")
-        self.order = ttk.Combobox(form2, state="readonly", width=22, values=list(modbus_scan.WORD_ORDERS.values()))
-        self.order.current(0)
-        self.order.bind("<<ComboboxSelected>>", lambda e: self._redraw())
-        self.order.pack(side="left", padx=(2, 10))
-        self.timeout = self._entry(form2, "Timeout (s)", "2", 4)
-        self.every = self._entry(form2, "Poll every (s)", "1", 4)
-        btns = ttk.Frame(self)
-        btns.pack(fill="x", padx=20, pady=4)
-        ttk.Button(btns, text="Read once", command=self.read_once).pack(side="left")
-        self.poll_btn = ttk.Button(btns, text="Start polling", command=self.toggle_poll)
-        self.poll_btn.pack(side="left", padx=6)
-        ttk.Button(btns, text="Find unit IDs (1-247)", command=self.sweep).pack(side="left")
-        ttk.Button(btns, text="Reset counters", command=self.reset_stats).pack(side="left", padx=6)
-        ttk.Button(btns, text="Copy table", command=self.copy_table).pack(side="right")
-        self.status = ttk.Label(self, text="", foreground=themes.colour("muted"), wraplength=1000, justify="left")
-        self.status.pack(anchor="w", padx=20)
-        self.stats_label = ttk.Label(self, text=self.stats.line(), foreground=themes.colour("muted"))
-        self.stats_label.pack(anchor="w", padx=20)
-        cols = ("address", "unsigned", "signed", "hex", "binary", "uint32", "int32", "float32")
-        self.tree = ttk.Treeview(self, columns=cols, show="headings", height=12)
-        for col, w in (("address", 70), ("unsigned", 80), ("signed", 80), ("hex", 80), ("binary", 150), ("uint32", 100), ("int32", 100), ("float32", 110)):
-            self.tree.heading(col, text=col + (" (with next)" if col in ("uint32", "int32", "float32") else ""))
-            self.tree.column(col, width=w, anchor="center", stretch=False)
-        self.tree.pack(fill="both", expand=True, padx=20, pady=6)
-        self.raw = tk.Text(self, height=4, font=("Consolas", 9))
-        self.app.dark_aware_texts.append(self.raw)
-        self.raw.pack(fill="x", padx=20, pady=(0, 10))
-        self._last = None
-        self.after(150, self._pump)
-
-    def _is_rtu(self):
-        return self.mode.current() == 1
-
-    def _mode_changed(self):
-        if self._is_rtu():
-            self.net.pack_forget()
-            self.ser.pack(side="left")
-            self.refresh_ports()
-            if self.timeout.get() == "2":
-                self.timeout.delete(0, "end")
-                self.timeout.insert(0, "1")
-        else:
-            self.ser.pack_forget()
-            self.net.pack(side="left")
-
-    def refresh_ports(self):
-        ports = modbus_scan.list_ports()
-        self.com.configure(values=[d for d, _ in ports])
-        if ports and not self.com.get():
-            self.com.set(ports[0][0])
-        if not ports:
-            self.status.configure(text="No serial port found. Plug in the USB-RS485 adapter (its driver must be installed), then press Refresh. "
-                                       "Modbus RTU also needs the pyserial package.", foreground=themes.colour("warn"))
-
-    def _entry(self, parent, label, default, width):
-        ttk.Label(parent, text=label).pack(side="left")
-        e = ttk.Entry(parent, width=width)
-        e.insert(0, default)
-        e.pack(side="left", padx=(2, 10))
-        return e
-
-    def _params(self):
-        try:
-            fn = list(modbus_scan.FUNCTIONS)[self.fn.current()]
-            base = dict(unit=int(self.unit.get()), fn=fn, start=int(self.start.get()), count=int(self.count.get()), timeout=float(self.timeout.get()))
-            if self._is_rtu():
-                parity = list(modbus_scan.PARITIES)[self.parity.current()]
-                return dict(base, rtu=True, host="", port=self.com.get().strip(), baud=int(self.baud.get()), parity=parity, stopbits=int(self.stopbits.get()))
-            return dict(base, rtu=False, host=self.host.get().strip(), port=int(self.port.get()))
-        except ValueError:
-            self.status.configure(text="Port, baud, unit, start, count and timeout must be numbers.", foreground=themes.colour("fail"))
-            return None
-
-    def read_once(self):
-        p = self._params()
-        if not p or self._busy:
-            return
-        if p["rtu"] and not p["port"]:
-            self.status.configure(text="Choose the serial port first (COM3 ...). Press Refresh to list them.", foreground=themes.colour("fail"))
-            return
-        if not p["rtu"] and not p["host"]:
-            self.status.configure(text="Enter the device's IP address first.", foreground=themes.colour("fail"))
-            return
-        try:
-            modbus_scan.build_request(1, p["unit"], p["fn"], p["start"], p["count"])
-        except ValueError as exc:
-            self.status.configure(text=str(exc), foreground=themes.colour("fail"))
-            return
-        self._busy = True
-        self._tid += 1
-        tid = self._tid
-
-        def work():
-            try:
-                if p["rtu"]:
-                    res = modbus_scan.read_rtu(p["port"], p["baud"], p["parity"], p["stopbits"], p["unit"], p["fn"], p["start"], p["count"], p["timeout"], self.stats)
-                else:
-                    res = modbus_scan.read(p["host"], p["port"], p["unit"], p["fn"], p["start"], p["count"], p["timeout"], self.stats, tid)
-                self._queue.put(("ok", p, res))
-            except modbus_scan.ModbusError as exc:
-                self._queue.put(("error", p, exc))
-        threading.Thread(target=work, daemon=True).start()
-
-    def _pump(self):
-        try:
-            while True:
-                kind, p, payload = self._queue.get_nowait()
-                if kind == "sweep":
-                    self.status.configure(text=payload, foreground=themes.colour("muted"))
-                    continue
-                self._busy = False
-                if kind == "ok":
-                    self._last = (p, payload["values"])
-                    self.status.configure(text=f"OK: {len(payload['values'])} value(s) in {payload['ms']:.0f} ms", foreground="#27ae60")
-                    self._show_raw(payload["request"], payload["response"])
-                    self._redraw()
-                else:
-                    self.status.configure(text=str(payload), foreground=themes.colour("fail"))
-                    self._show_raw(getattr(payload, "request", b""), getattr(payload, "response", b""))
-                self.stats_label.configure(text=self.stats.line())
-        except queue.Empty:
-            pass
-        if self._polling and not self._busy:
-            try:
-                gap = max(0.15, float(self.every.get() or 1))
-            except ValueError:
-                gap = 1.0
-            if time.monotonic() - getattr(self, "_last_read_at", 0.0) >= gap:        # the screen is redrawn every 150 ms; only the READS follow the poll interval
-                self._last_read_at = time.monotonic()
-                self.read_once()
-        self.after(150, self._pump)
-
-    def _show_raw(self, req, resp):
-        self.raw.delete("1.0", "end")
-        self.raw.insert("1.0", "Request : " + modbus_scan.hexdump(req) + "\nResponse: " + (modbus_scan.hexdump(resp) if resp else "(none)"))
-
-    def _redraw(self):
-        self.tree.delete(*self.tree.get_children())
-        if not self._last:
-            return
-        p, values = self._last
-        order = list(modbus_scan.WORD_ORDERS)[self.order.current()]
-        if p["fn"] in (1, 2):
-            self.tree.configure(columns=("address", "unsigned"))
-            self.tree.heading("address", text="address")
-            self.tree.heading("unsigned", text="value")
-            for r in modbus_scan.describe_bits(values, p["start"], self.base.get()):
-                self.tree.insert("", "end", values=(r["address"], r["value"]))
-            return
-        self.tree.configure(columns=("address", "unsigned", "signed", "hex", "binary", "uint32", "int32", "float32"))
-        for col in ("address", "unsigned", "signed", "hex", "binary", "uint32", "int32", "float32"):
-            self.tree.heading(col, text=col + (" (with next)" if col in ("uint32", "int32", "float32") else ""))
-        for r in modbus_scan.describe_words(values, p["start"], self.base.get(), order):
-            f = r["float32"]
-            self.tree.insert("", "end", values=(r["address"], r["unsigned"], r["signed"], r["hex"], r["binary"],
-                                                "" if r["uint32"] is None else r["uint32"], "" if r["int32"] is None else r["int32"],
-                                                "" if f is None else f"{f:.6g}"))
-
-    def toggle_poll(self):
-        self._polling = not self._polling
-        self.poll_btn.configure(text="Stop polling" if self._polling else "Start polling")
-
-    def reset_stats(self):
-        self.stats = modbus_scan.Stats()
-        self.stats_label.configure(text=self.stats.line())
-
-    def copy_table(self):
-        lines = ["\t".join(self.tree["columns"])] + ["\t".join(str(v) for v in self.tree.item(i)["values"]) for i in self.tree.get_children()]
-        self.clipboard_clear()
-        self.clipboard_append("\n".join(lines))
-
-    def sweep(self):
-        p = self._params()
-        if not p or (not p["rtu"] and not p["host"]) or (p["rtu"] and not p["port"]):
-            self.status.configure(text="Enter the IP address (or choose the serial port) first.", foreground=themes.colour("fail"))
-            return
-        self.status.configure(text="Asking unit IDs 1 to 247 (a silent one waits about 0.6 s)...", foreground=themes.colour("muted"))
-        rtu_reader = (lambda u, fn, a, c, t: modbus_scan.read_rtu(p["port"], p["baud"], p["parity"], p["stopbits"], u, fn, a, c, t)) if p["rtu"] else None
-
-        def work():
-            found = modbus_scan.sweep_units(p["host"], p["port"], range(1, 248), p["fn"], p["start"], 0.6, reader=rtu_reader,
-                                            progress=lambda n, total: self._queue.put(("sweep", p, f"Asking unit IDs... {n} of {total}")) if n % 20 == 0 else None)
-            text = ("Unit IDs that answered: " + "; ".join(f"{u} ({why})" for u, why in found)) if found else "No unit ID answered."
-            self._queue.put(("sweep", p, text))
-        threading.Thread(target=work, daemon=True).start()
 
 
 class SettingsScreen(ttk.Frame):
@@ -5771,10 +5464,13 @@ class App(tk.Tk):
         labels = dict(NAV_ITEMS)
         for group_title, keys in help_content.GROUPS:
             ttk.Label(sidebar, text=group_title.upper(), style="Group.TLabel").pack(anchor="w", padx=14, pady=(10, 2))
-            for key in keys:
-                btn = ttk.Button(sidebar, text=labels[key], command=lambda k=key: self.show_screen(k))
+            entries = [(name, group) for name, group in help_content.MENU_GROUPS if group[0] in keys]
+            grouped = {k for _name, group in entries for k in group}
+            for text, group in entries + [(labels[k], (k,)) for k in keys if k not in grouped]:
+                btn = ttk.Button(sidebar, text=text, command=lambda k=group[0]: self.show_screen(k))
                 btn.pack(fill="x", padx=10, pady=2)
-                self.nav_buttons[key] = btn
+                for k in group:
+                    self.nav_buttons[k] = btn
 
         content_outer = ttk.Frame(container)
         content_outer.pack(side="left", fill="both", expand=True)
@@ -5784,10 +5480,12 @@ class App(tk.Tk):
         self.crumb.pack(side="left", padx=20, pady=6)
         ttk.Button(top_bar, text="? Help (F1)", command=lambda: self.show_help(self.current_screen)).pack(side="right", padx=14, pady=4)
         ttk.Separator(content_outer).pack(side="top", fill="x")
+        self.sub_bar = ttk.Frame(content_outer)          # the screens of one sidebar entry
+        self.sub_labels = labels
         content = ttk.Frame(content_outer)
         content.pack(side="top", fill="both", expand=True)
 
-        self.screens["dashboard"] = DashboardScreen(content, self)
+        self.screens["dashboard"] = HomeScreen(content, self)
         self.screens["connections"] = ConnectionsScreen(content, self)
         self.screens["scan_results"] = ScanResultsScreen(content, self)
         self.screens["live_values"] = LiveValuesScreen(content, self)
@@ -5802,7 +5500,9 @@ class App(tk.Tk):
         self.screens["output"] = OutputScreen(content, self)
         self.output_screen = self.screens["output"]
         self.screens["network"] = NetworkToolsScreen(content, self)
-        self.screens["modbus_test"] = ModbusTestScreen(content, self)
+        self.screens["modbus_test"] = ModbusTestScreen(
+            content, self, adapters=lambda: netcheck.named_adapters(hidden_kwargs=hidden_subprocess_kwargs()), add_tags=self.add_modbus_tags)
+        self.screens["opcua_test"] = OpcUaScreen(content, self, cert_folder(os.path.dirname(workspace.default_path())), add_tags=self.add_opcua_tags)
         self.screens["settings"] = SettingsScreen(content, self)
 
         # Only the screen being looked at is placed (mapped). Before, all of them were stacked and only raised, so a theme switch, a zoom or a resize
@@ -5810,6 +5510,11 @@ class App(tk.Tk):
         self._placed_screen = None
 
     def show_screen(self, key):
+        if key == "oee" and "oee" in self.screens:
+            self.screens["oee"].refresh_cards()
+        if key != "commission" and "commission" in self.screens:
+            self.screens["commission"].autosave()
+
         self.current_screen = key
         if hasattr(self, "crumb"):
             self.crumb.configure(text=f"{help_content.group_of(key)}  >  {help_content.SCREENS[key]['title']}")
@@ -5821,8 +5526,10 @@ class App(tk.Tk):
         self._placed_screen = key
         if getattr(self.screens[key], "_theme_done", 0) != getattr(self, "_theme_stamp", 0):          # the scheme changed while this screen was hidden
             self._restyle_visible()
-        for k, btn in self.nav_buttons.items():
-            btn.state(["pressed"] if k == key else ["!pressed"])
+        here = self.nav_buttons.get(key)
+        for btn in set(self.nav_buttons.values()):
+            btn.state(["pressed"] if btn is here else ["!pressed"])
+        self._show_sub_bar(key)
         if key == "nodered":
             self.screens["nodered"].refresh()
         if key == "workflow":
@@ -5839,6 +5546,21 @@ class App(tk.Tk):
             self.screens["scan_results"].refresh()
         elif key == "evidence":
             self.screens["evidence"].refresh()
+
+    def _show_sub_bar(self, key):
+        if not hasattr(self, "sub_bar"):
+            return
+        for child in self.sub_bar.winfo_children():
+            child.destroy()
+        group = next((g for _name, g in help_content.MENU_GROUPS if key in g), ())
+        shown = [k for k in group if k not in help_content.HIDDEN_TABS or k == key]
+        if len(shown) < 2:
+            self.sub_bar.pack_forget()
+            return
+        for k in shown:
+            ttk.Button(self.sub_bar, text=self.sub_labels[k], style="Accent.TButton" if k == key else "TButton",
+                       command=lambda s=k: self.show_screen(s)).pack(side="left", padx=(0, 4))
+        self.sub_bar.pack(side="top", fill="x", padx=20, pady=(6, 0), before=self.screens[key].master)
 
     def refresh_dashboard(self):
         self.screens["dashboard"].refresh()
@@ -5929,7 +5651,7 @@ class App(tk.Tk):
             self.status_labels["admin"].configure(text="Administrator: yes" if self.is_admin else "Administrator: no")
             dash = self.screens.get("dashboard")
             if dash is not None and self.current_screen == "dashboard":
-                dash.update_checklist()
+                dash.refresh()
         except tk.TclError:
             return                                    # the window is closing
         self.after(1000, self._status_tick)
@@ -6016,6 +5738,61 @@ class App(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(5000, self._autosave_tick)
 
+    connection_class = Connection
+
+    def add_modbus_tags(self, p, tags):
+        """Put tags read on the Modbus test screen on the connection for that device, making one if needed. -> (name, how many were new)."""
+        protocol = "modbus_rtu" if p["mode"] == 1 else "modbus_tcp"
+        if protocol == "modbus_tcp":
+            interface = {"ip": p["host"], "port": p["port"], "unit_id": p["unit"]}
+            base = "modbus_" + p["host"].split(".")[-1]
+        else:
+            interface = {"port": p["port"], "baudrate": p["baud"], "parity": p["parity"], "stopbits": p["stopbits"],
+                         "bytesize": p["bytesize"], "unit_id": p["unit"]}
+            base = "modbus_" + p["port"].split("/")[-1]
+
+        def same(conn):
+            have = conn.interface
+            keys = ("ip", "port") if protocol == "modbus_tcp" else ("port",)
+            return (conn.protocol == protocol and all(str(have.get(k)) == str(interface[k]) for k in keys)
+                    and str(have.get("unit_id", 1)) == str(p["unit"]))
+
+        conn = next((c for c in self.connections.values() if same(c)), None)
+        if conn is None:
+            name, n = base, 2
+            while name in self.connections:
+                name, n = f"{base}_{n}", n + 1
+            conn = self.connections[name] = Connection(name, protocol, interface)
+        names = {t["name"] for t in conn.tags}
+        new = [t for t in tags if t["name"] not in names]
+        conn.tags.extend(new)
+        self.screens["connections"].refresh()
+        self.refresh_dashboard()
+        return conn.name, len(new)
+
+    def add_opcua_tags(self, endpoint, tags):
+        """Put nodes watched on the OPC UA test screen on the connection for that server, making one if needed. -> (name, how many were new)."""
+        conn = next((c for c in self.connections.values() if c.protocol == "opcua" and c.interface.get("endpoint") == endpoint), None)
+        if conn is None:
+            name, n = "opcua", 2
+            while name in self.connections:
+                name, n = f"opcua_{n}", n + 1
+            conn = self.connections[name] = Connection(name, "opcua", {"endpoint": endpoint})
+        have, names = {t.get("node_id") for t in conn.tags}, {t["name"] for t in conn.tags}
+        new = []
+        for t in tags:
+            if t["node_id"] in have:
+                continue
+            name, n = t["name"], 2
+            while name in names:
+                name, n = f"{t['name']}_{n}", n + 1
+            names.add(name)
+            new.append({**t, "name": name, "mqtt_key": name})
+        conn.tags.extend(new)
+        self.screens["connections"].refresh()
+        self.refresh_dashboard()
+        return conn.name, len(new)
+
     def _save_workspace_now(self):
         if not self.workspace_file or self._workspace_blocked:
             return False
@@ -6035,6 +5812,7 @@ class App(tk.Tk):
 
     def _autosave_tick(self):
         self._save_workspace_now()
+        self.screens["commission"].autosave()
         self.after(5000, self._autosave_tick)
 
     def _on_close(self):
@@ -6046,7 +5824,12 @@ class App(tk.Tk):
             self.screens["guided"].phone_stop()            # the phone page is a server on this PC: it never outlives the app
         except Exception:
             pass
+        try:
+            self.screens["opcua_test"].shutdown()
+        except Exception:
+            pass
         self._save_workspace_now()
+        self.screens["commission"].autosave()
         self.destroy()
 
     def open_workspace_file(self):

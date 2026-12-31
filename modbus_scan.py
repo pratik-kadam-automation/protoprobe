@@ -224,7 +224,7 @@ def list_ports():
     return [(p.device, p.description or "") for p in sorted(lp.comports(), key=lambda p: p.device)]
 
 
-def read_rtu(port, baud, parity, stopbits, unit, fn, start, count, timeout=1.0, stats=None, bytesize=8):
+def read_rtu(port, baud, parity, stopbits, unit, fn, start, count, timeout=1.0, stats=None, bytesize=8, flow="none", dtr=None, rts=None, gap_us=0):
     """One read over a serial port (or any pyserial URL such as socket://host:port). -> like read(); raises ModbusError in words."""
     try:
         import serial
@@ -235,7 +235,12 @@ def read_rtu(port, baud, parity, stopbits, unit, fn, start, count, timeout=1.0, 
         stats.sent += 1
     t0 = time.perf_counter()
     try:
-        ser = serial.serial_for_url(port, baudrate=int(baud), parity=parity, stopbits=int(stopbits), bytesize=int(bytesize), timeout=timeout)
+        ser = serial.serial_for_url(port, baudrate=int(baud), parity=parity, stopbits=int(stopbits), bytesize=int(bytesize), timeout=timeout,
+                                    rtscts=flow == "rts/cts", xonxoff=flow == "xon/xoff")
+        if dtr is not None:
+            ser.dtr = dtr
+        if rts is not None and flow != "rts/cts":
+            ser.rts = rts
     except (serial.SerialException, ValueError, OSError) as exc:
         if stats:
             stats.errors += 1
@@ -243,6 +248,9 @@ def read_rtu(port, baud, parity, stopbits, unit, fn, start, count, timeout=1.0, 
     try:
         with ser:
             ser.reset_input_buffer()
+            until = time.perf_counter() + gap_us / 1e6             # inter-frame delay: too short for sleep(), so wait in a loop
+            while time.perf_counter() < until:
+                pass
             ser.write(req)
             head = ser.read(3)
             if len(head) < 3:
@@ -278,3 +286,246 @@ def read_rtu(port, baud, parity, stopbits, unit, fn, start, count, timeout=1.0, 
     if stats:
         stats.ok += 1
     return {"values": values, "request": req, "response": frame, "ms": ms}
+
+
+# --- value formats ------------------------------------------------------------------------------------------------
+FORMATS = ("int16", "uint16", "hex", "binary", "text", "float16", "int32", "uint32", "float32", "int64", "uint64", "float64")
+WIDE = {"int32": (2, ">i"), "uint32": (2, ">I"), "float32": (2, ">f"), "int64": (4, ">q"), "uint64": (4, ">Q"), "float64": (4, ">d")}
+
+
+def _join(words, order):
+    """The registers of one value as big-endian bytes. CDAB and DCBA take the registers last first; BADC and DCBA swap the two bytes of each."""
+    words = list(words)[::-1] if order in ("CDAB", "DCBA") else list(words)
+    swap = order in ("BADC", "DCBA")
+    return b"".join(struct.pack("<H" if swap else ">H", w) for w in words)
+
+
+def format_values(values, start, base=0, fmt="int16", order="ABCD"):
+    """-> [(address, text)] in one format. A 32-bit value takes two registers and a 64-bit one four, so the address steps by that.
+    16-bit formats follow the byte order only (BADC and DCBA swap the two bytes)."""
+    if fmt in WIDE:
+        step, code = WIDE[fmt]
+        out = []
+        for i in range(0, len(values), step):
+            words = values[i:i + step]
+            if len(words) < step:
+                out.append((start + i + base, "--"))                       # not enough registers were read for a whole value
+                continue
+            v = struct.unpack(code, _join(words, order))[0]
+            out.append((start + i + base, f"{v:.6g}" if fmt == "float32" else f"{v:.15g}" if fmt == "float64" else str(v)))
+        return out
+    out = []
+    for i, w in enumerate(values):
+        if order in ("BADC", "DCBA"):
+            w = ((w & 255) << 8) | (w >> 8)
+        if fmt == "int16":
+            text = str(w - 65536 if w >= 32768 else w)
+        elif fmt == "uint16":
+            text = str(w)
+        elif fmt == "hex":
+            text = f"0x{w:04X}"
+        elif fmt == "binary":
+            text = f"{w:016b}"
+        elif fmt == "float16":
+            text = f"{struct.unpack('>e', struct.pack('>H', w))[0]:.5g}"
+        else:                                                              # text: two characters a register
+            text = "".join(chr(c) if 32 <= c < 127 else "." for c in (w >> 8, w & 255))
+        out.append((start + i + base, text))
+    return out
+
+
+# --- reading pasted bytes (ModScan's "message parser") ------------------------------------------------------------
+def decode_message(text, rtu=False, kind=None):
+    """Explain a request or answer pasted as hex bytes. -> list of lines. Nothing is sent. Raises ModbusError in words."""
+    cleaned = text.replace("0x", " ").replace("0X", " ").replace(",", " ").replace(":", " ").replace("-", " ")
+    try:
+        data = bytes.fromhex("".join(p.zfill(2) if len(p) == 1 else p for p in cleaned.split()))
+    except ValueError:
+        raise ModbusError("type the bytes as hex, for example 01 03 00 00 00 02")
+    lines = []
+    if rtu:
+        if len(data) < 4:
+            raise ModbusError("an RTU message has at least 4 bytes")
+        good = struct.unpack("<H", data[-2:])[0] == crc16(data[:-2])
+        lines.append("CRC: correct" if good else f"CRC: WRONG (should be {hexdump(struct.pack('<H', crc16(data[:-2])))})")
+        unit, pdu = data[0], data[1:-2]
+    else:
+        if len(data) < 8:
+            raise ModbusError("a TCP message has at least 8 bytes")
+        tid, proto, length = struct.unpack(">HHH", data[:6])
+        lines.append(f"Transaction {tid}, protocol {proto}, length {length}" + ("" if length == len(data) - 6 else f" (but {len(data) - 6} bytes follow)"))
+        unit, pdu = data[6], data[7:]
+    lines.append(f"Device ID {unit}")
+    fn = pdu[0]
+    if fn & 0x80:
+        lines.append(f"Exception to function {fn & 0x7F}: {exception_text(pdu[1]) if len(pdu) > 1 else 'no code'}")
+        return lines
+    lines.append(f"Function {FUNCTIONS.get(fn, f'{fn:02d} (not a read function)')}")
+    if fn not in FUNCTIONS:
+        return lines
+    body = pdu[1:]
+    looks_answer = bool(body) and body[0] == len(body) - 1
+    looks_request = len(body) == 4
+    if looks_answer and kind != "request":
+        payload = body[1:]
+        if fn in (1, 2):
+            lines.append("Answer, bits: " + " ".join(str((b >> i) & 1) for b in payload for i in range(8)))
+        else:
+            lines.append("Answer, registers: " + " ".join(str(w) for w, in struct.iter_unpack(">H", payload[:len(payload) // 2 * 2])))
+    if looks_request and kind != "answer":
+        start, count = struct.unpack(">HH", body)
+        lines.append(("Or a request" if looks_answer and kind is None else "Request") + f": start address {start}, count {count}")
+    if not (looks_answer and kind != "request") and not (looks_request and kind != "answer"):
+        lines.append("Data: " + hexdump(body))
+    return lines
+
+
+# --- finding devices on a range of addresses ----------------------------------------------------------------------
+MAX_SEARCH_HOSTS = 1024
+
+
+def ip_range(first, last):
+    """['192.168.1.1', ...] from first to last. ValueError in words."""
+    try:
+        a, b = (struct.unpack(">I", socket.inet_aton(x))[0] for x in (first.strip(), last.strip()) if x.count(".") == 3)
+    except (OSError, ValueError):
+        raise ValueError("type both addresses in full, for example 192.168.1.1")
+    if b < a:
+        raise ValueError("the second address is lower than the first")
+    if b - a + 1 > MAX_SEARCH_HOSTS:
+        raise ValueError(f"at most {MAX_SEARCH_HOSTS} addresses at a time")
+    return [socket.inet_ntoa(struct.pack(">I", n)) for n in range(a, b + 1)]
+
+
+def id_range(text):
+    """'1-10' or '1,3,5' -> [1, ..]. ValueError in words."""
+    ids = []
+    try:
+        for part in text.split(","):
+            lo, _, hi = part.partition("-")
+            ids.extend(range(int(lo), int(hi or lo) + 1))
+    except ValueError:
+        raise ValueError("device IDs look like 1-10 or 1,2,5")
+    if not ids or min(ids) < 0 or max(ids) > 255:
+        raise ValueError("device IDs are 0 to 255")
+    return sorted(set(ids))
+
+
+def port_range(text):
+    """'502' or '502-505' or '502,1502' -> [502, ..]. ValueError in words."""
+    ports = []
+    try:
+        for part in text.split(","):
+            lo, _, hi = part.partition("-")
+            ports.extend(range(int(lo), int(hi or lo) + 1))
+    except ValueError:
+        raise ValueError("ports look like 502 or 502-505")
+    if not ports or min(ports) < 1 or max(ports) > 65535 or len(set(ports)) > 16:
+        raise ValueError("ports are 1 to 65535, at most 16 at a time")
+    return sorted(set(ports))
+
+
+def _ask(reader, ids, fn, address, count, timeout, retries, stop, found):
+    """Ask every ID once (and again `retries` times if silent). found(unit, note). -> how many answered."""
+    answered = 0
+    for unit in ids:
+        for _ in range(retries + 1):
+            if stop():
+                return answered
+            try:
+                reader(unit, fn, address, count, timeout)
+                note = "answers"
+            except ModbusError as exc:
+                if "exception" not in str(exc):
+                    continue
+                note = str(exc)
+            answered += 1
+            found(unit, note)
+            break
+    return answered
+
+
+def search_ips(hosts, ports, ids, timeout=0.5, stop=lambda: False, progress=None, found=None, workers=16, fn=3, address=0, count=1, retries=0, rtu=False):
+    """For each address and port: is it open, and which device IDs answer a read? Read only.
+    `found(ip, port, unit_or_None, note)` is called for each result; unit None = the port is open but no ID answered."""
+    from concurrent.futures import ThreadPoolExecutor
+    found = found or (lambda *a: None)
+
+    def one(target):
+        ip, port = target
+        if stop():
+            return
+        try:
+            socket.create_connection((ip, port), timeout=timeout).close()
+        except OSError:
+            return
+        if rtu:
+            def reader(u, f, a, c, t):
+                return read_rtu(f"socket://{ip}:{port}", 9600, "N", 1, u, f, a, c, t)
+        else:
+            def reader(u, f, a, c, t):
+                return read(ip, port, u, f, a, c, timeout=t)
+        answered = _ask(reader, ids, fn, address, count, timeout, retries, stop,
+                        lambda unit, note: found(ip, port, unit, note))
+        if not answered and not stop():
+            found(ip, port, None, "port open, no device ID answered")
+
+    targets = [(ip, port) for ip in hosts for port in ports]
+    workers = 1 if rtu else workers                   # a serial gateway carries one request at a time
+    with ThreadPoolExecutor(max_workers=max(1, min(workers, 64))) as pool:
+        for n, _ in enumerate(pool.map(one, targets), 1):
+            if progress:
+                progress(n, len(targets))
+
+
+def search_serial(port, bauds, parities, stopbits, ids, timeout=0.5, stop=lambda: False, progress=None, found=None, fn=3, address=0, count=1,
+                  retries=0, bytesizes=(8,)):
+    """Try every baud rate / parity / stop bits on a serial line and ask every device ID. Read only.
+    `found(baud, bytesize, parity, stopbits, unit, note)`. A port that cannot be opened raises ModbusError."""
+    found = found or (lambda *a: None)
+    combos = [(b, d, p, s) for b in bauds for d in bytesizes for p in parities for s in stopbits]
+    try:
+        import serial
+        serial.serial_for_url(port).close()
+    except ImportError:
+        raise ModbusError("Modbus RTU needs the pyserial package: python -m pip install pyserial")
+    except (serial.SerialException, ValueError, OSError) as exc:
+        raise ModbusError(f"cannot open {port}: {exc} (is it in use by another program, or unplugged?)")
+    for n, (baud, bits, parity, stop_bits) in enumerate(combos, 1):
+        if stop():
+            return
+        _ask(lambda u, f, a, c, t: read_rtu(port, baud, parity, stop_bits, u, f, a, c, t, bytesize=bits), ids, fn, address, count, timeout,
+             retries, stop, lambda unit, note: found(baud, bits, parity, stop_bits, unit, note))
+        if progress:
+            progress(n, len(combos))
+
+
+# --- reading a whole range in blocks ("address scan") -------------------------------------------------------------
+def read_range(reader, unit, fn, start, length, per_query, timeout, stop=lambda: False):
+    """Yield (address, count, result, error) block by block. reader(unit, fn, start, count, timeout) -> like read().
+    A block that fails is reported and the scan goes on."""
+    if not (0 <= start <= 65535 and 1 <= length <= 65536 - start):
+        raise ValueError("the range must stay within addresses 0 to 65535")
+    if not 1 <= per_query <= MAX_COUNT[fn]:
+        raise ValueError(f"registers per query: 1 to {MAX_COUNT[fn]}")
+    for first in range(start, start + length, per_query):
+        if stop():
+            return
+        count = min(per_query, start + length - first)
+        try:
+            yield first, count, reader(unit, fn, first, count, timeout), None
+        except ModbusError as exc:
+            yield first, count, None, exc
+
+
+def format_sparse(words, start, base=0, fmt="int16", order="ABCD"):
+    """Like format_values, for a list in which an unread register is None: a value that needs one is shown as '--'."""
+    step = WIDE[fmt][0] if fmt in WIDE else 1
+    out = []
+    for i in range(0, len(words), step):
+        chunk = words[i:i + step]
+        if len(chunk) < step or None in chunk:
+            out.append((start + i + base, "--"))
+        else:
+            out.append(format_values(chunk, start + i, base, fmt, order)[0])
+    return out
