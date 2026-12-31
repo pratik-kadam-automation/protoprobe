@@ -117,7 +117,7 @@ class HomeScreen(ttk.Frame):
 
     def remove_selected(self):
         sel = self.tree.selection()
-        if not sel or not messagebox.askyesno("Remove job", "Remove this saved job? Its answers and readings are deleted. Backup folders are kept."):
+        if not sel or not messagebox.askyesno("Remove job", "Remove this saved job? Its answers and readings are deleted. Backup folders, photos and visit notes are kept."):
             return
         commission = self.app.screens["commission"]
         if commission.job_id == sel[0]:

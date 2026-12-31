@@ -116,6 +116,7 @@ class PracticePLC:
 # --------------------------------------------------------------------------- the screen
 
 class CommissioningScreen(ttk.Frame):
+    opening = False                          # True while open_job fills the screen
     def __init__(self, parent, app, driver_factory=None, build_range_tags=None):
         super().__init__(parent)
         self.app = app
@@ -193,6 +194,7 @@ class CommissioningScreen(ttk.Frame):
 
     def open_job(self, job):
         """Carry on with a saved job: its answers, readings and chosen addresses."""
+        self.opening = True                              # the visit stays where it is until the new machine is filled in
         self.new_job(save=self.job_id != job["id"])
         state = job.get("state", {})
         self.job_id, self.backup_state = job["id"], job.get("backup", "none")
@@ -215,7 +217,10 @@ class CommissioningScreen(ttk.Frame):
             self.rename = dict(state.get("rename", {}))
         self.point_tags = state.get("point_tags", [])
         self.deploy.tested, self.deploy._tested_tags = state.get("tested"), state.get("tested_tags")
+        self.opening = False
         self.go_step(job.get("step", 1))
+        if self._guided() is not None:
+            self._guided().follow_job()
 
     def apply_palette(self):
         """The review table's row colours and the plain Tk canvases follow the colour scheme (called by the app after a change)."""
@@ -351,6 +356,7 @@ class CommissioningScreen(ttk.Frame):
     def _set_permission(self):
         guided_screen = self._guided()
         if guided_screen is not None:
+            guided_screen.follow_job()
             guided_screen.mark("safety", "done" if self.permission.get() else "pending")
 
     def _show_permission(self):
@@ -358,6 +364,7 @@ class CommissioningScreen(ttk.Frame):
         if guided_screen is None or self.q_page != "machine":
             self.permission_box.pack_forget()
             return
+        guided_screen.follow_job()
         self.permission.set(guided_screen.state.get("steps", {}).get("safety", {}).get("status") == "done")
         self.permission_box.pack(side="top", anchor="w", padx=12, pady=(8, 0), before=self.q_holder)
 

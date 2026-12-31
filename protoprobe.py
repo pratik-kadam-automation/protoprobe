@@ -85,6 +85,7 @@ import help_content
 import help_ui
 import prefs
 import conn_report
+import connection_dialog
 import diagnostics
 import ui_style
 import themes
@@ -134,9 +135,9 @@ PROTOCOL_LABELS = {
 }
 
 INTERFACE_FIELDS = {
-    "modbus_tcp": [("ip", "192.168.1.50"), ("port", "502")],
+    "modbus_tcp": [("ip", "192.168.1.50"), ("port", "502"), ("unit_id", "1")],
     "modbus_rtu": [("port", "COM3"), ("baudrate", "9600"), ("parity", "N"),
-                   ("stopbits", "1"), ("bytesize", "8")],
+                   ("stopbits", "1"), ("bytesize", "8"), ("unit_id", "1")],
     "s7comm": [("ip", "192.168.1.50"), ("rack", "0"), ("slot", "1")],
     "mc_protocol_3e": [("ip", "192.168.3.250"), ("port", "5010"), ("transport", "tcp")],
     "opcua": [("endpoint", "opc.tcp://192.168.1.70:4840")],
@@ -1446,56 +1447,91 @@ class ConnectionsScreen(ttk.Frame):
     def _build(self):
         ttk.Label(self, text="Connections", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 4))
 
-        btn_row = ttk.Frame(self)
-        btn_row.pack(fill="x", padx=20, pady=4)
-        ttk.Button(btn_row, text="Add Connection", command=self.open_add_connection).pack(side="left", padx=2)
-        ttk.Button(btn_row, text="Edit Selected", command=self.open_edit_connection).pack(side="left", padx=2)
-        ttk.Button(btn_row, text="Remove Selected", command=self.remove_connection).pack(side="left", padx=2)
-        ttk.Button(btn_row, text="Manage Tags", command=self.open_tag_manager).pack(side="left", padx=2)
-        ttk.Button(btn_row, text="Read a Value", command=self.open_quick_read).pack(side="left", padx=2)
-        ttk.Button(btn_row, text="Scan for Live Tags", command=self.open_scan_dialog).pack(side="left", padx=2)
-        btn_row2 = ttk.Frame(self)                      # a second row: one row of nine buttons ran off the right edge of a normal window
-        btn_row2.pack(fill="x", padx=20, pady=(0, 4))
-        ttk.Button(btn_row2, text="Import tags from file...", command=self.open_import_dialog).pack(side="left", padx=2)
+        def group(parent, title, buttons):
+            box = ttk.LabelFrame(parent, text=title, padding=(8, 4))
+            box.pack(side="left", padx=(0, 10))
+            out = []
+            for text, command in buttons:
+                out.append(ttk.Button(box, text=text, command=command))
+                out[-1].pack(side="left", padx=2)
+            return box, out
 
-        self.conn_tree = ttk.Treeview(
-            self, columns=("protocol", "interface", "tags", "status"), show="headings", height=10
-        )
-        for colour, hex_colour in HEALTH_COLOURS.items():
-            self.conn_tree.tag_configure(colour, foreground=hex_colour)
-        for col, label, w in [("protocol", "Protocol", 200), ("interface", "Interface", 240),
-                               ("tags", "# Tags", 60), ("status", "Status", 340)]:
-            self.conn_tree.heading(col, text=label)
-            self.conn_tree.column(col, width=w, anchor="w")
-        self.conn_tree.pack(fill="both", expand=True, padx=20, pady=8)
+        top = ttk.Frame(self)
+        top.pack(fill="x", padx=20, pady=4)
+        _, (add, _find) = group(top, "New", [("Add Connection", self.open_add_connection), ("Find a PLC", self.open_find_plc)])
+        add.configure(style="Accent.TButton")
+        group(top, "Settings file", [("Save Multi-PLC Config", self.save_full_config), ("Load Multi-PLC Config", self.load_full_config)])
+        mid = ttk.Frame(self)
+        mid.pack(fill="x", padx=20, pady=4)
+        self.selected_box, self.selected_buttons = group(mid, "Selected connection", [
+            ("Read a Value", self.open_quick_read), ("Scan for Live Tags", self.open_scan_dialog), ("Manage Tags", self.open_tag_manager),
+            ("Import tags from file...", self.open_import_dialog), ("Edit", self.open_edit_connection), ("Remove", self.remove_connection)])
 
-        ctrl = ttk.Frame(self)
-        ctrl.pack(fill="x", padx=20, pady=8)
+        ctrl = ttk.Frame(self)                          # the bottom rows are packed before the table, so a low window shrinks the table and not them
+        ctrl.pack(side="bottom", fill="x", padx=20, pady=(4, 12))
         self.start_btn = ttk.Button(ctrl, text="Start All", command=self.start_all)
-        self.start_btn.pack(side="left", padx=4)
+        self.start_btn.pack(side="left", padx=(0, 4))
         self.stop_btn = ttk.Button(ctrl, text="Stop All", command=self.stop_all, state="disabled")
         self.stop_btn.pack(side="left", padx=4)
-        ttk.Button(ctrl, text="Save Multi-PLC Config", command=self.save_full_config).pack(side="left", padx=4)
-        ttk.Button(ctrl, text="Load Multi-PLC Config", command=self.load_full_config).pack(side="left", padx=4)
+        ttk.Label(ctrl, text="Reads the tags of every connection. Nothing is written to a PLC.", foreground=themes.colour("muted")).pack(side="left", padx=8)
+        self.detail = ttk.Label(self, text="", justify="left", wraplength=900)
+        self.detail.pack(side="bottom", fill="x", padx=20, pady=(0, 4))
+        self.detail.bind("<Configure>", lambda e: self.detail.configure(wraplength=max(300, e.width - 10)))
+
+        self.conn_tree = ttk.Treeview(self, columns=("name", "protocol", "address", "tags", "every", "status"), show="headings", height=6)
+        for colour, hex_colour in HEALTH_COLOURS.items():
+            self.conn_tree.tag_configure(colour, foreground=hex_colour)
+        for col, label, w, grow in [("name", "Name", 120, False), ("protocol", "PLC", 190, True), ("address", "Address", 210, True),
+                                    ("tags", "Tags", 45, False), ("every", "Every", 50, False), ("status", "Status", 230, True)]:
+            self.conn_tree.heading(col, text=label, anchor="w")
+            self.conn_tree.column(col, width=w, minwidth=40, anchor="w", stretch=grow)
+        self.conn_tree.pack(fill="both", expand=True, padx=20, pady=8)
+        self.conn_tree.bind("<<TreeviewSelect>>", self.show_selected)
+        self.conn_tree.bind("<Double-1>", lambda e: self.open_edit_connection() if self.conn_tree.identify_row(e.y) else None)
+        self.show_selected()
 
     def refresh(self):
         if not hasattr(self, "_empty_hint"):
-            self._empty_hint = help_ui.make_empty_hint(self.conn_tree, "No connections yet.\nPress Add Connection, choose the PLC type and type its IP address.\nPress F1 for help.")
+            self._empty_hint = help_ui.make_empty_hint(self.conn_tree, "No connections yet.\nPress Add Connection, choose the PLC type and type its IP address.\nAddress not known? Press Find a PLC.")
         help_ui.toggle_hint(self._empty_hint, not self.app.connections)
-        selected = self.conn_tree.selection()
-        self.conn_tree.delete(*self.conn_tree.get_children())
-        for name, conn in self.app.connections.items():
-            iface_str = ", ".join(f"{k}={v}" for k, v in conn.interface.items())
-            plc = getattr(conn, "plc_type", None)
-            colour, text = connection_health(conn.status, getattr(conn, "health", None), len(conn.tags))
-            if not getattr(conn, "enabled", True):
-                colour, text = "grey", "Disabled: not read when polling starts"
-            self.conn_tree.insert("", "end", iid=name, tags=(colour,), values=(
-                PROTOCOL_LABELS[conn.protocol] + (f"  [{plc}]" if plc else ""), iface_str, len(conn.tags), "\u25cf " + text
-            ))
-        keep = [n for n in selected if n in self.app.connections]
-        if keep:
-            self.conn_tree.selection_set(keep)
+        tree = self.conn_tree
+        for name in tree.get_children():
+            if name not in self.app.connections:
+                tree.delete(name)
+        for i, (name, conn) in enumerate(self.app.connections.items()):
+            plc = plc_catalog.get(conn.plc_type).label if getattr(conn, "plc_type", None) else PROTOCOL_LABELS[conn.protocol]
+            colour, text = self._health(conn)
+            values = (name, plc, connection_dialog.address_text(conn.protocol, conn.interface), len(conn.tags), f"{conn.poll_interval_s:g} s", "\u25cf " + text)
+            if tree.exists(name):                       # changed in place: the table does not flicker or lose its place while it is reading
+                tree.item(name, values=values, tags=(colour,))
+                tree.move(name, "", i)
+            else:
+                tree.insert("", i, iid=name, values=values, tags=(colour,))
+        if len(self.app.connections) == 1 and not tree.selection():
+            tree.selection_set(next(iter(self.app.connections)))
+        self.show_selected()
+
+    @staticmethod
+    def _health(conn):
+        if not getattr(conn, "enabled", True):
+            return "grey", "Off: not part of Start All"
+        return connection_health(conn.status, getattr(conn, "health", None), len(conn.tags))
+
+    def show_selected(self, _event=None):
+        """The buttons that need a connection are grey until one is chosen, and the whole status of that one is written out under the table."""
+        names = [n for n in self.conn_tree.selection() if n in self.app.connections]
+        for b in self.selected_buttons:
+            b.configure(state="normal" if names else "disabled")
+        self.selected_box.configure(text=f"Selected: {names[0][:40]}" if len(names) == 1 else f"Selected: {len(names)} connections" if names else "Selected connection")
+        if not names:
+            self.detail.configure(text="Click a connection to work with it." if self.app.connections else "", foreground=themes.colour("muted"))
+            return
+        conn = self.app.connections[names[0]]
+        colour, text = self._health(conn)
+        if colour == "grey" and getattr(conn, "enabled", True):
+            text = ("Next: press Start All to read its tags." if conn.tags else
+                    "Next: Read a Value to prove the link, then add tags with Scan for Live Tags, Manage Tags or Import tags from file.")
+        self.detail.configure(text=f"{names[0]}: {text}", foreground=themes.colour({"green": "ok", "amber": "warn", "red": "fail"}.get(colour, "muted")))
 
     def _conn_selection(self):
         """The selected connection row; with none selected, the first connection is picked (and shown selected) so the user is never asked to
@@ -1537,151 +1573,7 @@ class ConnectionsScreen(ttk.Frame):
         self._connection_dialog(existing=self.app.connections[sel[0]])
 
     def _connection_dialog(self, existing):
-        win = tk.Toplevel(self)
-        win.title("Edit Connection" if existing else "Add Connection")
-        win.geometry("480x660")
-        win.minsize(460, 520)
-        win.grab_set()
-        bottom_bar = ttk.Frame(win)                     # created first and packed at the bottom: the long hint text can no longer push Save out of sight
-        bottom_bar.pack(side="bottom", fill="x")
-
-        ttk.Label(win, text="Connection Name").pack(anchor="w", padx=8, pady=(8, 0))
-        name_entry = ttk.Entry(win, width=30)
-        name_entry.insert(0, existing.name if existing else f"conn_{uuid.uuid4().hex[:4]}")
-        name_entry.pack(anchor="w", padx=8)
-        if existing:
-            name_entry.configure(state="disabled")
-
-        ttk.Label(win, text="PLC type (optional: the same list as the gateway's protocol box)").pack(anchor="w", padx=8, pady=(8, 0))
-        type_entries = plc_catalog.dropdown_entries()
-        type_texts = ["(choose the protocol below)"] + [t for t, _ in type_entries]
-        type_key_of = {t: k for t, k in type_entries}
-        type_cb = ttk.Combobox(win, values=type_texts, state="readonly", width=58)
-        existing_type = getattr(existing, "plc_type", None) if existing else None
-        type_cb.set(next((t for t, k in type_entries if k == existing_type), type_texts[0]))
-        type_cb.pack(anchor="w", padx=8)
-        type_overrides = {}                 # interface defaults of the chosen PLC type (for example rack and slot)
-
-        ttk.Label(win, text="Protocol").pack(anchor="w", padx=8, pady=(8, 0))
-        protocol_cb = ttk.Combobox(win, values=list(PROTOCOL_LABELS.values()), state="readonly", width=35)
-        label_to_key = {v: k for k, v in PROTOCOL_LABELS.items()}
-        protocol_cb.set(PROTOCOL_LABELS[existing.protocol] if existing else PROTOCOL_LABELS["mc_protocol_3e"])
-        protocol_cb.pack(anchor="w", padx=8)
-
-        fields_frame = ttk.Frame(win)
-        fields_frame.pack(fill="both", expand=True, padx=8, pady=8)
-        field_entries = {}
-
-        hint_label = ttk.Label(win, text="", foreground=themes.colour("muted"), wraplength=440, justify="left")
-        hint_label.pack(anchor="w", padx=8, pady=(0, 4))
-
-        extra = ttk.Frame(win)
-        extra.pack(fill="x", padx=8, pady=(0, 4))
-        ttk.Label(extra, text="Poll every (s)").pack(side="left")
-        poll_var = tk.StringVar(value=str(existing.poll_interval_s if existing else 2.0))
-        ttk.Entry(extra, textvariable=poll_var, width=7).pack(side="left", padx=6)
-        enabled_var = tk.BooleanVar(value=existing.enabled if existing else True)
-        ttk.Checkbutton(extra, text="Enabled (read it when polling starts)", variable=enabled_var).pack(side="left", padx=12)
-
-        def render_fields(*_):
-            for child in fields_frame.winfo_children():
-                child.destroy()
-            field_entries.clear()
-            protocol_key = label_to_key[protocol_cb.get()]
-            for label, default in INTERFACE_FIELDS[protocol_key]:
-                row = ttk.Frame(fields_frame)
-                row.pack(fill="x", pady=2)
-                field_label = ttk.Label(row, text=label, width=16)
-                field_label.pack(side="left")
-                e = ttk.Entry(row, width=25)
-                val = str(existing.interface.get(label, default)) if existing else default
-                if label in type_overrides:
-                    val = str(type_overrides[label])
-                e.insert(0, val)
-                e.pack(side="left")
-                field_entries[label] = e
-                help_ui.Tooltip(e, help_content.FIELD_HELP.get(label))
-                help_ui.Tooltip(field_label, help_content.FIELD_HELP.get(label))
-
-            chosen = type_key_of.get(type_cb.get())
-            if chosen:
-                hint_label.configure(text=plc_catalog.describe(chosen))
-            elif protocol_key == "bacnet_ip":
-                hint_label.configure(
-                    text="local_ip = this laptop's own IP (for ProtoProbe's identity on the "
-                         "network). device_ip = the target BACnet device's IP. device_instance "
-                         "= ProtoProbe's own made-up instance number (any unused number is "
-                         "fine, e.g. 599999). remote_device_instance = the TARGET device's own "
-                         "instance number -- find this on the device's own config screen, or "
-                         "via a Who-Is scan tool, not something you invent."
-                )
-            else:
-                hint_label.configure(text="")
-
-        def type_chosen(*_):
-            type_overrides.clear()
-            key = type_key_of.get(type_cb.get())
-            if key:
-                plc = plc_catalog.get(key)
-                if plc.driver:
-                    protocol_cb.set(PROTOCOL_LABELS[plc.driver])
-                    type_overrides.update(plc.interface)
-            render_fields()
-
-        def protocol_chosen(*_):
-            type_cb.set(type_texts[0])          # choosing a protocol by hand means no PLC type
-            type_overrides.clear()
-            render_fields()
-
-        type_cb.bind("<<ComboboxSelected>>", type_chosen)
-        protocol_cb.bind("<<ComboboxSelected>>", protocol_chosen)
-        render_fields()
-
-        def save():
-            name = name_entry.get().strip()
-            if not name:
-                messagebox.showerror("Invalid", "Connection name required")
-                return
-            chosen_type = type_key_of.get(type_cb.get())
-            if chosen_type and not plc_catalog.get(chosen_type).driver:
-                messagebox.showinfo("Not supported yet", f"ProtoProbe cannot connect to {plc_catalog.get(chosen_type).label} yet.\n"
-                                    "Pick another PLC type, or choose the protocol by hand below.")
-                return
-            protocol_key = label_to_key[protocol_cb.get()]
-            interface = {k: coerce(e.get().strip()) for k, e in field_entries.items()}
-            if "transport" in interface:
-                interface["transport"] = str(interface["transport"]).strip().lower()
-                if interface["transport"] not in ("tcp", "udp"):
-                    messagebox.showerror("Invalid", "transport must be tcp or udp (the one chosen under Open settings in GX Works2)")
-                    return
-            try:
-                poll = float(poll_var.get())
-                if not workspace.POLL_MIN_S <= poll <= workspace.POLL_MAX_S:
-                    raise ValueError
-            except ValueError:
-                messagebox.showerror("Invalid", f"Poll interval must be a number of seconds between {workspace.POLL_MIN_S} and {workspace.POLL_MAX_S:g}")
-                return
-
-            if existing:
-                # an S7 port other than 102 has no field (only the Test lab's stand-in uses one): keep it when the connection is edited
-                if protocol_key == "s7comm" == existing.protocol and existing.interface.get("port"):
-                    interface["port"] = existing.interface["port"]
-                existing.protocol = protocol_key
-                existing.interface = interface
-                existing.plc_type = chosen_type
-                existing.poll_interval_s = poll
-                existing.enabled = enabled_var.get()
-            else:
-                if name in self.app.connections:
-                    messagebox.showerror("Duplicate", f"Connection '{name}' already exists")
-                    return
-                self.app.connections[name] = Connection(name, protocol_key, interface, chosen_type, enabled_var.get(), poll)
-
-            self.refresh()
-            self.app.refresh_dashboard()
-            win.destroy()
-
-        ttk.Button(bottom_bar, text="Save", command=save, style="Accent.TButton").pack(pady=8)
+        return connection_dialog.ConnectionDialog(self, sys.modules[__name__], existing)
 
     def remove_connection(self):
         sel = self.conn_tree.selection()
@@ -3427,11 +3319,27 @@ class ConnectionsScreen(ttk.Frame):
 
 # --- Live Values ------------------------------------------------------------
 
+def show_columns(tree, columns, wide):
+    """Show only these columns. Tk does not fill the freed space by itself, so the `wide` column takes it."""
+    if tuple(tree["displaycolumns"]) == tuple(columns):
+        return
+    tree["displaycolumns"] = columns
+    spare = tree.winfo_width() - 4 - sum(tree.column(c, "width") for c in columns)
+    if tree.winfo_width() > 1:                      # 1 = not on screen yet
+        tree.column(wide, width=max(40, tree.column(wide, "width") + spare))
+
+
 class LiveValuesScreen(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent)
         self.app = app
-        ttk.Label(self, text="Live values", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 12))
+        head = ttk.Frame(self)
+        head.pack(fill="x", padx=20, pady=(20, 8))
+        ttk.Label(head, text="Live values", font=(ui_style.FONT, 16)).pack(side="left")
+        self.btn_stop = ttk.Button(head, text="Stop", command=lambda: self._run("stop_all"))
+        self.btn_stop.pack(side="right")
+        self.btn_start = ttk.Button(head, text="Start", style="Accent.TButton", command=lambda: self._run("start_all"))
+        self.btn_start.pack(side="right", padx=6)
 
         # One line per connection: a coloured dot and what the poller reports (green = connected and every tag reads).
         self.health_frame = ttk.Frame(self)
@@ -3452,52 +3360,95 @@ class LiveValuesScreen(ttk.Frame):
         ttk.Entry(cmp_row, textvariable=self.cmp_tol, width=6).pack(side="left", padx=(4, 10))
         ttk.Button(cmp_row, text="Find tags with this value", command=self.find_value).pack(side="left")
         ttk.Button(cmp_row, text="Start over", command=self.reset_compare).pack(side="left", padx=6)
-        self.cmp_note = ttk.Label(cmp_row, text="Several tags can match at once: change the value on the machine and press Find again. A tag that keeps matching is the right one.",
-                                  foreground=themes.colour("muted"))
-        self.cmp_note.pack(side="left", padx=8)
+        self.cmp_note = ttk.Label(self, text="Several tags can match at once: change the value on the machine and press Find again. A tag that keeps matching is the right one.",
+                                  foreground=themes.colour("muted"), justify="left")
+        self.cmp_note.pack(fill="x", padx=20)
+        self.cmp_note.bind("<Configure>", lambda e: self.cmp_note.configure(wraplength=max(300, e.width - 10)))
 
+        self._build_output_panel()                       # packed from the bottom first, so a low window shrinks the table and not the buttons
         columns = ("output", "connection", "tag", "address", "data_type", "value", "match", "quality", "updated", "error")
-        self.live_tree = ttk.Treeview(self, columns=columns, show="headings", height=10)
-        headings = [
-            ("output", "In output JSON", 130), ("connection", "Connection", 110), ("tag", "Tag", 140), ("address", "Address", 110),
-            ("data_type", "Data type", 80), ("value", "Live value", 100), ("match", "Matches the typed value?", 190), ("quality", "Quality", 70),
-            ("updated", "Last updated", 90), ("error", "Error", 300),
-        ]
-        for col, label, w in headings:
-            self.live_tree.heading(col, text=label)
-            self.live_tree.column(col, width=w, anchor="w" if col in ("error", "output", "match") else "center")
+        self.live_tree = ttk.Treeview(self, columns=columns, show="headings", height=6)
+        for col, label, w, grow in [
+                ("output", "Name in JSON", 110, True), ("connection", "Connection", 95, True), ("tag", "Tag", 120, True), ("address", "Address", 110, True),
+                ("data_type", "Type", 70, False), ("value", "Value", 90, True), ("match", "Matches", 130, True), ("quality", "Quality", 60, False),
+                ("updated", "Last read", 75, False), ("error", "Error", 120, True)]:
+            self.live_tree.heading(col, text=label, anchor="w")
+            self.live_tree.column(col, width=w, minwidth=40, anchor="w", stretch=grow)
         for colour, hex_colour in HEALTH_COLOURS.items():
             self.live_tree.tag_configure(colour, foreground=hex_colour)
         self.live_tree.tag_configure("hit", foreground=themes.colour("accent"))
         self.live_tree.pack(fill="both", expand=True, padx=20, pady=8)
         self.live_tree.bind("<Double-1>", lambda e: self.edit_selected_tag())
 
-        # Tick tags for the copy-and-paste output JSON (deployment_id, gateway_id, machine_id, timestamp, data).
-        bar = ttk.Frame(self)
-        bar.pack(fill="x", padx=20, pady=(0, 4))
-        ttk.Button(bar, text="Include selected in output JSON", command=self.include_selected).pack(side="left")
-        ttk.Button(bar, text="Remove selected", command=self.remove_selected).pack(side="left", padx=6)
-        self.out_mode = tk.StringVar(value="values")
-        ttk.Radiobutton(bar, text="Show live values", variable=self.out_mode, value="values", command=self.render_output).pack(side="left", padx=(16, 4))
-        ttk.Radiobutton(bar, text="Show names only (template)", variable=self.out_mode, value="names", command=self.render_output).pack(side="left")
-        ttk.Button(bar, text="Copy JSON", command=self.copy_output).pack(side="right")
-        ids = ttk.Frame(self)
-        ids.pack(fill="x", padx=20, pady=(0, 4))
+        self.live_tree.bind("<<TreeviewSelect>>", self.show_selected)
+        self.show_selected()
+
+    def _build_output_panel(self):
+        """The bottom of the screen: the chosen row in words, the buttons for it, and the copy-and-paste output JSON (folded away until wanted)."""
+        self.json_box = ttk.Frame(self)
+        ids = ttk.Frame(self.json_box)
+        ids.pack(fill="x", pady=(0, 4))
         self.out_ids = {}
         for key in output_json.KEYS:
             ttk.Label(ids, text=key).pack(side="left")
             var = tk.StringVar()
             var.trace_add("write", lambda *_: self.render_output())
-            ttk.Entry(ids, textvariable=var, width=22).pack(side="left", padx=(4, 12))
+            ttk.Entry(ids, textvariable=var, width=17).pack(side="left", padx=(4, 10))
             self.out_ids[key] = var
         ttk.Button(ids, text="Fill from wizard", command=self.fill_ids).pack(side="left")
-        self.out_text = tk.Text(self, height=9, font=("Consolas", 9))
+        mode = ttk.Frame(self.json_box)
+        mode.pack(fill="x", pady=(0, 4))
+        self.out_mode = tk.StringVar(value="values")
+        ttk.Radiobutton(mode, text="Show live values", variable=self.out_mode, value="values", command=self.render_output).pack(side="left", padx=(0, 8))
+        ttk.Radiobutton(mode, text="Show names only (template)", variable=self.out_mode, value="names", command=self.render_output).pack(side="left")
+        ttk.Button(mode, text="Copy JSON", command=self.copy_output).pack(side="right")
+        self.out_text = tk.Text(self.json_box, height=8, font=("Consolas", 9))
         self.app.dark_aware_texts.append(self.out_text)
-        self.out_text.pack(fill="x", padx=20, pady=(0, 4))
-        self.out_warn = ttk.Label(self, text="", foreground=themes.colour("fail"), wraplength=900, justify="left")
-        self.out_warn.pack(anchor="w", padx=20)
-        ttk.Label(self, text="Double-click a row to change that tag's register, address, data type, scale or unit (reading only: nothing is written to the PLC).",
-                  foreground=themes.colour("muted")).pack(anchor="w", padx=20, pady=(0, 8))
+        self.out_text.pack(fill="x")
+        self.out_warn = ttk.Label(self.json_box, text="", foreground=themes.colour("warn"), wraplength=900, justify="left")
+        self.out_warn.pack(anchor="w")
+
+        self.out_bar = ttk.Frame(self)
+        self.out_bar.pack(side="bottom", fill="x", padx=20, pady=(4, 12))
+        self.btn_include = ttk.Button(self.out_bar, text="Include in output JSON", command=self.include_selected)
+        self.btn_include.pack(side="left")
+        self.btn_exclude = ttk.Button(self.out_bar, text="Remove from JSON", command=self.remove_selected)
+        self.btn_exclude.pack(side="left", padx=6)
+        self.btn_edit = ttk.Button(self.out_bar, text="Edit tag", command=self.edit_selected_tag)
+        self.btn_edit.pack(side="left")
+        self.btn_json = ttk.Button(self.out_bar, text="Show output JSON", command=self.toggle_json)
+        self.btn_json.pack(side="right")
+        self.detail = ttk.Label(self, text="", justify="left")
+        self.detail.pack(side="bottom", fill="x", padx=20)
+        self.detail.bind("<Configure>", lambda e: self.detail.configure(wraplength=max(300, e.width - 10)))
+
+    def _run(self, action):
+        getattr(self.app.screens["connections"], action)()
+        self.refresh()
+
+    def toggle_json(self, show=None):
+        show = not self.json_box.winfo_manager() if show is None else show
+        if show:
+            self.json_box.pack(side="bottom", fill="x", padx=20, pady=(0, 4), before=self.detail)
+        else:
+            self.json_box.pack_forget()
+        self.btn_json.configure(text="Hide output JSON" if show else "Show output JSON")
+
+    def show_selected(self, _event=None):
+        chosen = self._selected_tags()
+        self.btn_include.configure(state="normal" if chosen else "disabled")
+        self.btn_exclude.configure(state="normal" if any(t.get("output") for _c, t in chosen) else "disabled")
+        self.btn_edit.configure(state="normal" if len(chosen) == 1 else "disabled")
+        text, role = "Click a row for its details. Double-click it to change how it is read; nothing is written to the PLC.", "muted"
+        if len(chosen) == 1:
+            conn, tag = chosen[0]
+            error = (getattr(conn, "health", None) or {}).get("bad", {}).get(tag["name"])
+            scale = f"raw x {tag.get('multiplier', 1.0):g} + {tag.get('offset', 0.0):g}" + (f", unit {tag['unit']}" if tag.get("unit") else "")
+            text = f"{tag['name']}: {error}" if error else f"{tag['name']} at {format_address(conn.protocol, tag)}, {tag.get('data_type', '')}, {scale}"
+            role = "fail" if error else "muted"
+        elif chosen:
+            text = f"{len(chosen)} tags selected."
+        self.detail.configure(text=text, foreground=themes.colour(role))
 
     def find_value(self):
         try:
@@ -3559,6 +3510,7 @@ class LiveValuesScreen(ttk.Frame):
         else:
             for conn, tag in chosen:
                 tag["output"] = tag.get("output") or tag["name"]
+        self.toggle_json(True)
         self.refresh()
 
     def remove_selected(self):
@@ -3581,7 +3533,8 @@ class LiveValuesScreen(ttk.Frame):
         payload, warnings = output_json.build_output(ids, self.app.connections, self.out_mode.get())
         self.out_text.delete("1.0", "end")
         self.out_text.insert("1.0", output_json.to_text(payload))
-        self.out_warn.configure(text="\n".join(warnings))
+        used = bool(payload["data"])                    # nobody asked for JSON yet: nothing to warn about
+        self.out_warn.configure(text="\n".join(warnings) if used else "Select rows above and press Include in output JSON.")
 
     def copy_output(self):
         self.clipboard_clear()
@@ -3655,6 +3608,12 @@ class LiveValuesScreen(ttk.Frame):
         if not hasattr(self, "_empty_hint"):
             self._empty_hint = help_ui.make_empty_hint(self.live_tree, "No tags yet.\nAdd tags on Connections (Manage Tags or Scan for Live Tags), then press Start All.")
         help_ui.toggle_hint(self._empty_hint, not any(c.tags for c in self.app.connections.values()))
+        running = self.app.merge_timer_running
+        self.btn_start.configure(state="disabled" if running else "normal")
+        self.btn_stop.configure(state="normal" if running else "disabled")
+        hidden = {"match": not self._cmp_result, "error": bool(self._cmp_result), "output": not any(t.get("output") for c in self.app.connections.values() for t in c.tags)}
+        columns = tuple(c for c in self.live_tree["columns"] if not hidden.get(c))
+        show_columns(self.live_tree, columns, "match" if self._cmp_result else "error")
         kept = self.live_tree.selection()            # a refresh must not drop the rows the user just selected
         existing = set(self.live_tree.get_children())
         wanted = []
@@ -3698,6 +3657,7 @@ class LiveValuesScreen(ttk.Frame):
         still = [i for i in kept if self.live_tree.exists(i)]
         if still:
             self.live_tree.selection_set(still)
+        self.show_selected()
         self.render_output()
 
 
@@ -4103,95 +4063,133 @@ class ScanResultsScreen(ttk.Frame):
         header = ttk.Frame(self)
         header.pack(fill="x", padx=20, pady=(20, 4))
         ttk.Label(header, text="Scan results", font=(ui_style.FONT, 16)).pack(side="left")
-        self.status_label = ttk.Label(header, text="", foreground=themes.colour("muted"))
-        self.status_label.pack(side="right")
-        self.progress_bar = ttk.Progressbar(header, length=150, maximum=1.0, mode="determinate")
-        self.progress_bar.pack(side="right", padx=(0, 10))
-        # the reason a scan read nothing (or only part): its own wrapped line, because the status at the top right is short and gets cut off
-        self.problem_label = ttk.Label(self, text="", foreground=themes.colour("warn"), wraplength=1000, justify="left")
-        self.problem_label.pack(anchor="w", padx=20, pady=(0, 4))
+        self.btn_stop = ttk.Button(header, text="Stop scan", command=self.stop_scan)
+        self.btn_stop.pack(side="right")
+        self.btn_start = ttk.Button(header, text="Start scan...", style="Accent.TButton", command=self.start_scan)
+        self.btn_start.pack(side="right", padx=6)
+        self.scan_conn = ttk.Combobox(header, state="readonly", width=18)
+        self.scan_conn.pack(side="right")
+        self.progress_bar = ttk.Progressbar(header, length=110, maximum=1.0, mode="determinate")
+        self.progress_bar.pack(side="right", padx=10)
+        self.status_label = ttk.Label(self, text="", foreground=themes.colour("muted"), justify="left")
+        self.status_label.pack(fill="x", padx=20)
+        # the reason a scan read nothing (or only part), on its own wrapped line
+        self.problem_label = ttk.Label(self, text="", foreground=themes.colour("warn"), justify="left")
+        self.problem_label.pack(fill="x", padx=20)
+        for label in (self.status_label, self.problem_label):
+            label.bind("<Configure>", lambda e, w=label: w.configure(wraplength=max(300, e.width - 10)))
 
-        ttk.Label(self, text="Every scan of this session, all connections, changed addresses first. Click a row for what it means; confirm any guess on the machine.",
-                  foreground=themes.colour("muted"), wraplength=1000).pack(anchor="w", padx=20, pady=(0, 6))
-
-        btn_row = ttk.Frame(self)
-        btn_row.pack(fill="x", padx=20, pady=4)
-        ttk.Button(btn_row, text="Add selected to tag list", command=self.add_selected).pack(side="left", padx=2)
-        ttk.Button(btn_row, text="Add + include in output JSON", command=lambda: self.add_selected(output=True)).pack(side="left", padx=2)
-        ttk.Button(btn_row, text="Export suggestions...", command=self.export_suggestions).pack(side="left", padx=2)
-        ttk.Button(btn_row, text="Clear all results", command=self.clear_results).pack(side="left", padx=2)
-        ttk.Button(btn_row, text="Stop running scan", command=self.stop_scan).pack(side="left", padx=2)
-
-        search_row = ttk.Frame(self)
-        search_row.pack(fill="x", padx=20, pady=(4, 0))
-        ttk.Label(search_row, text="Search for a known value:").pack(side="left")
-        self.search_entry = ttk.Entry(search_row, width=12)
-        self.search_entry.pack(side="left", padx=(6, 12))
-        ttk.Label(search_row, text="+/- tolerance:").pack(side="left")
-        self.tolerance_entry = ttk.Entry(search_row, width=8)
-        self.tolerance_entry.insert(0, "0.5")
-        self.tolerance_entry.pack(side="left", padx=(6, 12))
-        ttk.Button(search_row, text="Search", command=self.run_search).pack(side="left", padx=2)
-        ttk.Button(search_row, text="Clear search", command=self.clear_search).pack(side="left", padx=2)
-        ttk.Label(search_row, text="(tries int16, uint16, int32, uint32 and float32 on the last snapshot)", foreground=themes.colour("muted")).pack(side="left", padx=8)
-        self.search_target = None
-        self.search_tolerance = 0.5
-
-        # Know the address already (I0.1, M0.2, DB1.DBW60)? Type it here: the table narrows to it, and "Add this address" adds it even when no scan found it.
-        addr_row = ttk.Frame(self)
-        addr_row.pack(fill="x", padx=20, pady=(2, 2))
-        ttk.Label(addr_row, text="Find / add an address:").pack(side="left")
+        # ONE box: words / an address, or the number seen on the HMI
+        find = ttk.Frame(self)
+        find.pack(fill="x", padx=20, pady=(4, 2))
+        ttk.Label(find, text="Find").pack(side="left")
         self.addr_var = tk.StringVar()
         self.addr_var.trace_add("write", lambda *_: self.refresh())
-        addr_entry = ttk.Entry(addr_row, textvariable=self.addr_var, width=18)
-        addr_entry.pack(side="left", padx=(6, 8))
-        addr_entry.bind("<Return>", lambda e: self.add_typed_address())
-        ttk.Button(addr_row, text="Add this address", command=self.add_typed_address).pack(side="left")
-        ttk.Label(addr_row, text="Siemens examples: I0.1  Q0.5  M0.2  MW10  DB1.DBW60  (DW60 means DB1.DBW60)", foreground=themes.colour("muted")).pack(side="left", padx=10)
-
-        self.filter_frame = ttk.Frame(self)
-        self.filter_frame.pack(fill="x", padx=20, pady=(4, 4))
-
-        use_frame = ttk.Frame(self)
-        use_frame.pack(fill="x", padx=20, pady=(0, 4))
-        ttk.Label(use_frame, text="Show:").pack(side="left", padx=(0, 8))
+        ttk.Entry(find, textvariable=self.addr_var, width=22).pack(side="left", padx=6)
+        self.find_as = ttk.Combobox(find, state="readonly", width=20, values=["as address or words", "as value on the HMI"])
+        self.find_as.current(0)
+        self.find_as.pack(side="left")
+        self.find_as.bind("<<ComboboxSelected>>", lambda _e: self.refresh())
+        self.tol_box = ttk.Frame(find)
+        ttk.Label(self.tol_box, text="+/-").pack(side="left", padx=(6, 2))
+        self.tolerance_var = tk.StringVar(value="0.5")
+        self.tolerance_var.trace_add("write", lambda *_: self.refresh())
+        ttk.Entry(self.tol_box, textvariable=self.tolerance_var, width=6).pack(side="left")
+        self.btn_clear_find = ttk.Button(find, text="Clear", command=lambda: self.addr_var.set(""))
+        self.btn_clear_find.pack(side="left", padx=6)
+        self.btn_add_address = ttk.Button(find, text="Add this address", command=self.add_typed_address)      # Siemens only: shown when there is one
+        ttk.Label(find, text="Show").pack(side="left", padx=(10, 6))
         self.hint_filter = tk.StringVar(value="All results")
-        hint_box = ttk.Combobox(use_frame, textvariable=self.hint_filter, state="readonly", width=34,
+        hint_box = ttk.Combobox(find, textvariable=self.hint_filter, state="readonly", width=30,
                                 values=["All results", "OEE candidates (run state, counts, settings)", "Predictive candidates (trends, usage counts)"])
         hint_box.pack(side="left")
         hint_box.bind("<<ComboboxSelected>>", lambda e: self.refresh())
-        ttk.Label(use_frame, text="Suggestions are guesses from how a value moved during the scan: confirm them by running the machine.",
-                  foreground=themes.colour("muted")).pack(side="left", padx=12)
+        self.find_note = ttk.Label(self, text="", foreground=themes.colour("muted"))
+        self.find_note.pack(anchor="w", padx=20)
+        self.search_target = None
+        self.search_tolerance = 0.5
 
-        flt = ttk.Frame(self)
-        flt.pack(fill="x", padx=20, pady=(2, 0))
-        ttk.Label(flt, text="Filter:").pack(side="left")
-        self.text_filter = tk.StringVar()
-        self.text_filter.trace_add("write", lambda *_: self.refresh())
-        ttk.Entry(flt, textvariable=self.text_filter, width=48).pack(side="left", padx=6)
-        ttk.Button(flt, text="Clear", command=lambda: self.text_filter.set("")).pack(side="left")
-        ttk.Label(flt, text="words, all must appear in the row: for example  yes counter  or  DB1  or  run state", foreground=themes.colour("muted")).pack(side="left", padx=10)
+        self.filter_frame = ttk.Frame(self)
+        self.filter_frame.pack(fill="x", padx=20, pady=(2, 2))
 
         columns = ("connection", "job", "type", "address", "changed", "raw", "latest", "float_guess", "hint", "match")
-        self.tree = ttk.Treeview(self, columns=columns, show="headings", height=14)
-        headings = [
-            ("connection", "Connection", 110), ("job", "Scan job", 120), ("type", "Type", 50),
-            ("address", "Address", 100), ("changed", "Changed?", 70),
-            ("raw", "Raw value", 120), ("latest", "As int16", 80),
-            ("float_guess", "Possible float32 / bits on (* = changed)", 230),
-            ("hint", "Suggested use (a guess from this scan: confirm it on the machine)", 420), ("match", "Search match", 160),
-        ]
-        for col, label, w in headings:
-            self.tree.heading(col, text=label, command=lambda c=col: self.sort_column(c))
-            self.tree.column(col, width=w, anchor="center")
+        self.tree = ttk.Treeview(self, columns=columns, show="headings", height=6)
+        for col, label, w, grow in [
+                ("connection", "Connection", 90, False), ("job", "Scan", 90, False), ("type", "Type", 45, False), ("address", "Address", 90, False),
+                ("changed", "Changed", 65, False), ("raw", "Raw", 105, False), ("latest", "int16", 55, False), ("float_guess", "float32 / bits on", 140, True),
+                ("hint", "Suggested use (a guess)", 180, True), ("match", "Matches", 100, True)]:
+            self.tree.heading(col, text=label, anchor="w", command=lambda c=col: self.sort_column(c))
+            self.tree.column(col, width=w, minwidth=40, anchor="w", stretch=grow)
         self._sort_col = None
         self._sort_rev = False
+        bar = ttk.Frame(self)                             # packed first from the bottom, so a short window never hides it
+        bar.pack(side="bottom", fill="x", padx=20, pady=(0, 12))
+        self.add_buttons = [ttk.Button(bar, text="Add selected to tag list", command=self.add_selected),
+                            ttk.Button(bar, text="Add + include in output JSON", command=lambda: self.add_selected(output=True))]
+        self.btn_export = ttk.Button(bar, text="Export suggestions...", command=self.export_suggestions)
+        self.btn_clear = ttk.Button(bar, text="Clear all results", command=self.clear_results)
+        for b in self.add_buttons + [self.btn_export]:
+            b.pack(side="left", padx=(0, 6))
+        self.btn_clear.pack(side="right")
         self.count_label = ttk.Label(self, text="", foreground=themes.colour("muted"))
-        self.count_label.pack(side="bottom", anchor="w", padx=20, pady=(0, 6))          # packed first from the bottom so a short window never hides them
+        self.count_label.pack(side="bottom", anchor="w", padx=20, pady=(0, 4))
         self.row_detail = tk.Text(self, height=4, wrap="word", state="disabled")
         self.row_detail.pack(side="bottom", fill="x", padx=20, pady=(0, 4))
         self.tree.pack(fill="both", expand=True, padx=20, pady=(6, 4))
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self.show_row_detail())
+        self._buttons()
+
+    def start_scan(self):
+        """The scan window of the chosen connection (the same one as Connections > Scan for Live Tags)."""
+        connections = self.app.screens["connections"]
+        name = self.scan_conn.get()
+        if name in self.app.connections:
+            connections.refresh()
+            connections.conn_tree.selection_set(name)
+        connections.open_scan_dialog()
+
+    def _buttons(self):
+        """Grey out what cannot be done now."""
+        def set_(button, on):
+            button.configure(state="normal" if on else "disabled")
+        names = [n for n, c in self.app.connections.items() if c.protocol in ("modbus_tcp", "modbus_rtu", "s7comm", "mc_protocol_3e")]
+        self.scan_conn.configure(values=names)
+        if self.scan_conn.get() not in names:
+            self.scan_conn.set(names[0] if names else "")
+        running = self.app.scan_running
+        set_(self.btn_start, names and not running)
+        set_(self.btn_stop, running)
+        for b in self.add_buttons:
+            set_(b, self.tree.selection())
+        set_(self.btn_export, getattr(self, "_shown_rows", []))
+        set_(self.btn_clear, self.app.scan_results)
+        set_(self.btn_clear_find, self.addr_var.get())
+        siemens = any(c.protocol == "s7comm" for c in self.app.connections.values())
+        if siemens and self.find_as.current() == 0:
+            self.btn_add_address.pack(side="left", after=self.btn_clear_find)
+        else:
+            self.btn_add_address.pack_forget()
+        set_(self.btn_add_address, self.addr_var.get().strip())
+
+    def _read_find_box(self):
+        """What the one search box asks for: sets search_target (a number) or returns the words to look for."""
+        text, as_value = self.addr_var.get().strip(), self.find_as.current() == 1
+        self.search_target = None
+        if as_value:
+            self.tol_box.pack(side="left", after=self.find_as)
+            note = "Type the number you see on the HMI: it is tried as int16, uint16, int32, uint32 and float32."
+            if text:
+                try:
+                    self.search_tolerance = abs(float(self.tolerance_var.get().replace(",", ".")))
+                    self.search_target = float(text.replace(",", "."))
+                except ValueError:
+                    note = "Type a number, for example 42.5, and a tolerance, for example 0.5."
+        else:
+            self.tol_box.pack_forget()
+            note = ("An address (I0.1, MW10, DB1.DBW60) or words that must all be in the row (yes counter)." if self.btn_add_address.winfo_manager()
+                    else "An address, or words that must all be in the row, for example: yes counter")
+        self.find_note.configure(text=note)
+        return "" if as_value else text
 
     def sort_column(self, col):
         """Click a heading to sort by it (again to reverse); a refresh keeps the choice."""
@@ -4201,6 +4199,7 @@ class ScanResultsScreen(ttk.Frame):
 
     def show_row_detail(self):
         sel = self.tree.selection()
+        self._buttons()
         text = ""
         if sel:
             v = self.tree.item(sel[0], "values")
@@ -4212,25 +4211,12 @@ class ScanResultsScreen(ttk.Frame):
         self.row_detail.insert("1.0", text)
         self.row_detail.configure(state="disabled")
 
-    def run_search(self):
-        try:
-            self.search_target = float(self.search_entry.get().strip())
-            self.search_tolerance = float(self.tolerance_entry.get().strip())
-        except ValueError:
-            messagebox.showerror("Invalid input", "Search value and tolerance must be numbers")
-            return
-        self.refresh()
-
-    def clear_search(self):
-        self.search_target = None
-        self.search_entry.delete(0, "end")
-        self.refresh()
-
     def update_status(self):
         running = " (running)" if self.app.scan_running else ""
         self.status_label.configure(text=f"{self.app.scan_status_text}{running}")
         self.problem_label.configure(text=getattr(self.app, "scan_problem_text", ""))
         self.progress_bar["value"] = self.app.scan_progress if self.app.scan_running else 0.0
+        self._buttons()
 
     def _rebuild_filters(self, distinct_types):
         for child in self.filter_frame.winfo_children():
@@ -4286,6 +4272,10 @@ class ScanResultsScreen(ttk.Frame):
             self._last_distinct_types = distinct_types
 
         active_types = {t for t, v in self.filter_vars.items() if v.get()}
+        self._buttons()
+        find = self._read_find_box()
+        address = find.upper().replace(" ", "").replace("%", "")
+        words = find.lower().split()
 
         # The table is rebuilt every time new scan results arrive. Remember what the user had selected (by name, not by position: the rows
         # move) and where the table was scrolled, and put both back, or "Add selected" finds nothing selected.
@@ -4309,11 +4299,7 @@ class ScanResultsScreen(ttk.Frame):
             if not signal_hints.matches(hint, wanted):
                 continue
 
-            typed = self.addr_var.get().strip().upper().replace(" ", "").replace("%", "")
-            if typed and typed not in str(r["name"]).upper().replace(" ", ""):
-                continue
-            words = self.text_filter.get().lower().split()
-            if words:
+            if words and address not in str(r["name"]).upper().replace(" ", ""):
                 hay = " ".join([str(r["conn_name"]), str(r["job_label"]), type_label, str(r["name"]), "yes" if r["changed"] else "no", hint_text(hint)]).lower()
                 if not all(w in hay for w in words):
                     continue
@@ -4336,9 +4322,9 @@ class ScanResultsScreen(ttk.Frame):
             ))
             shown += 1
 
+        columns = tuple(c for c in self.tree["columns"] if c != ("match" if self.search_target is None else "job"))
+        show_columns(self.tree, columns, "hint")
         if self._sort_col:
-            cols = list(self.tree["columns"])
-            ix = cols.index(self._sort_col)
             def key(i):
                 v = str(self.tree.set(i, self._sort_col))
                 try:
@@ -4357,6 +4343,7 @@ class ScanResultsScreen(ttk.Frame):
             self.status_label.configure(
                 text=f"{shown} address(es) match {self.search_target} +/- {self.search_tolerance}"
             )
+            self._buttons()
         else:
             self.update_status()
 

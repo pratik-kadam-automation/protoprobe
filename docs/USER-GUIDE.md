@@ -38,15 +38,16 @@ Where you tell ProtoProbe how to reach each PLC (protocol, PLC type, address) an
 **Use it:** Always the first real step: nothing else works until there is a connection.
 
 **You need:**
-- The PLC's IP address (or serial settings), and for some PLCs a port, rack and slot. Hover a field to see what it means.
+- The PLC's IP address (or serial settings), and for some PLCs a port, rack and slot. Press ? next to a field to see what it means.
 
 **Steps:**
-1. Add Connection: choose the PLC type (it fills in sensible defaults), type the IP, Save.
-2. Read a Value: read one address to prove the link works before anything else.
-3. Scan for Live Tags: read a range of addresses a few times and see which ones change (finds candidate tags).
-4. Manage Tags / Import tags from file: build the list of tags to poll. Reads Excel / CSV tag lists, text PDFs and GX Works3 CSV exports (label list, program listing; UTF-16 is fine).
-5. Start All: poll the tags on every enabled connection. Stop All stops it.
-6. If a read fails: Connection doctor (Mitsubishi) or Capture traffic (any connection with an IP) say why.
+1. Add Connection: choose the PLC type (it fills in sensible defaults), type the IP, press Test connection, then Save. Address not known: Find a PLC.
+2. Click the connection in the table. The buttons for it are grey until one is chosen; double-click a row to edit it.
+3. Read a Value: read one address to prove the link works before anything else.
+4. Scan for Live Tags: read a range of addresses a few times and see which ones change (finds candidate tags).
+5. Manage Tags / Import tags from file: build the list of tags to poll. Reads Excel / CSV tag lists, text PDFs and GX Works3 CSV exports (label list, program listing; UTF-16 is fine).
+6. Start All: poll the tags on every enabled connection. Stop All stops it.
+7. If a read fails: Connection doctor (Mitsubishi) or Capture traffic (any connection with an IP) say why.
 
 **Watch out:**
 - A Mitsubishi Q series has NO default MC port: it is the one set under Open settings in the PLC. Choose tcp or udp to match it.
@@ -64,9 +65,9 @@ Every tag of every connection with its current value, quality (Good or Bad), tim
 - Tags on at least one connection, and polling started (Connections > Start All).
 
 **Steps:**
-1. Start All on Connections.
-2. Watch Value and Quality. A Bad quality shows the PLC's reason in the Error column.
-3. Select rows and press Include selected in output JSON to send them under a name you choose.
+1. Press Start (the same as Start All on Connections).
+2. Watch Value and Quality. Click a row with Bad quality to read the PLC's whole reason under the table.
+3. Select rows and press Include in output JSON to send them under a name you choose.
 4. Double-click a row to correct a tag while it is being read.
 
 **Watch out:**
@@ -86,11 +87,11 @@ What your scans found, across all connections: addresses whose value changed fir
 - A finished (or running) scan.
 
 **Steps:**
-1. Run a scan from Connections.
-2. Look at the Changed? column: an address that changed while the machine ran is a candidate.
+1. Choose the connection and press Start scan (or use Scan for Live Tags on Connections).
+2. Look at the Changed column: an address that changed while the machine ran is a candidate.
 3. Select rows and Add selected to tag list, or Add + include in output JSON.
 4. Export suggestions writes the candidates to CSV or JSON.
-5. Search for a known value: type a number you can see on the machine's screen to find where the PLC keeps it.
+5. Find: type an address or words, or choose "as value on the HMI" and type a number you can see on the machine's screen to find where the PLC keeps it.
 
 **Watch out:**
 - The suggested use is a GUESS from how a value moved in a few snapshots. Confirm it on the machine before you rely on it.
@@ -193,28 +194,27 @@ The path from the first connection to the finished Node-RED flow, in order: prov
 
 ### Site visit
 
-A short list (7 steps) for a visit to a machine: safety and permission, find the PLC and confirm it answers, machine questions, photos / clips / voice notes, an event log, a good-enough check (with a button to the AI review) and a final check before you leave.
+What to collect at the machine: photos, clips and answers, an event log, and a short check before you leave. Each saved machine has its own visit.
 
-**Use it:** At the start of a commissioning visit, and again before you leave site.
+**Use it:** While you stand at the machine. Finding the PLC, the machine questions and the tag checks are on Commission machine.
 
 **You need:**
-- Nothing to start. Some steps open other screens (Connections, Commissioning).
+- The machine name on Commission machine, so the photos land in the right folder.
 
 **Steps:**
-1. Read the safety lines at the top and confirm permission (step 1).
-2. Open a step: one line says what to do; press How? for the details. Press Go to the next step to jump to the first one still pending.
-3. Mark each step Done or Skip it with a reason in the notes.
-4. In the photos step use the big clock in the first photo, then Add photos / clips / audio to copy the files into the visit folder on this PC (nothing is uploaded).
-5. In step 4 the Site interview list shows what is still missing (videos of the machine running and stopping, HMI and alarm photos, nameplate, drawings, the program or tag file, the log book, and five questions to ask the operator). A line turns to 'have' only when a file or note with that label is really in the visit folder; skip a line only with a reason. Below the phone box, What is still missing? asks the drop box for the review the person who runs the dashboard chose to share with you (questions to ask and what is missing; nothing else, and it says so when nothing was shared). Ask for a review leaves a request for the person who runs the dashboard (with an optional short note): nothing is read by an AI because of it, they look at what would be sent first, and What is still missing? tells you if your request is still waiting. Send this visit to the dashboard sends the visit's photos, clips, audio and logs and your event buttons to the dashboard's drop box. A laptop that was enrolled once (Enrol this laptop, done by the person who runs the dashboard) opens a visit by itself for each visit folder; otherwise paste the visit key (Set visit key). Sending then starts by itself, carries on after a break, never sends an item twice, and you can Pause it. Everything is saved on this PC first, so a late key is fine. Add photo / file for this line labels a file for the selected interview line, and Type the answer saves a typed answer for it. Send help data saves a diagnostics text (addresses hidden) in the visit folder so it goes to the dashboard when something does not work. Phone over the internet (QR) asks the server for a link that opens its phone page: the phone then saves everything on itself and sends it straight to the server, even when this PC is out of reach. Treat that link like a pass.
-6. Use the phone-log buttons to stamp stops, restarts, product and tool changes with the laptop time.
-7. Before you leave, tick or explain every good-enough and final-check line (Open Evidence prepares the AI review), then Copy or Save the site report.
+1. Tick that the site allows photos and recording.
+2. Collect: pick a line in the list, then add the photo or type the answer. 'have' appears only when the file is really there. Skip a line with a reason.
+3. Use my phone (QR code) sends photos from a phone on the same Wi-Fi straight into the list.
+4. Log events: press a button at each stop, restart, alarm or product change.
+5. Before you leave: tick each line or write why not. Then Copy or Save the site report.
+6. Start sending puts the visit on the dashboard without the VPN. Enrolment, the visit key and retries are under More.
 
 **Watch out:**
-- Nothing is ticked for you: the line 'The app noticed' only shows what ProtoProbe saw.
 - Never use dummy, test or guessed values: an unknown tag stays Unknown.
-- Your notes and the customer / machine names stay on this PC (guided.json next to the workspace) unless you send the site report.
+- Everything stays on this PC until you press Start sending.
+- Opening another machine stops the phone page: scan the new code for that machine.
 
-**Can I skip it?** Optional: the other screens work without it. It is the recommended order for a new machine.
+**Can I skip it?** Optional: the other screens work without it.
 
 ### Commissioning
 
@@ -550,6 +550,7 @@ What to do:
 - **ip**: The PLC's IP address, for example 192.168.1.50. This PC must be in the same network (the first three numbers equal with mask 255.255.255.0) or have a route to it.
 - **port**: The TCP/UDP port. Modbus TCP is usually 502. Mitsubishi MC has NO default: it is the port set under Open settings in the PLC. Not known? Network tools > Ports of one device, or Connection doctor.
 - **transport**: tcp or udp. For Mitsubishi MC it must match the protocol chosen under Open settings in the PLC. If a read times out on tcp, try udp.
+- **unit_id**: The Modbus unit ID (slave address) set on the device, 1 to 247. One converter can have many devices behind it, each with its own ID. Not known? Modbus test > Search IP finds it.
 - **rack**: Siemens rack number. S7-1200 and S7-1500 use 0.
 - **slot**: Siemens CPU slot. S7-1200 and S7-1500 use 1, S7-300 usually 2. For an S7-400 it depends on the hardware layout.
 - **baudrate**: Serial speed. It must match the device exactly (common: 9600, 19200).
