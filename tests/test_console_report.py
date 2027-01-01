@@ -18,6 +18,7 @@ import help_content  # noqa: E402
 import comm_faults  # noqa: E402
 import plc_guide  # noqa: E402
 import problem_report  # noqa: E402
+import where  # noqa: E402
 
 
 def conn(name="Press line", tags=("Count", "Run")):
@@ -119,7 +120,7 @@ class Ask(unittest.TestCase):
     def test_any_maker_charts_and_formulas(self):
         for question, title in (("how to connect schneider plc", "Schneider"), ("keyence plc", "Keyence"), ("beckhoff connection", "Beckhoff"), ("omron nx connect", "Omron NX"), ("which chart for temperature", "Which chart"),
                                 ("suggest a chart for furnace power", "Which chart"), ("scaling formula", "Scaling formula"), ("how to scale 4-20ma", "Scaling formula"), ("oee formula", "OEE"), ("kwh formula", "Power and energy"),
-                                ("3 sigma formula", "Limits"), ("counter reset formula", "Counter formula"), ("combine two words", "32-bit")):
+                                ("3 sigma formula", "Limits"), ("compare machine with logbook", "Compare with the logbook"), ("check operator logbook against live", "Compare with the logbook"), ("counter reset formula", "Counter formula"), ("combine two words", "32-bit")):
             self.assertTrue(ask.answer(question)[0].startswith(title), (question, ask.answer(question)[0][:60]))
 
     def test_faults_of_every_kind_of_machine(self):
@@ -129,7 +130,8 @@ class Ask(unittest.TestCase):
                                 ("kepware connection", "Kepware"), ("opc da dcom problem", "OPC DA"), ("ipc connect", "Industrial PC"), ("opc ua certificate", "OPC UA"), ("opc ua", "OPC UA"), ("omron fins not connecting", "Omron"),
                                 ("schneider m221 not connecting", "Schneider M221"), ("rs485 termination", "RS485 line"), ("plc connection drops sometimes", "Connected, then it drops"), ("panasonic plc", "Panasonic"),
                                 ("allen bradley not connecting", "Allen-Bradley"), ("mitsubishi cnc m80", "Mitsubishi CNC"), ("beckhoff plc", "Beckhoff"), ("opc ua not connecting", "OPC UA"),
-                                ("mitsubishi cnc", "Data from a CNC"), ("s7 1500 connection drops", "Connected, then"), ("plc communication problem", "No answer"), ("yaskawa servo", "Yaskawa")):
+                                ("mitsubishi cnc", "Data from a CNC"), ("s7 1500 connection drops", "Connected, then"), ("plc communication problem", "No answer"), ("yaskawa servo", "Yaskawa"), ("fatek plc", "Fatek"), ("danfoss vfd modbus", "Danfoss"), ("acs580 drive", "ABB ACS580"),
+                                ("wago connect", "WAGO"), ("ge plc not connecting", "GE / Emerson"), ("toshiba plc", "Toshiba"), ("fuji plc", "Fuji")):
             self.assertTrue(ask.answer(question)[0].startswith(title), (question, ask.answer(question)[0][:60]))
 
     def test_error_codes(self):
@@ -158,6 +160,35 @@ class Ask(unittest.TestCase):
         self.assertIn("past the last address", text)
         self.assertIn("PUT/GET", protoprobe.explain_exception(RuntimeError("b'CLI : function refused by CPU (Unknown error)'"), "s7comm"))
         self.assertEqual(protoprobe.explain_exception(ValueError("bad address"), "s7comm"), "bad address")
+
+    def test_every_maker_in_the_guide_gets_its_own_answer(self):
+        for p in plc_guide.PLCS:
+            for question in (f"how to connect {p.name}", f"{p.name} not connecting", f"{p.name} port"):
+                first = ask.answer(question)[0].splitlines()[0]
+                self.assertTrue(first == p.name or p.name.startswith("Energy meter") and first.startswith("Energy meter"), (question, first))
+
+    def test_a_maker_that_is_not_listed_is_never_given_another_makers_settings(self):
+        for question, title in (("how to connect acme plc", "Acme"), ("hollysys plc", "Hollysys"), ("connect to foobar cnc", "Foobar"), ("how to read from zentrix controller", "Zentrix")):
+            text = ask.answer(question)[0]
+            self.assertTrue(text.startswith(title) and "not in my list" in text, (question, text[:80]))
+        for question in ("how to connect plc", "connect my plc", "how to connect the plc"):
+            self.assertTrue(ask.answer(question)[0].startswith("Connect a PLC"), question)
+
+    def test_other_types_of_the_maker_are_named(self):
+        self.assertIn("Delta MS300 drive", ask.answer("delta plc connect")[0])
+        self.assertNotIn("Other types", ask.answer("delta ms300")[0])
+
+    def test_how_to_use_a_screen_and_the_commands(self):
+        for key, s in help_content.SCREENS.items():
+            for question in (f"how to use {s['title']}", f"where is {s['title']}", f"what is {s['title']}"):
+                text, to = ask.answer(question)
+                self.assertEqual((to, s["summary"] in text), (key, True), question)
+        for question in ("how to use cli", "which commands can I type", "command line help"):
+            text = ask.answer(question)[0]
+            self.assertTrue(text.startswith("Use the commands"), question)
+        known = {use.split()[0] for use, _what in console.HELP}
+        for command in ("status", "list", "read", "ping", "check", "log", "open"):
+            self.assertTrue(command in known and command in text)
 
     def test_sums(self):
         text = ask.answer("scale 0-27648 to 0-10 bar value 13824")[0]
@@ -224,6 +255,43 @@ class Report(unittest.TestCase):
 
 
 class Screens(unittest.TestCase):
+    def test_where_is_finds_every_button_and_answers_name_only_real_places(self):
+        import re
+        places = where.collect(self.app)
+        self.assertGreater(len(places), 200)
+        seen = {}
+        for p in places:
+            seen.setdefault(p.text, set()).add(p.key)
+        missed = []
+        for text, keys in seen.items():
+            if text in {where.title(k) for k in help_content.SCREENS} or not [w for w in where._words(text) if w not in where.ASKING]:
+                continue                                                       # "Open", "How?": no telling word
+            got, _key = ask.answer("where is " + text, places)
+            if not any(where.route(k) in got for k in keys) and not any(where.title(k) in got for k in keys if not k.startswith("menu:")):
+                missed.append((text, sorted(keys), got.splitlines()[0]))
+        self.assertEqual(missed, [])
+        # "Screen > Button" in any answer or help text: the button must be there
+        names = {where.title(k): k for k in help_content.SCREENS}
+        names["Tools"] = names["Commission machine"] = names["Files and logs"] = None
+        buttons = {k: [where._words(p.text) for p in places if p.key == k] for k in self.app.screens}
+        texts = [" ".join(t[3]) for t in ask.TOPICS] + [str(v) for v in help_content.SCREENS.values()] + [str(help_content.TROUBLESHOOTING), str(help_content.FIELD_HELP), str(help_content.tour_cards())]
+        wrong = []
+        for text in texts:
+            for name, rest in re.findall(r"(" + "|".join(re.escape(n) for n in names) + r") > ([A-Z][\w' -]+)", text):
+                key, words = names[name], where._words(rest)
+                if key and not any(b and words[:len(b)] == b or len(words) and b[:len(words)] == words for b in buttons[key]):
+                    wrong.append(f"{name} > {rest}")
+        self.assertEqual(wrong, [])
+
+    def test_where_is_on_the_ask_screen(self):
+        c = self.app.screens["console"]
+        c.run("where is capture traffic")
+        self.pump(lambda: not c.busy)
+        self.assertIn("Capture traffic:  Network tools", c.text())
+        c.run("which menu has gateway setup guide")
+        self.pump(lambda: not c.busy)
+        self.assertIn("Help menu", c.text())
+
     def setUp(self):
         import tkinter as tk
         import protoprobe as pp

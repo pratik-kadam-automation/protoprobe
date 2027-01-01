@@ -11,6 +11,7 @@ import help_content
 
 HELP = (
     ("(a question)", "answered from ProtoProbe's help, for example: how do I connect an FX5U"),
+    ("where is ...", "finds a button or a screen, for example: where is capture traffic"),
     ("open SCREEN", "go to a screen, for example: open live values. The name alone works too"),
     ("status", "version, connections and what is running"),
     ("list", "the saved connections and their addresses"),
@@ -34,7 +35,8 @@ class Host:
     def __init__(self, version, connections, read, check, ping, plcread, events, address, folder, answer, screens):
         self.version, self.connections, self.read, self.check = version, connections, read, check      # connections() -> {name: Connection}; read(conn, tags) -> ({name: value}, error)
         self.ping, self.plcread, self.events, self.address, self.folder = ping, plcread, events, address, folder
-        self.answer, self.screens = answer, screens                # answer(question) -> (text, screen key); screens() -> the keys
+        self.places = ()                                           # every button and menu entry, set by the screen
+        self.answer, self.screens = answer, screens                # answer(question, places) -> (text, screen key); screens() -> the keys
 
 
 def table(rows, heads):
@@ -95,7 +97,7 @@ def run(line, host, say, stopped=lambda: False):
             return None
         cmd, args = words[0].lower(), words[1:]
         if line.strip().endswith("?") and len(words) > 1:
-            say(host.answer(line)[0])
+            say(host.answer(line, host.places)[0])
             return None
         need = {"tags": 1, "ping": 1, "check": 1, "read": 1, "log": 4, "probe": 1, "raw": 1, "open": 1}.get(cmd, 0)
         if len(args) < need:
@@ -154,14 +156,14 @@ def run(line, host, say, stopped=lambda: False):
         elif cmd == "open":
             key = ask.find_screen(" ".join(args), host.screens())
             if key is None:
-                text, _key = host.answer(" ".join(args))                     # "open mqtt": no such screen, but there is an answer
+                text, _key = host.answer(" ".join(args), host.places)                     # "open mqtt": no such screen, but there is an answer
                 raise ValueError(text if "no written answer" not in text else "No screen with that name. Screens: "
                                  + ", ".join(ask.screen_name(k) for k in host.screens() if k not in help_content.HIDDEN_TABS))
             return "open:" + key
         elif len(words) <= 3 and ask.find_screen(line, host.screens()) and not line.strip().endswith("?"):
             return "open:" + ask.find_screen(line, host.screens())
         else:
-            say(host.answer(line)[0])
+            say(host.answer(line, host.places)[0])
     except FileExistsError as exc:
         say(f"That file exists already: {exc.filename}. Choose another name.")
     except (ValueError, OSError) as exc:

@@ -159,10 +159,13 @@ SCREENS = {
                   "Scatter draws two signals against each other. Drag a box over dots to see those moments on the chart; click a dot to go there.",
                   "Batches draws every batch from the same start. Red is the one furthest from the typical curve. Click a line to see that batch.",
                   "Limits: choose a signal, type a number, press Set. Each time beyond it is listed with how long it lasted; click one to go there.",
+                  "Logbook / OEE: type, paste or open the operator's logbook (on time, off time, any numbers) and press Compare. Signals that tell the same story come first. "
+                  "Next difference shows where they do not agree. At the machine, press Start now and Stop now instead of typing.",
+                  "OEE there: choose the Running, Count and Reject signals and type the ideal seconds per part. What you do not choose stays not known. Click two points for a part of the log.",
                   "Use live values collects what the running connections read, until you press Stop live."],
         "watch": ["A gap in the line means no reading: nothing is filled in.", "Zoomed out, each pixel keeps its highest and lowest value, so a short spike stays visible.",
                   "A batch is called odd only among four or more finished ones. Odd is not the same as bad: look at it.",
-                  "A date such as 03/04 is read as day first. Times without a zone are taken as this laptop's time."],
+                  "The match in percent is a measurement, not a decision. Few entries can match by chance: check a second day.", "A date such as 03/04 is read as day first. Times without a zone are taken as this laptop's time."],
         "skip": "Skip it if you have no logs yet.",
     },
     "commission": {

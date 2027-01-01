@@ -402,7 +402,7 @@ def explain_exception(exc, protocol=None, ip=None, adapters=None):
     text = str(exc).strip()
     winerror = getattr(exc, "winerror", None)
     mc_hint = (" For a Mitsubishi Q series the port is the one set under 'Open settings' in GX Works2 (GX Works may show it in hexadecimal, 1388 hex = 5000 decimal, and ProtoProbe wants decimal); "
-               "scan 5000-5020 under Network tools > Port scanner, or run Connection doctor. If Open settings says UDP, set the connection's transport to udp.") if protocol == "mc_protocol_3e" else ""
+               "scan 5000-5020 under Network tools > Ports of one device, or run Connection doctor. If Open settings says UDP, set the connection's transport to udp.") if protocol == "mc_protocol_3e" else ""
     if isinstance(exc, (asyncio.TimeoutError, TimeoutError)) or winerror == 10060:
         return ("no answer from the PLC (timeout). Usual causes: a wrong IP or port, this PC is in another subnet, a firewall, the cable, "
                 "or the PLC has no communication port open on this port." + mc_hint + _net_hint(ip, adapters))

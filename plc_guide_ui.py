@@ -7,7 +7,7 @@ import plc_guide
 import themes
 
 COLUMNS = (("name", "PLC or device", 220), ("link", "Link", 200), ("port", "Port", 190), ("protoprobe", "ProtoProbe", 130), ("m300", "M300", 150), ("teltonika", "Teltonika", 130))
-CODE_COLUMNS = (("where", "Protocol", 300), ("code", "Code", 190), ("meaning", "Meaning", 270), ("check", "Check", 270))
+CODE_COLUMNS = (("where", "Protocol", 210), ("code", "Code", 160), ("meaning", "Meaning", 320), ("check", "Check", 360))
 
 
 class PlcGuideWindow(tk.Toplevel):

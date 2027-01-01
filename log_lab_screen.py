@@ -9,6 +9,7 @@ from tkinter import filedialog, ttk
 
 import log_chart
 import log_data as ld
+import logbook as lb
 import themes
 import ui_style
 
@@ -36,8 +37,9 @@ class LogLabScreen(ttk.Frame):
         for text, command in (("Full view", lambda: self.chart.full()), ("Back", lambda: self.chart.back()), ("+", lambda: self.chart.zoom(0.5)), ("-", lambda: self.chart.zoom(2))):
             ttk.Button(bar, text=text, command=command, width=3 if len(text) == 1 else None).pack(side="left", padx=(0, 4))
         ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6)
-        self.with_scatter, self.with_batches, self.with_limits = (tk.BooleanVar(self, value=False) for _ in range(3))
-        for text, var, command in (("Scatter", self.with_scatter, self.toggle_scatter), ("Batches", self.with_batches, self.toggle_batches), ("Limits", self.with_limits, self.toggle_limits)):
+        self.with_scatter, self.with_batches, self.with_limits, self.with_book = (tk.BooleanVar(self, value=False) for _ in range(4))
+        for text, var, command in (("Scatter", self.with_scatter, self.toggle_scatter), ("Batches", self.with_batches, self.toggle_batches), ("Limits", self.with_limits, self.toggle_limits),
+                                   ("Logbook / OEE", self.with_book, self.toggle_book)):
             ttk.Checkbutton(bar, text=text, variable=var, command=command).pack(side="left", padx=(0, 6))
         ttk.Button(bar, text="Clear", command=self.clear).pack(side="right")
         self.save_btn = ttk.Button(bar, text="Save marks...", command=self.save_marks, state="disabled")
@@ -78,6 +80,7 @@ class LogLabScreen(ttk.Frame):
         self._scatter_later = self._limits_later = None
         self._build_batches(body)
         self._build_limits(body)
+        self._build_book(body)
 
     def _build_batches(self, body):
         self.batch_side = ttk.Frame(body)
@@ -183,6 +186,8 @@ class LogLabScreen(ttk.Frame):
     def clear(self):
         self.signals = {}
         self.chart.marks, self.chart.points, self.chart.chosen, self.chart.bounds, self.chart.over = [], [], [], {}, {}
+        self._show_matches([])
+        self.chart.bands = []
         self.chart.show_signals([])
         self.fill()
         self._refresh_side()
@@ -277,6 +282,8 @@ class LogLabScreen(ttk.Frame):
 
     # ---- points, marks ----
     def show_points(self, points):
+        if self.with_book.get() and self._oee_later is None:
+            self._oee_later = self.after(50, self.show_oee)
         if not points:
             self.info.configure(text="")
             return
@@ -290,6 +297,8 @@ class LogLabScreen(ttk.Frame):
         self.info.configure(text=text, wraplength=max(400, self.winfo_width() - 40))
 
     def _view_changed(self):
+        if self.live and self.with_book.get() and self._oee_later is None:
+            self._oee_later = self.after(1000, self.show_oee)
         self.save_btn.configure(state="normal" if self.chart.marks else "disabled")
         if self.live:
             self._note_follow()
@@ -332,7 +341,7 @@ class LogLabScreen(ttk.Frame):
 
     def _only(self, var):
         """One side panel at a time, so the chart keeps its width."""
-        for other, frame in ((self.with_scatter, self.right), (self.with_batches, self.batch_side), (self.with_limits, self.limit_side)):
+        for other, frame in ((self.with_scatter, self.right), (self.with_batches, self.batch_side), (self.with_limits, self.limit_side), (self.with_book, self.book_side)):
             if other is not var and other.get():
                 other.set(False)
                 frame.pack_forget()
@@ -343,6 +352,7 @@ class LogLabScreen(ttk.Frame):
             self.toggle_batches()
         if self.with_limits.get():
             self.toggle_limits()
+        self._fill_oee()
 
     # ---- batches ----
     def toggle_batches(self):
@@ -391,6 +401,283 @@ class LogLabScreen(ttk.Frame):
         if unsure:
             text += f"\n{unsure} start in a gap of the log: that start time is not exact."
         self.batch_note.configure(text=text)
+
+    # ---- logbook and OEE ----
+    def _build_book(self, body):
+        self.book_side = ttk.Frame(body)
+        self.matches, self.entries, self._runs, self._oee_later, self._comparing, self._next_bad = [], [], {}, None, False, 0
+        row = ttk.Frame(self.book_side)
+        row.pack(fill="x")
+        ttk.Button(row, text="Open logbook...", command=self.open_book).pack(side="left")
+        self.now_btn = ttk.Button(row, text="Start now", command=self.write_now)
+        self.now_btn.pack(side="left", padx=4)
+        ttk.Label(row, text="Date").pack(side="left", padx=(6, 2))
+        self.book_day = tk.StringVar(self)
+        ttk.Entry(row, textvariable=self.book_day, width=10).pack(side="left")
+        self.compare_btn = ttk.Button(row, text="Compare", command=self.compare_book, style="Accent.TButton")
+        self.compare_btn.pack(side="right")
+        self.book_text = tk.Text(self.book_side, height=6, width=54, wrap="none", undo=True, font=("Consolas", 9), background=themes.colour("field"), foreground=themes.colour("fg"),
+                                 insertbackground=themes.colour("fg"), relief="flat", highlightthickness=1, highlightbackground=themes.colour("border"))
+        self.book_text.insert("1.0", "on, off, units\n")
+        self.book_text.pack(fill="x", pady=4)
+        self.book_note = ttk.Label(self.book_side, text="Type or paste the logbook: one row per entry, on and off time first.", justify="left", wraplength=430)
+        self.book_note.pack(fill="x")
+        self.machine_row = ttk.Frame(self.book_side)
+        ttk.Label(self.machine_row, text="Machine").pack(side="left")
+        self.book_machine = ttk.Combobox(self.machine_row, state="readonly", width=18)
+        self.book_machine.pack(side="left", padx=4)
+        self.book_machine.bind("<<ComboboxSelected>>", lambda _e: self.read_book())
+        figures = ttk.Frame(self.book_side)
+        figures.pack(side="bottom", fill="x", pady=(4, 0))
+        self.oee_pick, self.cycle = {}, tk.StringVar(self)
+        for n, name in enumerate(("Running", "Count", "Reject")):
+            ttk.Label(figures, text=name).grid(row=n, column=0, sticky="w")
+            self.oee_pick[name] = ttk.Combobox(figures, state="readonly", width=34)
+            self.oee_pick[name].grid(row=n, column=1, sticky="w", padx=4, pady=1)
+            self.oee_pick[name].bind("<<ComboboxSelected>>", lambda _e: self.show_oee())
+        ttk.Label(figures, text="Ideal s / part").grid(row=0, column=2, padx=(6, 2))
+        box = ttk.Entry(figures, textvariable=self.cycle, width=8)
+        box.grid(row=1, column=2)
+        box.bind("<KeyRelease>", lambda _e: self.show_oee())
+        ttk.Button(figures, text="Save...", command=self.save_book).grid(row=2, column=2)
+        self.oee_note = ttk.Label(figures, text="", justify="left", wraplength=430)
+        self.oee_note.grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self.match_note = ttk.Label(self.book_side, text="", justify="left", wraplength=430)
+        self.match_note.pack(side="bottom", fill="x")
+        row = ttk.Frame(self.book_side)
+        row.pack(side="bottom", fill="x", pady=2)
+        self.use_btn = ttk.Button(row, text="Use for OEE", command=self.use_match, state="disabled")
+        self.use_btn.pack(side="left")
+        self.bad_btn = ttk.Button(row, text="Next difference", command=self.next_difference, state="disabled")
+        self.bad_btn.pack(side="left", padx=4)
+        hold = ttk.Frame(self.book_side)
+        hold.pack(fill="both", expand=True, pady=(4, 0))
+        self.match_list = ttk.Treeview(hold, columns=("fits", "signal", "match"), show="headings", selectmode="browse", height=4)
+        for key, text, width in (("fits", "Fits as", 90), ("signal", "Signal and rule", 270), ("match", "Match", 60)):
+            self.match_list.heading(key, text=text)
+            self.match_list.column(key, width=width, anchor="w")
+        scroll = ttk.Scrollbar(hold, command=self.match_list.yview)
+        self.match_list.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        self.match_list.pack(side="left", fill="both", expand=True)
+        self.match_list.bind("<<TreeviewSelect>>", lambda _e: self._match_picked())
+
+    def toggle_book(self):
+        if not self.with_book.get():
+            self.book_side.pack_forget()
+            self.chart.bands, self.chart.truth = [], []
+            self.chart.redraw()
+            return
+        self._only(self.with_book)
+        self.book_side.pack(side="right", fill="both", padx=(8, 0), before=self.chart)
+        if not self.book_day.get():
+            times = [s.t[0] for s in self.signals.values() if s.t]
+            self.book_day.set(time.strftime("%d/%m/%Y", time.localtime(min(times) + 3600 if times else None)))          # a day file often starts a few seconds before midnight
+        self._fill_oee()
+        if self.entries:
+            self._show_bands()
+
+    def open_book(self, path=None):
+        path = path or filedialog.askopenfilename(parent=self, title="Open logbook", filetypes=[("Logbook", "*.csv *.txt *.xlsx *.xlsm"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            rows = lb.rows_of(path)
+        except Exception as exc:  # noqa: BLE001  a damaged or foreign file says so here
+            self.book_note.configure(text=f"{os.path.basename(path)}: not read, {str(exc)[:80]}")
+            return
+        self.book_text.delete("1.0", "end")
+        self.book_text.insert("1.0", "\n".join("\t".join(c.replace("\t", " ").replace("\n", " ") for c in r) for r in rows[:5000]))
+        self.read_book()
+
+    def read_book(self):
+        """The text above -> entries, drawn on the chart."""
+        day = lb.day_of(self.book_day.get())
+        if day is None:
+            self.entries = []
+            self.book_note.configure(text="Type the date of the first row, for example 23/12/2026.")
+            return False
+        rows = lb.split(self.book_text.get("1.0", "end"))
+        names = lb.machines(rows)[1]
+        self.book_machine.configure(values=names)
+        if names:
+            self.machine_row.pack(fill="x", after=self.book_note)
+            if self.book_machine.get() not in names:
+                self.book_machine.set(names[0])
+        else:
+            self.book_machine.set("")
+            self.machine_row.pack_forget()
+        self.entries, note = lb.read(rows, day, self.book_machine.get())
+        self.book_note.configure(text=note)
+        self._show_bands()
+        return bool(self.entries)
+
+    def _show_bands(self):
+        self.chart.bands = [(e.start, e.end, str(n)) for n, e in enumerate(self.entries, 1)]
+        self.chart.redraw()
+
+    def write_now(self, now=None):
+        """On site: one press when the machine starts, one when it stops. Each press writes the time in the text."""
+        now = now or time.time()
+        text, stamp = self.book_text.get("1.0", "end").rstrip("\n"), time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now))
+        start = self.now_btn.cget("text") == "Start now"
+        self.book_text.delete("1.0", "end")
+        self.book_text.insert("1.0", text + ("\n" + stamp if start else ", " + stamp))
+        self.book_text.see("end")
+        self.now_btn.configure(text="Stop now" if start else "Start now")
+        self.read_book()
+
+    def compare_book(self):
+        if self._comparing:
+            return
+        self._show_matches([])
+        if not self.read_book():
+            return
+        signals = list(self.signals.values())
+        nothing = lb.why_nothing(signals, self.entries)
+        if nothing:
+            self.match_note.configure(text=nothing)
+            return
+        if self.live:                                                                  # the readings go on while it compares
+            signals = [s.copy() for s in signals]
+        entries, answer = list(self.entries), queue.Queue()
+        self._comparing = True
+        self.compare_btn.configure(state="disabled")
+        self.match_note.configure(text=f"Comparing {len(signals)} signals...")
+
+        def work():
+            try:
+                answer.put((lb.compare(signals, entries, self._stop.is_set), ""))
+            except Exception as exc:  # noqa: BLE001
+                answer.put(([], f"Not compared: {exc}"))
+
+        def wait():
+            try:
+                found, error = answer.get_nowait()
+            except queue.Empty:
+                self.after(60, wait)
+                return
+            self._comparing = False
+            self.compare_btn.configure(state="normal")
+            self._show_matches(found)
+            unsure = lb.limits_of(entries, signals)
+            if error or not found:
+                self.match_note.configure(text=error or "No signal follows the logbook. Check the date and am / pm. " + unsure)
+            else:
+                weak = "" if found[0].score >= 0.75 else "Nothing fits well: check the date and am / pm. "
+                self.match_note.configure(text=(weak + unsure + " Click a row to see it on the chart.").strip())
+        threading.Thread(target=work, daemon=True).start()
+        self.after(60, wait)
+
+    FITS = {"run": "Running", "start": "Start of entry", "amount": "Amount"}
+
+    def _show_matches(self, found):
+        self.matches, self.chart.truth = found[:200], []
+        self.match_list.delete(*self.match_list.get_children())
+        for n, m in enumerate(self.matches):
+            self.match_list.insert("", "end", iid=str(n), values=(self.FITS[m.kind], f"{m.signal} {m.rule}", f"{100 * m.score:.0f} %"))
+        self.use_btn.configure(state="disabled")
+        self.bad_btn.configure(state="disabled")
+        self.match_note.configure(text="")
+        self._fill_oee()
+
+    def _match_picked(self):
+        picked = self.match_list.selection()
+        if not picked:
+            return
+        m = self.matches[int(picked[0])]
+        self._next_bad = 0
+        self.chart.truth = m.parts
+        drawn = [s.name for s in self.chart.signals]
+        if m.signal not in drawn:
+            self.select([m.signal] + drawn[:3])
+        self.chart.redraw()
+        self.use_btn.configure(state="normal" if m.kind == "run" or m.signal in self.oee_pick["Count"].cget("values") else "disabled")
+        self.bad_btn.configure(state="normal" if m.bad else "disabled")
+        self.match_note.configure(text=m.note + (f". {len(m.bad)} differences." if m.bad else "."))
+
+    def next_difference(self):
+        picked = self.match_list.selection()
+        bad = self.matches[int(picked[0])].bad if picked else []
+        if bad:
+            a, b, what = bad[self._next_bad % len(bad)]
+            self._next_bad += 1
+            room = max(600.0, (b - a) * 0.5)
+            self.chart.view(a - room, b + room)
+            self.match_note.configure(text=f"{(self._next_bad - 1) % len(bad) + 1} of {len(bad)}:  {ld.clock(a)}" + (f", {ld.length(b - a)}" if b > a else "") + f".  {what}.")
+
+    def _fill_oee(self):
+        """What can be chosen: a running rule from the comparison, an on / off signal, a limit set on the Limits panel; and every counter."""
+        if not self.with_book.get():
+            return
+        self._runs = {f"{m.signal} {m.rule}": m.parts for m in self.matches if m.kind == "run"}
+        for name in sorted(self.signals):
+            s = self.signals[name]
+            if len(s.t) > 2 and s.two_state() and min(s.v) < max(s.v):
+                self._runs.setdefault(f"{name} is {ld.show(max(s.v))}", None)
+        for name, (limit, above) in self.chart.bounds.items():
+            self._runs.setdefault(f"{name} is {'above' if above else 'below'} {ld.show(limit)}", [c[:2] for c in self.chart.over.get(name, [])])
+        self.oee_pick["Running"].configure(values=[""] + list(self._runs))
+        counters = [""] + [n for n in sorted(self.signals) if len(self.signals[n].t) > 2 and lb.counter(self.signals[n])]
+        for key in ("Count", "Reject"):
+            self.oee_pick[key].configure(values=counters)
+        for box in self.oee_pick.values():
+            if box.get() not in box.cget("values"):
+                box.set("")
+        self.show_oee()
+
+    def use_match(self):
+        picked = self.match_list.selection()
+        if picked:
+            m = self.matches[int(picked[0])]
+            self.oee_pick["Running" if m.kind == "run" else "Count"].set(f"{m.signal} {m.rule}" if m.kind == "run" else m.signal)
+            self.show_oee()
+
+    def show_oee(self):
+        self._oee_later = None
+        if not self.with_book.get() or not self.chart.signals:
+            self.oee_figures = {}
+            self.oee_note.configure(text="")
+            return
+        run = self.oee_pick["Running"].get()
+        parts = self._runs.get(run) if run else None
+        if run and parts is None:                                                      # an on / off signal, worked out when it is chosen
+            s = self.signals.get(run.rsplit(" is ", 1)[0])
+            top = max(s.v) if s else 0
+            parts = self._runs[run] = lb.true_parts(s, [v == top for v in s.v]) if s else None
+        low, high = self.chart.limits()
+        picked = sorted(self.chart.points) if len(self.chart.points) == 2 else None
+        a, b = picked or (low, high)
+        cycle = ld.number(self.cycle.get().replace(",", "."))
+        self.oee_figures = lb.oee(a, b, parts, self.signals.get(self.oee_pick["Count"].get()), self.signals.get(self.oee_pick["Reject"].get()), cycle if cycle and cycle > 0 else None)
+        lines = [f"{'From A to B' if picked else 'Whole log (click two points for a part)'}: {ld.clock(a)} to {ld.clock(b)}, all of it planned time."]
+        lines += [f"{name}:  {'not known' if v is None else f'{100 * v:.1f} %'}   ({how})" for name, (v, how) in self.oee_figures.items()]
+        base = next((self.signals[n] for n in self.signals if run.startswith(n + " ")), None) if run else None
+        unseen = lb.blind(base, a, b) if base else 0
+        if unseen >= 60:
+            lines.append(f"No readings for {ld.length(unseen)}: counted as not running.")
+        if any(v is not None and v > 1 for v, _how in self.oee_figures.values()):
+            lines.append("Above 100 %: the ideal time or the chosen signal is not right.")
+        self.oee_note.configure(text="\n".join(lines))
+
+    def save_book(self, path=None):
+        path = path or filedialog.asksaveasfilename(parent=self, defaultextension=".csv", initialfile="logbook-check.csv", filetypes=[("CSV", "*.csv")])
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8-sig", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(["entry", "on", "off"])
+                for n, e in enumerate(self.entries, 1):
+                    w.writerow([n] + ["" if t is None else time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) for t in (e.start, e.end)])
+                w.writerows([[], ["fits as", "signal", "rule", "match %", "note"]])
+                w.writerows([self.FITS[m.kind], m.signal, m.rule, round(100 * m.score), m.note] for m in self.matches)
+                w.writerows([[], [self.oee_note.cget("text").split("\n")[0]], ["figure", "%", "how"]])
+                w.writerows([name, "not known" if v is None else round(100 * v, 1), how] for name, (v, how) in self.oee_figures.items())
+                w.writerows([k, box.get()] for k, box in self.oee_pick.items())
+            self.status.configure(text=f"Saved: {os.path.basename(path)}")
+        except OSError as exc:
+            self.status.configure(text=str(exc))
 
     # ---- limits ----
     def toggle_limits(self):

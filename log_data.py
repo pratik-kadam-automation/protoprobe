@@ -59,6 +59,12 @@ class Signal:
             del self.t[:cut], self.v[:cut]
             self.gaps = {g - cut for g in self.gaps if g > cut}
 
+    def copy(self):
+        """The readings so far, for work on another thread while live values keep coming."""
+        s = Signal(self.name)
+        s.t, s.v, s.missing, s.gaps, s.step = list(self.t), list(self.v), list(self.missing), set(self.gaps), self.step
+        return s
+
     def nearest(self, t):
         """Index of the reading closest to t, or None inside a gap or outside the log."""
         i = bisect.bisect_left(self.t, t)

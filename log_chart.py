@@ -19,6 +19,7 @@ class TimeChart(tk.Canvas):
         self.signals, self.start, self.end, self.history = [], 0.0, 1.0, []
         self.points, self.marks, self.chosen = [], [], []                 # picked times (two at most), [(time, label)], times chosen in the scatter
         self.bounds, self.over = {}, {}                                   # {name: (limit, above)}, {name: crossings}
+        self.bands, self.truth = [], []                                   # the logbook: [(start, end or None, label)]; the times a chosen rule is true: [(from, to)]
         self._drag, self._later, self._menu = None, None, None
         for event, handler in (("<Configure>", lambda e: self.redraw_soon()), ("<Motion>", self._hover), ("<Leave>", lambda e: self.delete("hover")), ("<ButtonPress-1>", self._press),
                                ("<B1-Motion>", self._move), ("<ButtonRelease-1>", self._release), ("<MouseWheel>", self._wheel), ("<Button-3>", self._right),
@@ -115,6 +116,15 @@ class TimeChart(tk.Canvas):
             self.create_text(self.winfo_width() / 2, self.winfo_height() / 2, text="Open a log, then tick signals or press Auto draw.", fill=c("muted"), font=(ui_style.FONT, 11))
             return
         right, bottom, width = self._right_edge(), self._bottom(), self._right_edge() - LEFT
+        for n, (a, b, label) in enumerate(self.bands):
+            if (b or a) >= self.start and a <= self.end:
+                x, y = self.x_of(max(a, self.start)), self.x_of(min(b or a, self.end))
+                if y > x:
+                    self.create_rectangle(x, TOP, y, bottom, fill=c("select_bg"), outline="", stipple="gray25" if n % 2 else "gray12")
+                if a >= self.start:
+                    self.create_line(x, TOP, x, bottom, fill=c("warn"))
+                if y - x > 16:
+                    self.create_text((x + y) / 2, TOP + 6, text=label, fill=c("warn"), font=SMALL)
         marks, step = ld.ticks(self.start, self.end)
         for t in marks:
             x = self.x_of(t)
@@ -153,6 +163,10 @@ class TimeChart(tk.Canvas):
                         x = self.x_of(max(a, self.start))
                         self.create_line(x, y, max(x + 2, self.x_of(min(b, self.end))), y, fill=c("fail"), width=4)
         self.create_rectangle(0, TOP, LEFT - 72, bottom, fill=c("field"), outline="")
+        for a, b in self.truth:
+            if b >= self.start and a <= self.end:
+                x = self.x_of(max(a, self.start))
+                self.create_line(x, bottom - 1, max(x + 2, self.x_of(min(b, self.end))), bottom - 1, fill=c("ok"), width=4)
         for t in self.chosen[:3000]:
             if self.start <= t <= self.end:
                 x = self.x_of(t)

@@ -25,7 +25,7 @@ SETUP_CHECKS = ("dtr", "rts", "hex_address", "zeros", "autoscroll")
 UNKNOWN_IP_STEPS = (
     "1. Search this network: press Search IP, choose the network adapter your cable is in, then Start.\n\n"
     "2. Nothing found? The device is probably on another address range. Connect the laptop straight to the device and use "
-    "Connections > Capture traffic (needs administrator): the device's address often shows in what it sends.\n\n"
+    "Network tools > Capture traffic (needs administrator): the device's address often shows in what it sends.\n\n"
     "3. Still nothing? Read the address from the machine itself: the HMI's system or network settings page, the PLC project "
     "(TIA Portal, GX Works), or the label and manual of the device.\n\n"
     "Trying factory default ranges with a temporary second IP address on this laptop is not built yet."

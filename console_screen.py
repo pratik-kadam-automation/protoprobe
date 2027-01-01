@@ -7,6 +7,7 @@ from tkinter import ttk
 import console
 import themes
 import ui_style
+import where
 
 
 class ConsoleScreen(ttk.Frame):
@@ -63,6 +64,8 @@ class ConsoleScreen(ttk.Frame):
             self.history.append(line)
         self._at = len(self.history)
         self.say("\n> " + line)
+        if not self.host.places and hasattr(self.app, "screens"):
+            self.host.places = where.collect(self.app)              # here, on the Tk thread; the answer is made on the worker
         self.busy = True
         self._stop.clear()
         self.stop_btn.configure(state="normal")
