@@ -55,3 +55,7 @@ still sees it. The owner's own laptop uses an `admin` licence so he can take scr
 `app_licence.py` + `licence_key.py`: a 15-day trial (`TRIAL_DAYS`), then one signed licence file per PC, checked offline, clock cannot go back.
 After the trial a box blocks start (Copy machine ID / Load licence file / Quit); a running session is not cut off. The owner signs his own PC
 with `licence_tool.py sign this --days 0 --admin`.
+
+The start date is kept in THREE places so reinstalling does not restart the trial: two marker files (`%APPDATA%\ProtoProbe`, `%LOCALAPPDATA%\pp-runtime`)
+and the registry (`HKCU\Software\ProtoProbe`, `RegMarker`). All three must be wiped to get another trial, and that still never unlocks the paid version:
+the licence is tied to the Windows machine ID, which survives a reinstall.

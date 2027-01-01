@@ -34,9 +34,15 @@ class Licence(unittest.TestCase):
         self.folder = os.path.join(d, "profile")
         self.markers = [os.path.join(self.folder, "first.json"), os.path.join(d, "other", "first.json")]
 
+        class FakeReg:
+            def __init__(s): s.v = None
+            def read(s): return s.v
+            def write(s, first): s.v = first
+        self.reg = FakeReg()
+
     def lic(self, key=None):
         clock = lease.Clock(os.path.join(self.folder, "clock.json"), wall=lambda: self.now, mono=lambda: 0.0, save_every_s=0)
-        return al.Licence(self.folder, public_key=self.public if key is None else key, machine=PC, markers=self.markers, clock=clock)
+        return al.Licence(self.folder, public_key=self.public if key is None else key, machine=PC, markers=self.markers, clock=clock, reg=self.reg)
 
     def signed(self, machine=PC, days=30, admin=False):
         import datetime
@@ -48,6 +54,19 @@ class Licence(unittest.TestCase):
 
     def test_no_public_key_means_no_licence(self):
         self.assertTrue(self.lic(key="").status()["ok"])
+
+    def test_the_registry_keeps_the_start_date_when_both_marker_files_are_deleted(self):
+        self.assertEqual(self.lic().status()["days_left"], 15)          # writes the start date to files and the registry
+        for m in self.markers:
+            if os.path.exists(m):
+                os.remove(m)
+        self.now += 10 * 86400                                          # the clock here is fixed, so move it on by hand
+        self.assertEqual(self.lic().status()["days_left"], 5)          # the registry still has day 0, so it did not restart
+        for m in self.markers:                                         # the step above rewrote the files from the registry
+            if os.path.exists(m):
+                os.remove(m)
+        self.reg.v = None                                              # only wiping the files AND the registry restarts it
+        self.assertEqual(self.lic().status()["days_left"], 15)
 
     def test_trial_ends_and_neither_the_clock_nor_deleting_the_folder_restarts_it(self):
         self.assertEqual(self.lic().status()["days_left"], 15)

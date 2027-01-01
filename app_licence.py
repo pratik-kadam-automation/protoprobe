@@ -45,13 +45,40 @@ def _read(path):
         return None
 
 
-def _first_run(paths, now):
-    """The earliest first-run date any marker remembers; written to every marker that lacks it."""
+REG_KEY, REG_NAME = r"Software\\ProtoProbe", "first"
+
+
+class RegMarker:
+    """A third copy of the first-run date, in the Windows registry (HKCU), so deleting the marker files does not restart the trial. Silent on any error or off Windows."""
+
+    def read(self):
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_KEY) as k:
+                return float(winreg.QueryValueEx(k, REG_NAME)[0])
+        except (ImportError, OSError, ValueError, TypeError):
+            return None
+
+    def write(self, first):
+        try:
+            import winreg
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, REG_KEY) as k:
+                winreg.SetValueEx(k, REG_NAME, 0, winreg.REG_SZ, repr(float(first)))
+        except (ImportError, OSError):
+            pass
+
+
+def _first_run(paths, now, reg=None):
+    """The earliest first-run date any marker remembers -- files and, when given, the registry; written back to every one that lacks it."""
     seen = []
     for p in paths:
         d = _read(p)
         if isinstance(d, dict) and isinstance(d.get("first"), (int, float)):
             seen.append(d["first"])
+    if reg is not None:
+        r = reg.read()
+        if isinstance(r, (int, float)):
+            seen.append(r)
     first = min(seen + [now])
     for p in paths:
         try:
@@ -60,6 +87,8 @@ def _first_run(paths, now):
                 json.dump({"first": first}, f)
         except OSError:
             pass
+    if reg is not None:
+        reg.write(first)
     return first
 
 
@@ -85,11 +114,12 @@ def _end(day):
 
 
 class Licence:
-    def __init__(self, folder, public_key=None, machine=None, markers=None, clock=None):
+    def __init__(self, folder, public_key=None, machine=None, markers=None, clock=None, reg="auto"):
         self.folder = folder
         self.key = licence_key.PUBLIC_KEY if public_key is None else public_key
         self.machine = machine or (machine_id() if self.key else "")
         self.markers = markers or [os.path.join(folder, FIRST_FILE), second_marker()]
+        self.reg = RegMarker() if reg == "auto" else reg
         self.clock = clock or lease.Clock(os.path.join(folder, "licence-clock.json"), save_every_s=0)
 
     def status(self):
@@ -106,7 +136,7 @@ class Licence:
                 return {"ok": True, "licensed": True, "admin": data.get("admin") is True, "days_left": left, "message": "Licensed to %s%s." % (data.get("name") or "this PC", " until " + end if end else "")}
             except ValueError as exc:
                 problem = str(exc) + " "
-        left = licence_key.TRIAL_DAYS - int((now - _first_run(self.markers, now)) // 86400)
+        left = licence_key.TRIAL_DAYS - int((now - _first_run(self.markers, now, self.reg)) // 86400)
         if left > 0:
             return {"ok": True, "licensed": False, "admin": False, "days_left": left, "message": problem + "Trial: %d day(s) left." % left}
         return {"ok": False, "licensed": False, "admin": False, "days_left": 0, "message": problem + "The %d day trial has ended. Send your machine ID to the owner of ProtoProbe for a licence file." % licence_key.TRIAL_DAYS}

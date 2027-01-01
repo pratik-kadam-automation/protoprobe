@@ -85,7 +85,7 @@ and the installer on a Windows runner and publishes the release, here and in the
 - **Licence after a 15 day trial (not released, OFF until a key exists):** `app_licence.py` + `licence_key.py` (`PUBLIC_KEY` empty = nothing enforced). The owner runs
   `python tools/licence_tool.py new-key` once (private key in his home folder, NEVER in the repo), commits the public key, and signs one file per PC
   (`sign MACHINE-ID --days 90`; `sign this --days 0 --admin` for his own). Without an `admin` licence the Tk windows are excluded from screen capture
-  (`SetWindowDisplayAffinity`; not the browser windows such as the Lab window, not native message boxes; NOT seen with a real screenshot tool). A copy without a licence shows EVALUATION COPY in the status bar. Checked at start of the app and of `plcread`; a running session is not cut off. Not copy protection: the
+  (`SetWindowDisplayAffinity`; not the browser windows such as the Lab window, not native message boxes; NOT seen with a real screenshot tool). The trial start date is kept in two files and the registry (`HKCU\Software\ProtoProbe`, `app_licence.RegMarker`, branch `locked-files`), so a reinstall does not restart it. A copy without a licence shows EVALUATION COPY in the status bar. Checked at start of the app and of `plcread`; a running session is not cut off. Not copy protection: the
   source is public and copies already installed are unaffected. NOT tried in a packaged exe.
 - **Find my PLC tries more ports (not released).** Mitsubishi 1025, 4999, 5008, 5009 (SLMP probe), and `find_plc.OTHER_PORTS` names brands with no reader
   (found, not readable). From the We-Con HMI protocol pages; Delta on port 201 deliberately left out. TCP connect only; NOT tried on any of these PLCs.
