@@ -143,6 +143,22 @@ class LogLabScreen(ttk.Frame):
         self._crossings = []
 
     # ---- opening ----
+    def add_replay(self, signals):
+        """What a flow would have sent over an old log (Ask / commands > replay): new signals, named so that they are not taken for the log itself."""
+        if self._busy:
+            return
+        if self.live:
+            self.stop_live()
+        self.signals = {n: s for n, s in self.signals.items() if not n.startswith("Replay ")}
+        for name, s in signals.items():
+            s = s.copy()
+            s.name = "Replay " + name
+            self.signals[s.name] = s
+        self.status.configure(text=f"{len(signals)} signals from the replay. Open logs adds the log itself.")
+        self.fill()
+        self.auto()
+        self._refresh_side()
+
     def choose(self):
         paths = filedialog.askopenfilenames(parent=self, title="Open logs", filetypes=[("Logs", "*.json *.jsonl *.csv"), ("All files", "*.*")])
         if paths:

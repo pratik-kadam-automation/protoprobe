@@ -2,7 +2,7 @@
 import queue
 import threading
 import tkinter as tk
-from tkinter import ttk
+from tkinter import filedialog, ttk
 
 import console
 import themes
@@ -97,6 +97,15 @@ class ConsoleScreen(ttk.Frame):
                 self.stop_btn.configure(state="disabled")
                 if value == "clear":
                     self.clear()
+                elif value == "choose:replay":
+                    self.after(10, self.choose_replay)
+                elif value == "choose:logbook":
+                    self.after(10, self.choose_book)
+                elif value == "replayed":
+                    got = self.host.replayed
+                    self.app.screens["log_lab"].add_replay(got.signals)
+                    self.say("Against the operator's logbook: type  logbook\nPress Enter to see it in Log lab.")
+                    self.next = "open:log_lab"
                 elif value == "report":
                     self.app.send_diagnostics()
                 elif value and value.startswith("next:"):
@@ -109,6 +118,18 @@ class ConsoleScreen(ttk.Frame):
             return
         if self.busy:
             self.after(50, self._pump)
+
+    def choose_replay(self):
+        """Ask for the files, then run the full command, so that it stands on the screen and can be repeated."""
+        flow = filedialog.askopenfilename(parent=self, title="1 of 2: the Node-RED flow (export, JSON)", filetypes=[("Node-RED flow", "*.json"), ("All files", "*.*")])
+        logs = flow and filedialog.askopenfilenames(parent=self, title="2 of 2: the gateway logs", filetypes=[("Logs", "*.csv *.json *.jsonl"), ("All files", "*.*")])
+        if logs:
+            self.run(" ".join(f'"{p}"' if i else f'replay "{p}"' for i, p in enumerate((flow, *logs))))
+
+    def choose_book(self):
+        path = filedialog.askopenfilename(parent=self, title="The operator's logbook", filetypes=[("Logbook", "*.csv *.xlsx"), ("All files", "*.*")])
+        if path:
+            self.run(f'logbook "{path}"')
 
     def _recall(self, step):
         if self.history:

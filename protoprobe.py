@@ -5387,6 +5387,7 @@ class App(tk.Tk):
         host.wifi = lambda: netcheck.wifi(hidden_kwargs=hidden_subprocess_kwargs())
         host.traffic = lambda: netcheck.traffic(hidden_kwargs=hidden_subprocess_kwargs())
         host.serial, host.registers = serial_try, registers
+        host.node, host.hidden = lambda: self.screens["lab"].node_path(), hidden_subprocess_kwargs()
         host.port_users = lambda port: netstat_tools.port_users(port, hidden_kwargs=hidden_subprocess_kwargs())
         return host
 

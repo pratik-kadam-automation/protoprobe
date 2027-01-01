@@ -41,6 +41,8 @@ Type a question and get the matching help, or type a command to read, check and 
 3. Type help for the commands. An answer that belongs to a screen or a command ends with Press Enter: Enter on the empty line goes there or runs it.
 4. log NAME 600 5 file.csv reads the tags every 5 seconds for 10 minutes into a CSV file.
 5. Stop ends a long command. The up arrow brings back the last line.
+6. Test a flow's logic on an old log: type replay, choose the Node-RED flow (export) and the gateway logs. It shows what the flow would have sent; nothing is sent.
+7. Then type logbook and choose the operator's book (CSV or Excel): every batch found, missed or extra, with the time difference. Changed the flow? Export it again and type replay again.
 
 **Watch out:**
 - Answers come from ProtoProbe's own help, not from an AI, and need no network.

@@ -311,6 +311,16 @@ def compare_running(s, entries):
     return Match("run", s.name, rule, score, note, true_parts(s, on), [tuple(p) for p in bad])
 
 
+def pair(wanted, events, room):
+    """Each wanted moment with the nearest event within `room` seconds, each event once. -> ({index of wanted: index of event}, {used event indexes})"""
+    got, used = {}, set()
+    for _d, i, k in sorted((abs(t - w), i, k) for i, w in enumerate(wanted) for k, t in enumerate(events) if abs(t - w) <= room):
+        if i not in got and k not in used:
+            got[i] = k
+            used.add(k)
+    return got, used
+
+
 def compare_starts(s, entries):
     """How well the batch starts of a signal (log_data.starts) are the logbook's starts, or None. Score: share found, lowered by starts the book does not have."""
     events, rule = ld.starts(s)

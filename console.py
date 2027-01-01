@@ -2,6 +2,7 @@
 Pure functions over a Host object (connections, read, check, log lines), so they are tested without a screen or a network."""
 import concurrent.futures
 import csv
+import json
 import os
 import re
 import shlex
@@ -12,6 +13,9 @@ import ask
 import find_plc
 import glossary
 import help_content
+import log_data
+import logbook
+import logic_replay
 import modbus_scan
 import netcheck
 import tag_import
@@ -42,6 +46,8 @@ HELP = (
     ("log NAME SECONDS EVERY [FILE.csv]", "read again and again into a CSV file, for example: log press 600 5"),
     ("probe IP", "which MC / SLMP port and transport answer"),
     ("raw --make modbus --ip IP --start 4X0 --count 10", "raw registers (same options as plcread)"),
+    ("replay [FLOW.json LOG.csv ...]", "run the logic of a Node-RED flow over an old gateway log (asks for the files); replay again after a change"),
+    ("logbook [BOOK.csv] [MACHINE]", "hold that result against the operator's logbook: found, missed, extra"),
     ("events [N]", "the last lines of ProtoProbe's own log"),
     ("report", "open Report a problem"),
     ("clear", "empty the screen"),
@@ -57,7 +63,9 @@ class Host:
         self.ping, self.plcread, self.events, self.address, self.folder = ping, plcread, events, address, folder
         self.places = ()                                           # every button and menu entry, set by the screen
         self.answer, self.screens = answer, screens                # answer(question, places) -> (text, screen key); screens() -> the keys
-        self.scan = self.tcp_open = self.laptop = self.port_users = self.wifi = self.traffic = self.serial = self.registers = None
+        self.scan = self.tcp_open = self.laptop = self.port_users = self.wifi = self.traffic = self.serial = self.registers = self.node = None
+        self.hidden = {}
+        self.replayed, self.replay_args, self.book_args, self.compared = None, [], [], ""      # the last replay, what it was asked with, the logbook, and its result
         self.device = None                                         # (COM port or IP, ID, baud, parity) of the Modbus device that answered last
 
 
@@ -207,6 +215,13 @@ def meant(line, host):
         return "wifi"
     if re.search(r"\binternet\b", low) and re.search(r"\b(working|work|connected|ok|available|check|test|is|have|down|slow)\b", low) and not re.search(r"\b(need|needs|without|plc|what|require|requires|send)\b", low):
         return "internet"
+    if not _HOW.search(low) and not re.search(r"\b(type|typed|write|open|what|why|can)\b", low):
+        if re.search(r"\b(compare|check|test|match|verify)\b.*\b(log ?book|operators? (book|log))\b", low):
+            return "logbook"
+        if re.search(r"^(replay|run|rerun|test|check|try)\b.*\bagain\b", low) and host.replay_args:
+            return "replay again"
+        if re.search(r"\b(replay|run|test|try|check)\b.*\b(logic|flow|calc|calculation|node ?red)\b.*\b(logs?|old data|csv)\b|\b(test|run|try) (it )?on (the |an |a )?(old |gateway )?logs?\b|^replay\b", low):
+            return "replay"
     if _MY_IP.search(low) and re.match(r"(what|whats|show|tell|which|my|this|laptop|pc)\b", low) and not _CHANGE.search(low) and "plc" not in low:
         return "ip"
     if _CHANGE.search(low) or _HOW.search(low) and not (hit and re.match(r"which\b", low)):
@@ -309,6 +324,78 @@ def traffic(host, say, stopped, seconds=3):
     say(table([(name, rate(max(0, got - before[name][0])), rate(max(0, sent - before[name][1])), f"{got / 1e6:,.0f} MB", f"{sent / 1e6:,.0f} MB") for name, (got, sent) in after.items() if name in before],
               ("Adapter", "Receives", "Sends", "Received so far", "Sent so far")))
     say("To see what is in it: Network tools > Capture traffic (Run as administrator).")
+
+
+def replay(host, args, say, stopped):
+    """Run a flow's logic over a log. 'again': the same files once more, then the same logbook."""
+    again = [a.lower() for a in args] == ["again"]
+    if again and not host.replay_args:
+        raise ValueError("Nothing was replayed yet. Type: replay")
+    args = host.replay_args if again else args
+    given = dict(a.replace('"', "").split("=", 1) for a in args if "=" in a and not os.path.exists(a))
+    files = [a for a in args if "=" not in a or os.path.exists(a)]
+    if len(files) < 2:
+        raise ValueError('Use: replay "flow.json" "log.csv"   or only: replay')
+    try:
+        with open(files[0], encoding="utf-8-sig") as f:
+            flow = json.load(f)
+    except ValueError:
+        raise ValueError(f"{os.path.basename(files[0])} is not a Node-RED flow export (JSON). The flow comes first, then the logs.") from None
+    signals = {}
+    for path in files[1:]:
+        say(f"Reading {os.path.basename(path)} ...")
+        log_data.load(path, signals, cancelled=stopped)
+    say(f"Running the logic of {os.path.basename(files[0])} ...")
+    got = logic_replay.run(flow, signals, host.node(), given, stopped, hidden=host.hidden)
+    host.replayed, host.replay_args = got, list(args)
+    say(f"{log_data.clock(got.start)} to {log_data.clock(got.end)} replayed in {got.took:.0f} s. Nothing was sent and no PLC was read.")
+    say(table(got.points.items(), ("The flow reads", "Taken from the log")))
+    rows = []
+    for s in got.signals.values():
+        kind, events = logic_replay.events_of(s)
+        rows.append((s.name, f"{len(events)} batches counted" if kind == "done" else f"on {len(events)} times" if kind == "run" else "", log_data.show(min(s.v)), log_data.show(max(s.v)), log_data.show(s.v[-1])))
+    say(table(rows, ("It would send", "", "Lowest", "Highest", "Last")))
+    for w in got.warnings[:5]:
+        say("The flow says: " + w)
+    if again and host.book_args:
+        before = host.compared
+        try:
+            book(host, host.book_args, say, before.split(":")[0])
+        except ValueError as exc:
+            say(str(exc))
+        say("Before: " + before)
+    return "replayed"
+
+
+def book(host, args, say, same=""):
+    """The last replay against the operator's logbook. same: the signal of the last comparison, so that before and after are of the same one."""
+    if host.replayed is None:
+        raise ValueError("First run the logic over a log. Type: replay")
+    rows, got = logbook.rows_of(args[0]), host.replayed
+    names = logbook.machines(rows)[1]
+    machine = next((n for a in args[1:2] for n in names if n.lower() == a.lower()), "")
+    if names and not machine:
+        words = set().union(*(logic_replay.words_of(p) for p in got.points))
+        mine = [n for n in names if logic_replay.words_of(n) <= words]
+        if args[1:] or len(mine) != 1:
+            raise ValueError("The logbook has more than one machine. Which one?  " + "   ".join(f'logbook "{args[0]}" {n}' for n in names))
+        machine = mine[0]
+    midnight = time.mktime(time.localtime(got.start)[:3] + (0, 0, 0, 0, 0, -1))
+    entries, note = logbook.read(rows, midnight, machine)
+    found = logic_replay.compare(got, entries)
+    say(f"Logbook{' of ' + machine if machine else ''}: {note}")
+    if not found:
+        raise ValueError("Nothing to compare: fewer than two complete entries lie inside the log, or the flow sends no batch, run or count signal." if entries else note)
+    best = next((c for c in found if c.signal == same), None if same else found[0])
+    if best is None:
+        raise ValueError(f"{same}: no batch of the logbook found any more.")
+    say(table(logic_replay.table_rows(best), ("Logbook on", "Logbook off", "Flow start" if best.kind == "run" else "", "Flow end" if best.kind == "run" else "Flow counted", "Difference")))
+    host.compared, host.book_args = logic_replay.summary(best), list(args)
+    for c in [best] + [c for c in found if c is not best][:2]:
+        say(logic_replay.summary(c))
+    if best.outside:
+        say(f"{best.outside} logbook entries are not compared: the log does not cover them.")
+    say(f"Found means within {log_data.length(best.room)}. The book is written by hand: look at a missed or extra one before you change the logic.")
 
 
 _DEVICE = re.compile(r"\bcom ?\d{1,3}\b|\b(energy |power |flow |selec )?(meter|mfm)\b|\bdevice\b|\breg(ister)?s?\b|\bmodbus\b|\b(holding|input) \d")
@@ -477,6 +564,7 @@ def run(line, host, say, stopped=lambda: False):
         names = {n.lower() for n in host.connections()}
         exact = cmd in known and line.strip()[-1] != "?" and (cmd != "who" or len(args) == 1 and args[0].isdigit()) and (cmd not in NAMED or bool(args) and (args[0].lower() in names or bool(IP.fullmatch(args[0])))) and (
             cmd != "log" or len(args) < 2 or args[1][0].isdigit()) and (
+            cmd not in ("replay", "logbook") or not args or args[0].lower() == "again" or "." in args[0]) and (
             cmd != "serial" or len(args) < 2 and (not args or args[0].lower().startswith("com"))) and (
             cmd not in ("scan", "ip", "com", "wifi", "traffic", "internet", "status", "list", "events", "report", "clear", "help") or not args or cmd == "events" or cmd == "scan" and args[0][0].isdigit())
         if not exact:
@@ -530,6 +618,12 @@ def run(line, host, say, stopped=lambda: False):
             if args and not re.fullmatch(r"com\d{1,3}", args[0], re.I):
                 raise ValueError("Use: serial COM5 (com shows the ports)")
             serial(host, args[0] if args else "", say, stopped)
+        elif cmd == "replay":
+            return replay(host, args, say, stopped) if args else "choose:replay"
+        elif cmd == "logbook":
+            if not args and host.replayed is None:
+                raise ValueError("First run the logic over a log. Type: replay")
+            return book(host, args, say) if args else "choose:logbook"
         elif cmd == "regs":
             regs(host, args, say, stopped)
         elif cmd == "internet":
