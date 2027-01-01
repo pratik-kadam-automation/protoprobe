@@ -602,6 +602,7 @@ class Window(unittest.TestCase):
         import protoprobe as pp
         saved, home = tk._default_root, os.environ.get("PROTOPROBE_HOME")
         tk._default_root = None
+        self.addCleanup(setattr, tk, "_default_root", saved)                # other tests in the same process still use theirs
         os.environ["PROTOPROBE_HOME"] = tempfile.mkdtemp()
         self.addCleanup(lambda: os.environ.pop("PROTOPROBE_HOME") if home is None else os.environ.update(PROTOPROBE_HOME=home))
         try:

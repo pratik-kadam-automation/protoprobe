@@ -180,6 +180,8 @@ class Window(unittest.TestCase):
         import protoprobe
         self.tk, self.pp = tk, protoprobe
         self.saved = tk._default_root
+        tk._default_root = None
+        self.addCleanup(setattr, tk, "_default_root", self.saved)
         self.tmp = tempfile.mkdtemp()
         try:
             self.app = protoprobe.App()
@@ -192,7 +194,6 @@ class Window(unittest.TestCase):
             self.app.destroy()
         except self.tk.TclError:
             pass
-        self.tk._default_root = self.saved
 
     def text(self, sub="logs"):
         folder = os.path.join(self.tmp, ul.FOLDER, sub)

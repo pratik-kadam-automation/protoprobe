@@ -168,6 +168,7 @@ class Screen(unittest.TestCase):
         import protoprobe as pp
         self._saved_root = tk._default_root
         tk._default_root = None
+        self.addCleanup(setattr, tk, "_default_root", self._saved_root)                # other tests in the same process still use theirs
         try:
             self.app = pp.App()
         except tk.TclError as exc:
