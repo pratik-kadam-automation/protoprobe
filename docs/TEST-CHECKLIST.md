@@ -53,7 +53,7 @@ Items 1 to 12 are the owner's findings of 2026-12-04. "Built" means code and tes
 - [ ] Dashboard address: type it once in Send diagnostics or Node-RED flow; it is prefilled next time and on the other screen.
 
 ## Connection reports (not released yet)
-- [ ] Read a Value that works, one that fails: both are in Help > Open connection reports folder, opened in Excel.
+- [ ] Read a Value that works, one that fails: both are in Help > Connection reports, and a saved copy opens in Excel.
 - [ ] Start All with the PLC unplugged, then plugged in: one FAIL line, then one OK line, not one per poll.
 
 - [ ] Help > Send connection reports to my dashboard on the VPN: they appear in the dashboard's support reports; off the VPN they are sent later.

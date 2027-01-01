@@ -3,12 +3,14 @@
 One CSV per month in the 'reports' folder beside the workspace. Nothing is sent anywhere unless the person turns on sending to their own dashboard. Off until start() is called (the app does that with the workspace, so tests
 write nothing). It never raises: a report must not get in the way of the work."""
 import csv
+import io
 import json
 import os
 import platform
 import threading
 import time
 
+import locked
 import support_send
 
 HEADER = ["time", "computer", "result", "what", "connection", "protocol", "settings", "detail"]
@@ -62,11 +64,11 @@ def record(result, what, name, protocol="", interface=None, detail="", key=None)
             os.makedirs(_folder, exist_ok=True)
             path = os.path.join(_folder, "connections-%s.csv" % time.strftime("%Y-%m"))
             new = not os.path.exists(path)
-            with open(path, "a", newline="", encoding="utf-8-sig" if new else "utf-8") as f:
-                out = csv.writer(f)
-                if new:
-                    out.writerow(HEADER)
-                out.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), _cell(platform.node()), result, what, _cell(name), protocol, _cell(settings(interface)), _cell(detail)])
+            for row in ([HEADER] if new else []) + [
+                    [time.strftime("%Y-%m-%d %H:%M:%S"), _cell(platform.node()), result, what, _cell(name), protocol, _cell(settings(interface)), _cell(detail)]]:
+                text = io.StringIO()
+                csv.writer(text).writerow(row)
+                locked.append(path, text.getvalue())
             _last[mark] = (same, now)
         if also:
             also(result, " ".join(str(t) for t in (what, name, protocol, detail) if t))
@@ -89,7 +91,7 @@ def pending():
                 if not line.endswith(b"\n") or (out and size + len(line) > SEND_BYTES):
                     break
                 position += len(line)
-                text = line.decode("utf-8-sig", "replace").rstrip("\r\n")
+                text = locked.open_line(line, strict=False).decode("utf-8-sig", "replace").rstrip("\r\n")
                 if text != ",".join(HEADER):
                     out.append(text)
                     size += len(line)
@@ -107,6 +109,23 @@ def _sent():
         return {k: v for k, v in data.items() if isinstance(v, int)}
     except (OSError, ValueError, AttributeError, TypeError):
         return {}
+
+
+def let_go(path, take):
+    """Hand one month's file over and forget how far it was sent: a new file starts at the beginning."""
+    with _lock:
+        take(path)
+        if not os.path.exists(path):
+            marks_path = os.path.join(os.path.dirname(path), "sent.json")
+            try:
+                with open(marks_path, encoding="utf-8") as f:
+                    marks = json.load(f)
+                if marks.pop(os.path.basename(path), None) is not None:
+                    with open(marks_path, "w", encoding="utf-8") as f:
+                        json.dump(marks, f)
+            except (OSError, ValueError, AttributeError):
+                pass
+            _last.clear()
 
 
 def send_new(address, app, version, send=support_send.send):

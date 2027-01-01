@@ -89,6 +89,12 @@ and the installer on a Windows runner and publishes the release, here and in the
   source is public and copies already installed are unaffected. NOT tried in a packaged exe.
 - **Find my PLC tries more ports (not released).** Mitsubishi 1025, 4999, 5008, 5009 (SLMP probe), and `find_plc.OTHER_PORTS` names brands with no reader
   (found, not readable). From the We-Con HMI protocol pages; Delta on port 201 deliberately left out. TCP connect only; NOT tried on any of these PLCs.
+- **Locked files (branch `locked-files`, not released):** `locked.py` encrypts ProtoProbe's own files (workspace, jobs, visits, prefs, passes, connector key and log, usage, connection reports) with Windows DPAPI for the
+  Windows user, with a word of ProtoProbe on top. `lock_folder()` locks files of an older version at start; **an older ProtoProbe cannot read them afterwards**. Read and write these files only through `locked.py`.
+  The drop box sends usage files readable, unlocked in memory. Records are read in `records_view.py`. File > Save workspace as stays plain (to move to another laptop); jobs have no export yet.
+  **Records (same branch):** on an enrolled laptop usage, AI log and connection reports go to the drop box and are deleted once the server confirmed them (`usage_log.History.take`, `Sender._put_away`). With a key in
+  `developer_key.py` each record is sealed for the developer only, signed by the copy (`sealed.py`; `tools/developer_tool.py new-key | open`). The key is EMPTY now: nothing is sealed yet. The private key never goes into the repo.
+  Another Windows user (AI sandbox users too) cannot open them. A program of the same Windows user sees scrambled text, but the word is in the source, so it is a hurdle, not a wall. Not locked: `lab/`, `evidence/`, names of files.
 - **Connection reports (not released):** `conn_report.py` writes, silently, one CSV per month to `reports/` beside the workspace: Read a Value, scans, DB discovery, live polling
   changes, connection doctor and capture verdicts, success and failure, with connection settings (no passwords) and tag values from reads. Local only, nothing is sent.
   Help > **Open connection reports folder**. Help > **Send connection reports to my dashboard** (off by default, asks once) posts new lines to the existing

@@ -148,6 +148,14 @@ def block_capture(root):
     hide_from_capture(root)
 
 
+def _mark(root, lic):
+    """The corner mark, kept right while the app stays open for days."""
+    info = lic.status()
+    if not info["licensed"]:
+        root.show_evaluation("EVALUATION COPY: %d day(s) left" % max(0, info["days_left"]))
+        root.after(10 * 60 * 1000, lambda: _mark(root, lic))
+
+
 def gate(root, folder, licence=None):
     """At start: True to carry on. When the trial is over a window asks for the licence file; closing it returns False."""
     lic = licence or Licence(folder)
@@ -158,7 +166,7 @@ def gate(root, folder, licence=None):
         block_capture(root)
     if info["ok"]:
         if not info["licensed"]:
-            root.show_evaluation("EVALUATION COPY: %d day(s) left" % info["days_left"])
+            _mark(root, lic)
         if info["days_left"] is not None and info["days_left"] <= WARN_DAYS:
             messagebox.showwarning("ProtoProbe licence", "%s\n\nMachine ID: %s" % (info["message"], lic.machine), parent=root)
         return True

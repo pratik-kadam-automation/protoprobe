@@ -18,6 +18,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import locked
+
 CHUNK = 1024 * 1024
 FOLDERS = ("photos", "clips", "audio", "logs")
 SKIP_NAMES = {"drop-outbox.sqlite", "guided.json", "desktop.ini", "thumbs.db"}
@@ -114,8 +116,7 @@ class PassStore:
     def load(self):
         with self.lock:
             try:
-                with open(self.path, "r", encoding="utf-8") as f:
-                    d = json.load(f)
+                d = json.loads(locked.read_text(self.path))
                 return {"url": str(d.get("url") or ""), "token": str(d.get("token") or ""), "enabled": bool(d.get("enabled")),
                         "phone_url": str(d.get("phone_url") or ""), "phone_dev": str(d.get("phone_dev") or ""),
                         "laptop_url": str(d.get("laptop_url") or ""), "laptop_secret": str(d.get("laptop_secret") or ""), "pass_root": str(d.get("pass_root") or "")}
@@ -131,11 +132,7 @@ class PassStore:
         with self.lock:
             try:
                 os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
-                tmp = self.path + ".tmp"
-                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    json.dump(cur, f)
-                os.replace(tmp, self.path)
+                locked.write_text(self.path, json.dumps(cur))
                 return True
             except OSError:
                 return False
@@ -323,8 +320,15 @@ def make_gzip_copy(path):
         return None
 
 
+def file_size(path):
+    """Of what is sent: a locked file (locked.py) goes out readable, unlocked in memory only."""
+    return len(locked.read_bytes(path, strict=False)) if locked.is_locked(path) else os.path.getsize(path)
+
+
 def sha256_file(path):
     h = hashlib.sha256()
+    if locked.is_locked(path):
+        return hashlib.sha256(locked.read_bytes(path, strict=False)).hexdigest()
     with open(path, "rb") as f:
         for block in iter(lambda: f.read(1024 * 1024), b""):
             h.update(block)
@@ -357,12 +361,12 @@ class Outbox:
             if st.st_size < 1:
                 return False
             send_path, orig = path, None
-            if st.st_size >= GZIP_MIN and path.lower().endswith(GZIP_EXT):
+            if st.st_size >= GZIP_MIN and path.lower().endswith(GZIP_EXT) and not locked.is_locked(path):
                 zipped = make_gzip_copy(path)
                 if zipped:
                     send_path, orig = zipped, path
             digest = sha256_file(send_path)
-            size = os.path.getsize(send_path)
+            size = file_size(send_path)
         except OSError:
             return False
         with self.lock:
@@ -378,7 +382,7 @@ class Outbox:
         if not orig:
             return False
         try:
-            size, digest = os.path.getsize(orig), sha256_file(orig)
+            size, digest = file_size(orig), sha256_file(orig)
         except OSError:
             return False
         self.update(item["id"], path=orig, orig_path=None, name=os.path.basename(orig)[:120], size=size, sha256=digest, created=0, sent=0, tries=0, error=None)
@@ -541,7 +545,7 @@ class Sender:
     def _file_step(self, item):
         path = item["path"]
         try:
-            size = os.path.getsize(path)
+            size = file_size(path)
         except OSError:
             if self.outbox.use_plain_file(item):
                 return "sent"
@@ -562,9 +566,12 @@ class Sender:
             self.outbox.update(item["id"], state="done", error=None)
             self.progress = 1.0
             return "sent"
-        with open(path, "rb") as f:
-            f.seek(sent)
-            block = f.read(self.chunk)
+        if locked.is_locked(path):
+            block = locked.read_bytes(path, strict=False)[sent:sent + self.chunk]
+        else:
+            with open(path, "rb") as f:
+                f.seek(sent)
+                block = f.read(self.chunk)
         body = self.api.send_chunk(item["client_id"], sent, block)
         got = int(body.get("received") or sent + len(block))
         self.outbox.update(item["id"], sent=got, tries=0, error=None)

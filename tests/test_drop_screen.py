@@ -10,6 +10,7 @@ import unittest
 
 HERE = os.path.dirname(__file__)
 sys.path[:0] = [os.path.join(HERE, ".."), os.path.join(HERE, "..", "edge-gateway"), HERE]
+import locked
 from test_drop_client import TOKEN_OK, FakeServer, make_pass  # noqa: E402
 
 
@@ -65,8 +66,7 @@ class DropScreen(unittest.TestCase):
         self.assertTrue(cfg["enabled"])                                      # nothing else to press
         self.assertNotIn("paused", s.drop_label.cget("text"))
         s._save()
-        with open(s.path, "r", encoding="utf-8") as f:
-            self.assertNotIn(cfg["token"].split(".")[2], f.read())         # the pass is not in the progress file
+        self.assertNotIn(cfg["token"].split(".")[2], locked.read_text(s.path))         # the pass is not in the progress file
 
     def test_setting_the_key_sends_a_file_and_an_event_with_no_question_and_pause_stops_it(self):
         s = self.scr
@@ -105,8 +105,7 @@ class DropScreen(unittest.TestCase):
         cfg = s.drop.store.load()
         self.assertEqual((cfg["laptop_url"], cfg["laptop_secret"], cfg["token"], cfg["enabled"]), (self.srv.url, self.srv.laptop_secret, "", True))
         s._save()
-        with open(s.path, "r", encoding="utf-8") as f:
-            self.assertNotIn(self.srv.laptop_secret, f.read())               # not in the progress file
+        self.assertNotIn(self.srv.laptop_secret, locked.read_text(s.path))               # not in the progress file
         p = os.path.join(self.root, "photos", "nameplate_101010_a.jpg")
         with open(p, "wb") as f:
             f.write(b"x" * 400)
@@ -179,8 +178,7 @@ class DropScreen(unittest.TestCase):
         self.pump(lambda: (self.app.update() or True) and shown)
         self.assertTrue(shown[0].startswith("https://drop.example.test/m/#t="))
         s._save()
-        with open(s.path, "r", encoding="utf-8") as f:
-            self.assertNotIn("#t=", f.read())                                # the phone's link is not in the progress file
+        self.assertNotIn("#t=", locked.read_text(s.path))                                # the phone's link is not in the progress file
         self.srv.no_phone_host = True
         s.drop.store.save(phone_url="")
         s.drop_phone_link(show=shown.append)

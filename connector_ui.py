@@ -10,6 +10,7 @@ from tkinter import filedialog, ttk
 import codex_setup
 import connector
 import problem_report
+import records_view
 import themes
 
 
@@ -37,7 +38,7 @@ class ConnectorWindow(tk.Toplevel):
         self.switch.pack(side="left")
         self.state_label = ttk.Label(row, text="")
         self.state_label.pack(side="left", padx=10)
-        ttk.Button(row, text="Open log folder", command=self.open_logs).pack(side="right")
+        ttk.Button(row, text="Show log", command=self.open_logs).pack(side="right")
         ttk.Button(row, text="Set up ChatGPT", command=self.set_up_chatgpt).pack(side="right")
         setup = ttk.Menubutton(row, text="Other AI")
         menu = tk.Menu(setup, tearoff=False)
@@ -215,6 +216,4 @@ class ConnectorWindow(tk.Toplevel):
         self.say(f"Copied. {name}: {where} Needed once per laptop.{'' if name.startswith('ChatGPT') else ' Not yet tried with this application.'}" if name != "Another application" else f"Copied. {where}")
 
     def open_logs(self):
-        os.makedirs(self.link.log_folder, exist_ok=True)
-        if hasattr(os, "startfile"):
-            os.startfile(self.link.log_folder)
+        records_view.RecordsView(self, "AI connector log", [self.link.log_folder], starts="AI ")

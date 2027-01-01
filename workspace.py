@@ -12,6 +12,8 @@ import json
 import os
 import re
 
+import locked
+
 SCHEMA = 1
 SECRET_KEY = re.compile(r"pass(word|wd)?|secret|token|api[_-]?key|private[_-]?key|credential", re.I)
 POLL_MIN_S, POLL_MAX_S, POLL_DEFAULT_S = 0.1, 3600.0, 2.0
@@ -80,15 +82,15 @@ def restore(data, known_protocols):
     return out, warnings
 
 
-def save_atomic(path, data):
-    """Write the file safely and keep the previous one as .bak."""
+def save_atomic(path, data, lock=False):
+    """Write the file safely and keep the previous one as .bak. lock: readable only by ProtoProbe (locked.py); a copy the person saves for another laptop is not."""
     folder = os.path.dirname(path)
     if folder:
         os.makedirs(folder, exist_ok=True)
     text = json.dumps(data, indent=2, sort_keys=True)
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
+    with open(tmp, "wb") as f:
+        f.write(locked.line(text) if lock else text.encode("utf-8"))
         f.flush()
         os.fsync(f.fileno())
     if os.path.exists(path):
@@ -105,8 +107,7 @@ def load(path):
     if not os.path.exists(path):
         return None, None
     try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f), None
+        return json.loads(locked.read_text(path)), None
     except (OSError, ValueError) as exc:
         aside = f"{path}.corrupt-{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}"
         try:

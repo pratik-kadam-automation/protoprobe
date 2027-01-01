@@ -7,6 +7,7 @@ import os
 import time
 
 import commissioning as cm
+import locked
 
 FILE = "home-jobs.json"
 VERSION = 1
@@ -19,8 +20,7 @@ def path_for(workspace_file):
 def load(path):
     """The saved jobs, newest first. A missing or damaged file reads as none."""
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            jobs = json.load(f).get("jobs", [])
+        jobs = json.loads(locked.read_text(path)).get("jobs", [])
         return sorted((j for j in jobs if isinstance(j, dict) and j.get("id")), key=lambda j: -j.get("updated", 0))
     except (OSError, ValueError, AttributeError, TypeError):
         return []
@@ -31,14 +31,10 @@ def _write(path, jobs):
     try:
         if os.path.exists(path):
             try:
-                with open(path, "r", encoding="utf-8") as f:
-                    json.load(f)
+                json.loads(locked.read_text(path))
             except ValueError:
                 os.replace(path, path + ".damaged-" + time.strftime("%Y%m%d-%H%M%S"))
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"version": VERSION, "jobs": jobs}, f)
-        os.replace(tmp, path)
+        locked.write_text(path, json.dumps({"version": VERSION, "jobs": jobs}))
     except OSError as exc:
         return str(exc)
     return ""

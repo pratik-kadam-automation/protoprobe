@@ -11,13 +11,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import drop_client as dc
+import developer_key
+import locked
+import sealed
 import usage_log as ul
 from test_drop_client import FakeServer
 
 
 def read(path):
-    with open(path, encoding="utf-8") as f:
-        return f.read()
+    return locked.read_text(path)
 
 
 class Base(unittest.TestCase):
@@ -128,7 +130,7 @@ class Sent(Base):
             self.now[0] += 6
         return words
 
-    def test_an_enrolled_laptop_sends_it_in_a_visit_of_its_own_and_keeps_a_copy(self):
+    def test_an_enrolled_laptop_sends_it_in_a_visit_of_its_own_and_deletes_it_here(self):
         self.enrol()
         text = read(self.one("overview " + "y" * 200))
         self.turns()
@@ -138,11 +140,46 @@ class Sent(Base):
         data = item["data"]
         self.assertEqual((gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data).decode().replace("\r\n", "\n"), text)
         self.assertEqual(os.listdir(self.h.logs), [])
-        self.assertEqual(len(os.listdir(self.h.sent)), 1)
+        self.assertEqual(os.listdir(self.h.sent), [])
         self.assertEqual((self.main.load()["token"], self.main.load()["pass_root"]), ("SITE", "C:/visit"))            # the site visit's pass is untouched
         self.now[0] += 30 * 86400
         self.turns(3)
         self.assertEqual(len(self.srv.laptop_visits), 1)                                                                # nothing new: no new visit
+
+    def test_the_ai_log_and_the_reports_go_too_locked_for_the_developer(self):
+        from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+        private = X25519PrivateKey.generate()
+        old, developer_key.PUBLIC_KEY = developer_key.PUBLIC_KEY, sealed.b64(private.public_key().public_bytes_raw())
+        self.addCleanup(setattr, developer_key, "PUBLIC_KEY", old)
+        self.enrol()
+        os.makedirs(os.path.join(self.tmp, "logs"))
+        os.makedirs(os.path.join(self.tmp, "reports"))
+        log, report, marks = (os.path.join(self.tmp, *p) for p in (("logs", "AI 2027-01-01 100000.txt"), ("reports", "connections-2027-01.csv"), ("reports", "sent.json")))
+        locked.append(log, "asked: overview of Acme\n")
+        locked.append(report, "t,pc,OK,Read,Acme pump,,,\n")
+        with open(marks, "w") as f:
+            f.write('{"connections-2027-01.csv": 5, "connections-2026-12.csv": 7}')
+        self.one("what is 40001")
+        self.h.take(self.tmp)
+        self.assertFalse(os.path.exists(log) or os.path.exists(report))
+        with open(marks) as f:
+            self.assertEqual(f.read(), '{"connections-2026-12.csv": 7}')
+        for name in os.listdir(self.h.logs):
+            self.assertNotIn("Acme", read(os.path.join(self.h.logs, name)))
+            self.assertNotIn("40001", read(os.path.join(self.h.logs, name)))
+        self.turns(60)
+        self.assertEqual(os.listdir(self.h.logs), [])
+        self.assertEqual(len(self.srv.items), 3)
+        got, copies = "", set()
+        for item in self.srv.items.values():
+            self.assertEqual(item["status"], "complete")
+            data = item["data"]
+            text, who = sealed.unseal((gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data).decode(), private)
+            got += text
+            copies.add(who["fingerprint"])
+        for words in ("overview of Acme", "Acme pump", "what is 40001"):
+            self.assertIn(words, got)
+        self.assertEqual(len(copies), 1)
 
     def test_nothing_leaves_a_laptop_that_is_not_enrolled_or_paused(self):
         self.one()

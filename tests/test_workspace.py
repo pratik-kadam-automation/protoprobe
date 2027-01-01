@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import locked
 import workspace as ws  # noqa: E402
 
 KNOWN = {"s7comm", "modbus_tcp", "mc_protocol_3e"}
@@ -137,7 +138,7 @@ class AppRoundtrip(unittest.TestCase):
         self.app.connections["bench"] = conn
         self.assertTrue(self.app._save_workspace_now())
         self.assertFalse(self.app._save_workspace_now())            # nothing changed: no second write
-        data = json.load(open(self.path))
+        data = json.loads(locked.read_text(self.path))
         self.assertEqual(data["connections"][0]["poll_interval_s"], 0.5)
         self.app.connections.clear()
         self.app._workspace_last = None
@@ -151,7 +152,7 @@ class AppRoundtrip(unittest.TestCase):
         self.assertTrue(self.warned)
         self.app.connections["x"] = self.pp.Connection("x", "s7comm", {})
         self.assertFalse(self.app._save_workspace_now())
-        self.assertEqual(json.load(open(self.path))["schema"], 99)
+        self.assertEqual(json.loads(locked.read_text(self.path))["schema"], 99)
 
     def test_a_disabled_connection_is_not_started(self):
         conn = self.pp.Connection("off", "s7comm", {"ip": "192.0.2.5", "rack": 0, "slot": 1}, None, False, 2.0)

@@ -76,6 +76,8 @@ import data_estimate
 import tag_import
 import workspace
 import app_licence
+import locked
+import records_view
 import arpscan
 import netcheck
 import modbus_scan
@@ -5319,7 +5321,7 @@ class App(tk.Tk):
         help_menu.add_command(label="Gateway setup guide...", command=self.show_gateway_guide)
         help_menu.add_separator()
         help_menu.add_command(label="Check for updates...", command=self.check_for_updates)
-        help_menu.add_command(label="Open connection reports folder", command=self.open_reports)
+        help_menu.add_command(label="Connection reports...", command=self.open_reports)
         self.send_reports_var = tk.BooleanVar(master=self, value=False)
         help_menu.add_checkbutton(label="Send connection reports to my dashboard", variable=self.send_reports_var, command=self.toggle_send_reports)
         help_menu.add_command(label="Report a problem...", command=self.send_diagnostics)
@@ -5389,9 +5391,8 @@ class App(tk.Tk):
     def connector_log(self, most=8000):
         """The end of this session's AI log, for Report a problem."""
         try:
-            with open(self.connector.log_path, encoding="utf-8") as f:
-                steps = self.connector.work.steps_text()
-                return "\n\nAI connector:\n" + (steps + "\n\n" if steps else "") + f.read()[-most:]
+            steps = self.connector.work.steps_text()
+            return "\n\nAI connector:\n" + (steps + "\n\n" if steps else "") + locked.read_text(self.connector.log_path, strict=False)[-most:]
         except (AttributeError, OSError):
             return ""
 
@@ -5574,8 +5575,13 @@ class App(tk.Tk):
 
     def show_evaluation(self, text):
         """The corner mark of a copy without a licence file (needs no network)."""
-        tk.Label(self.read_only_badge.master, text=" %s " % text, background=themes.colour("warn"), foreground="#000000",
-                 font=(ui_style.FONT, 8, "bold")).pack(side="right", padx=4, pady=3)
+        mark = getattr(self, "_evaluation_mark", None)
+        if mark is not None:
+            mark.configure(text=" %s " % text)
+            return
+        mark = self._evaluation_mark = tk.Label(self.read_only_badge.master, text=" %s " % text, background=themes.colour("warn"), foreground="#000000",
+                 font=(ui_style.FONT, 8, "bold"))
+        mark.pack(side="right", padx=4, pady=3)
 
     def _build_shell(self):
         self._build_status_bar()
@@ -5860,6 +5866,7 @@ class App(tk.Tk):
     def enable_workspace(self, path=None):
         """Remember connections and tags between sessions: load the saved file now, save changes every few seconds and when the window closes."""
         self.workspace_file = path or workspace.default_path()
+        locked.lock_folder(os.path.dirname(self.workspace_file) or ".")          # files of an older version
         conn_report.start(self.workspace_file)
         self._start_history(os.path.dirname(self.workspace_file) or ".")
         self.prefs_path = prefs.path_for(self.workspace_file)
@@ -5955,7 +5962,7 @@ class App(tk.Tk):
         if key == self._workspace_last:
             return False
         try:
-            workspace.save_atomic(self.workspace_file, data)
+            workspace.save_atomic(self.workspace_file, data, lock=True)
         except OSError as exc:
             if not getattr(self, "_workspace_error_shown", False):
                 self._workspace_error_shown = True
@@ -5986,24 +5993,26 @@ class App(tk.Tk):
         logging.getLogger().addHandler(self._history_lines)
         conn_report.also = lambda result, text: self.history_add({"OK": "seen", "FAIL": "failed"}.get(result, "log"), text)
         self.history_sender = usage_log.Sender(folder, self.history.root)
+        if self.history_sender.sends():
+            self.history.take(folder)                       # what the last session left
         self.history_sender.start()
         lbl = self.status_labels["usage"]
         if not lbl.bind("<Button-1>"):
             lbl.configure(cursor="hand2")
             lbl.bind("<Button-1>", lambda _e: self.open_history())
-            help_ui.Tooltip(lbl, "What was asked, done and seen, and how it ended. No passwords, no PLC program. Click to see the files.")
+            help_ui.Tooltip(lbl, "What was asked, done and seen, and how it ended. No passwords, no PLC program. Click to read it.")
             self._history_tick()
 
     def _history_tick(self):
         if self.history is not None:
             self.history.tick((self.screens["commission"].job_record() or {}).get("machine", ""))
-            self.status_labels["usage"].configure(text="Usage of this tool is recorded and sent to your company" if self.history_sender.sends()
+            self.status_labels["usage"].configure(text="Usage, AI log and connection reports are recorded and sent to your company" if self.history_sender.sends()
                                                   else "Usage of this tool is recorded; it goes to your company once this laptop is enrolled")
         self.after(60 * 1000, self._history_tick)
 
     def open_history(self):
-        if self.history is not None and hasattr(os, "startfile"):
-            os.startfile(self.history.root)
+        if self.history is not None:
+            records_view.RecordsView(self, "Usage of this tool", [self.history.root, self.history.logs, self.history.sent])
 
     def _stop_history(self):
         conn_report.also = None
@@ -6022,6 +6031,8 @@ class App(tk.Tk):
         if self.history.any_work and not self.closing_for_update:
             self.history.finish(*self._ask_result())
         self.history.roll()
+        if self.history_sender.sends():
+            self.history.take(os.path.dirname(self.history.root))
         if not self.closing_for_update:
             self.withdraw()
             self.update_idletasks()
@@ -6182,11 +6193,7 @@ class App(tk.Tk):
         if not where:
             messagebox.showinfo("Connection reports", "Reports are written only when the workspace is in use.")
             return
-        os.makedirs(where, exist_ok=True)
-        if hasattr(os, "startfile"):
-            os.startfile(where)
-        else:
-            messagebox.showinfo("Connection reports", where)
+        records_view.RecordsView(self, "Connection reports", [where], starts="connections-")
 
     def _poll_queue(self):
         """Drain everything the pollers queued, then redraw each screen ONCE (before, every message redrew the Live values table, the dashboard, Connections and OEE,

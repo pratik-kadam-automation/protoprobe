@@ -1,9 +1,10 @@
-"""usage_log.py -- the history of how ProtoProbe is used: what was asked, done and seen, where it got stuck and how it ended. One readable text file per session.
+"""usage_log.py -- the history of how ProtoProbe is used: what was asked, done and seen, where it got stuck and how it ended. One text file per session, locked on the disk (locked.py).
 
 Files stay on the laptop (<profile>/usage/logs). Only an enrolled laptop sends them, to the dashboard it was enrolled at, over the same drop box as a site visit
-(drop_client.py), in a visit of their own named "usage". The status bar says that usage is recorded and where it goes; a click opens the folder. Passwords, keys and
+(drop_client.py), in a visit of their own named "usage". The status bar says that usage is recorded and where it goes; a click shows the files (records_view.py). Passwords, keys and
 tokens are taken out (diagnostics.no_secrets); PLC programs, Node-RED code and captures are never written here. No tkinter."""
 import getpass
+import glob
 import logging
 import os
 import platform
@@ -12,7 +13,11 @@ import threading
 import time
 
 import diagnostics
+import app_licence
+import conn_report
 import drop_client
+import locked
+import sealed
 
 FOLDER, PASS_FILE = "usage", "usage-pass.json"
 ROLL_SECONDS, ROLL_BYTES, KEEP_DAYS = 30 * 60, 400 * 1024, 90
@@ -49,7 +54,7 @@ class History:
         for name in os.listdir(self.root):
             path = os.path.join(self.root, name)
             if name.endswith(".part") and self.clock() - os.path.getmtime(path) > 600:
-                self._move(path, name[:-5])
+                self._hand_over(path, name[:-5])
         for path in [os.path.join(d, n) for d in (self.logs, self.sent) for n in os.listdir(d)]:
             if self.clock() - os.path.getmtime(path) > KEEP_DAYS * 86400:
                 try:
@@ -57,18 +62,39 @@ class History:
                 except OSError:
                     pass
 
-    def _move(self, path, name):
+    def _hand_over(self, path, name):
+        """To the folder that is sent: for the developer's key only (sealed.py), or as it is while there is no such key."""
         try:
-            os.replace(path, os.path.join(self.logs, name))
+            to = os.path.join(self.logs, name)
+            if not sealed.ready():
+                os.replace(path, to)
+                return
+            text = sealed.seal(locked.read_text(path, strict=False), os.path.dirname(os.path.abspath(self.root)), app_licence.machine_id())
+            with open(to + ".tmp", "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            os.replace(to + ".tmp", to)
+            os.remove(path)
         except OSError:
             pass                                           # stays and goes at the next start
+
+    def take(self, folder):
+        """The AI log and the connection reports of this laptop go the same way. Only for an enrolled laptop: elsewhere they stay, readable in ProtoProbe."""
+        stamp = time.strftime("%Y-%m-%d_%H%M%S", time.localtime(self.clock()))
+        for name in os.listdir(self.sent):                                            # copies an older version kept after sending
+            try:
+                os.remove(os.path.join(self.sent, name))
+            except OSError:
+                pass
+        for path in glob.glob(os.path.join(glob.escape(folder), "logs", "AI *.txt")):
+            self._hand_over(path, f"ai_{stamp}_{os.path.basename(path)[3:].replace(' ', '_')}")
+        for path in glob.glob(os.path.join(glob.escape(folder), "reports", "connections-*.csv")):
+            conn_report.let_go(path, lambda p: self._hand_over(p, f"reports_{stamp}_{os.path.basename(p)[:-4]}.txt"))
 
     def _write(self, text):
         if not self.path:
             laptop = re.sub(r"[^A-Za-z0-9-]", "-", platform.node())[:30] or "laptop"
             self.path = os.path.join(self.root, time.strftime(f"usage_%H%M%S_%Y-%m-%d_{laptop}_{os.getpid()}.txt.part", time.localtime(self.clock())))
-        with open(self.path, "a", encoding="utf-8") as f:
-            f.write(text + "\n")
+        locked.append(self.path, text + "\n")
         self.bytes += len(text) + 1
 
     def add(self, kind, text):
@@ -113,14 +139,11 @@ class History:
                 for (kind, text), n in self.times.items():
                     if n > 3 and kind in ("log", "error", "failed", "seen"):
                         self._write(f"          {kind.upper():<8}{text[:120]}: {n} times in all")
-                with open(self.path, encoding="utf-8") as f:
-                    lines = f.read()
-                with open(self.path, "w", encoding="utf-8") as f:
-                    f.write(self.summary() + "\n" + lines)
+                locked.write_text(self.path, self.summary() + "\n" + locked.read_text(self.path, strict=False))
             except OSError:
                 return ""
             name = os.path.basename(self.path)[:-5]
-            self._move(self.path, name)
+            self._hand_over(self.path, name)
             self._new()
             return os.path.join(self.logs, name)
 
@@ -176,7 +199,7 @@ class Store:
 
 
 class Sender(drop_client.Worker):
-    """The drop box sender on the usage folder. What was sent moves to 'sent', so an empty 'logs' means nothing to do and no visit is opened for it."""
+    """The drop box sender on the usage folder. What the dashboard confirmed is deleted here, so an empty 'logs' means nothing to do and no visit is opened for it."""
     visit_label = "usage"
 
     def __init__(self, folder, root, **more):
@@ -213,13 +236,14 @@ class Sender(drop_client.Worker):
 
     def _put_away(self):
         with self.outbox.lock:
-            done = [r["orig_path"] or r["path"] for r in self.outbox.db.execute("SELECT path, orig_path FROM items WHERE state = 'done'")]
-        for path in done:
-            if os.path.dirname(path) == self.logs and os.path.exists(path):
-                try:
-                    os.replace(path, os.path.join(self.root, "sent", os.path.basename(path)))
-                except OSError:
-                    pass
+            done = [(r["orig_path"] or r["path"], r["path"]) for r in self.outbox.db.execute("SELECT path, orig_path FROM items WHERE state = 'done' AND path IS NOT NULL")]
+        for original, packed in done:
+            if os.path.dirname(original) == self.logs:
+                for path in {original, packed}:
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
 
     def last_chance(self, seconds):
         """When ProtoProbe closes: wait for the last file to go, not longer than this, and not at all when the dashboard cannot be reached."""

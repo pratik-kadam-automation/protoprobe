@@ -11,6 +11,7 @@ import re
 import time
 
 import interview
+import locked
 
 GUIDE_VERSION = "0.2"
 GUIDE_DATE = "2027-01-01"
@@ -328,8 +329,7 @@ def load(path):
     """The saved progress, or a new one. A damaged file is left alone (never deleted); a file from a NEWER schema is not read and not overwritten (state['read_only'] = True)."""
     state = new_state()
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            raw = json.load(f)
+        raw = json.loads(locked.read_text(path))
     except (OSError, ValueError):
         return state
     if not isinstance(raw, dict):
@@ -381,12 +381,9 @@ def save(path, state):
         return False
     try:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        tmp = path + ".tmp"
         data = {k: v for k, v in state.items() if k != "read_only"}
         data["schema"], data["guide_version"] = SCHEMA, GUIDE_VERSION
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-        os.replace(tmp, path)
+        locked.write_text(path, json.dumps(data, indent=2))
         return True
     except OSError:
         return False

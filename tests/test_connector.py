@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import ask  # noqa: E402
 import capture  # noqa: E402
 import codex_setup  # noqa: E402
+import locked
 import connector as cn  # noqa: E402
 import connector_tools as ct  # noqa: E402
 import console  # noqa: E402
@@ -464,8 +465,7 @@ class Tools(Case):
         self.assertIn("2 of 2 values read", said)
         self.assertIn("Nothing is noted as still stuck", said)
         self.link.stop()
-        with open(self.link.log_path, encoding="utf-8") as f:
-            self.assertIn("solved by: Connection via HUB", f.read())
+        self.assertIn("solved by: Connection via HUB", locked.read_text(self.link.log_path))
 
     @unittest.skipUnless(made.NODE, "Node.js is not installed")
     def sent(self, data, **more):
@@ -522,8 +522,7 @@ class Tools(Case):
         body = "POST /in?token=LEAK1 HTTP/1.1\nAuthorization: Bearer LEAK2\nX-Api-Key: LEAK3\nContent-Type: application/json\n\n" + self.sent({"V": 1}, password="LEAK4 x", api_key=555123)
         text, failed = self.ask("check_sent_data", message=body)
         self.assertFalse(failed, text)
-        with open(self.link.log_path, encoding="utf-8") as f:
-            log = f.read()
+        log = locked.read_text(self.link.log_path)
         for never in ("LEAK", "555123"):
             self.assertNotIn(never, log + text + "".join(seen))
         self.assertIn("application/json", log)
@@ -543,8 +542,7 @@ class Tools(Case):
     def test_the_log_has_what_went_out(self):
         text = self.ask("overview")[0]
         self.link.stop()
-        with open(self.link.log_path, encoding="utf-8") as f:
-            log = f.read()
+        log = locked.read_text(self.link.log_path)
         self.assertIn("asks: overview", log)
         self.assertIn(text, log)
         self.assertIn("off", log.splitlines()[-2])
@@ -556,8 +554,7 @@ class Link(Case):
         self.assertEqual(pc.ask("overview", {}, path=path), (pc.OFF, True))
         self.link.start(cn.Mask())
         self.assertFalse(pc.ask("overview", {}, path=path)[1])
-        with open(path) as f:
-            k = json.load(f)
+        k = json.loads(locked.read_text(path))
         bad = os.path.join(self.folder, "bad.json")
         with open(bad, "w") as f:
             json.dump({**k, "key": "x"}, f)
@@ -613,8 +610,7 @@ class Link(Case):
         got = talk({"id": 5, "method": "tools/call", "params": {"name": "write_plc", "arguments": {}}}, {"id": 6, "method": "resources/list"}, {"id": 7, "method": "tools/list", "params": meta},
                    {"id": 8, "method": "ping"}, {"id": 9, "method": "tools/list", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "1900-01-01"}}}, answers=5)
         self.assertEqual((got[5]["code"], got[6]["code"], got[7]["resultType"], got[8], got[9]["code"]), (-32602, -32601, "complete", {}, -32022))
-        with open(self.link.log_path, encoding="utf-8") as f:
-            self.assertIn("Made-up AI asks: overview", f.read())
+        self.assertIn("Made-up AI asks: overview", locked.read_text(self.link.log_path))
         p.stdin.close()
         self.assertEqual(p.wait(10), 0)
 

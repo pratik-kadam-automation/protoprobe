@@ -7,6 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
+import locked
 import conn_report as cr
 
 
@@ -19,8 +20,7 @@ class Report(unittest.TestCase):
     def rows(self):
         out = []
         for path in glob.glob(os.path.join(self.dir.name, "reports", "*.csv")):
-            with open(path, encoding="utf-8-sig", newline="") as f:
-                out += list(csv.DictReader(f))
+            out += list(csv.DictReader(locked.read_text(path).splitlines()))
         return out
 
     def test_nothing_is_written_until_started(self):

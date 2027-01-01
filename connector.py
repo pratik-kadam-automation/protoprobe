@@ -24,6 +24,7 @@ import device_registers
 import sample_record
 import console
 import find_plc
+import locked
 import logic_replay
 import modbus_scan
 import plc_software
@@ -742,8 +743,7 @@ class Connector:
         self.key = secrets.token_hex(24)
         self._write(f"AI connector on, {time.strftime('%d %b %Y %H:%M:%S')}. Below is exactly what was asked and what went out.\n")
         os.makedirs(os.path.dirname(self.key_path), exist_ok=True)
-        with open(os.open(self.key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-            json.dump({"port": sock.getsockname()[1], "key": self.key}, f)
+        locked.write_text(self.key_path, json.dumps({"port": sock.getsockname()[1], "key": self.key}))
         self.sock = sock
         threading.Thread(target=self._listen, args=(sock,), daemon=True).start()
 
@@ -766,8 +766,7 @@ class Connector:
         self.cancel.set()
 
     def _write(self, text):
-        with open(self.log_path, "a", encoding="utf-8") as f:
-            f.write(text + "\n")
+        locked.append(self.log_path, text + "\n")
 
     def _listen(self, sock):
         while self.sock is sock:

@@ -78,6 +78,18 @@ class Licence(unittest.TestCase):
         self.assertTrue(self.lic(key="").status()["admin"])
 
     @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def test_the_days_left_go_down_while_the_app_stays_open(self):
+        shown, later = [], []
+
+        class Root:
+            show_evaluation = staticmethod(shown.append)
+            after = staticmethod(lambda _ms, work: later.append(work))
+        lic = self.lic()
+        for hours in (0, 23, 2, 24 * 20):
+            self.now += hours * 3600
+            (later.pop() if later else lambda: al._mark(Root, lic))()
+        self.assertEqual([t.split(": ")[1] for t in shown], ["15 day(s) left", "15 day(s) left", "14 day(s) left", "0 day(s) left"])
+
     def test_windows_accepts_leaving_a_window_out_of_captures(self):
         import ctypes
         import gc

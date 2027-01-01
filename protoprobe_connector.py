@@ -8,6 +8,7 @@ import sys
 import threading
 
 import connector_tools as ct
+import locked
 
 HANDSHAKE = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")      # versions that begin with initialize
 MODERN = "2026-07-28"                                                   # no handshake: every message says its version
@@ -27,8 +28,7 @@ def key_file(env=None):
 def ask(tool, args, client="", path=None, hold=None):
     """(text, failed) from the open ProtoProbe. hold(socket): closing that socket stops the question."""
     try:
-        with open(path or key_file(), encoding="utf-8") as f:
-            k = json.load(f)
+        k = json.loads(locked.read_text(path or key_file()))
         s = socket.create_connection(("127.0.0.1", int(k["port"])), timeout=3)
     except (OSError, ValueError, KeyError, TypeError):
         return OFF, True

@@ -6,6 +6,8 @@ It must never stop the app: a missing, unreadable or newer file just means "defa
 import json
 import os
 
+import locked
+
 SCHEMA = 1
 DEFAULTS = {"tour_done": False, "palette": "", "update_check": True, "last_update_check": 0.0, "update_available": "", "support_url": "", "find_options": {}, "scan_favourites": [], "scan_colours": {}, "opacity": 1.0, "font_family": "", "standard_flow": "", "send_reports": False}
 
@@ -17,8 +19,7 @@ def path_for(workspace_file):
 def load(path):
     data = dict(DEFAULTS)
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            raw = json.load(f)
+        raw = json.loads(locked.read_text(path))
         if isinstance(raw, dict) and raw.get("schema", 0) <= SCHEMA:
             for key, default in DEFAULTS.items():
                 if isinstance(raw.get(key), type(default)):         # the right kind of value only (a damaged file never breaks the app)
@@ -32,10 +33,7 @@ def save(path, data):
     """True if written. Never raises."""
     try:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"schema": SCHEMA, **{k: (data.get(k, v) if isinstance(data.get(k, v), type(v)) else v) for k, v in DEFAULTS.items()}}, f, indent=2)
-        os.replace(tmp, path)
+        locked.write_text(path, json.dumps({"schema": SCHEMA, **{k: (data.get(k, v) if isinstance(data.get(k, v), type(v)) else v) for k, v in DEFAULTS.items()}}, indent=2))
         return True
     except OSError:
         return False
