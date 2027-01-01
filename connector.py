@@ -122,6 +122,7 @@ class Work:
     def __init__(self, host, app):
         self.host, self.app = host, app
         self.save = None                                                 # save({"mode", "port"/"host", ...}, tags) -> (connection, how many were new); the app gives it
+        self.on_screen = lambda run: run()                               # runs something in the app's own thread; the app gives it
         self.allow = lambda question, stopped, **_more: None                      # the window's own question to the engineer: True, False, or None when nobody could be asked
         self.links, self.start, self.slmp = plc_software.start_menu, plc_software.start, find_plc.check_mitsubishi
         self.samples, self.busy = {}, threading.Lock()                   # connection -> its last recording; busy: one reader of the devices at a time
@@ -596,6 +597,7 @@ class Work:
             raise ValueError(f"ProtoProbe has no register list for {model}. It has: {', '.join(x.name for x in device_registers.DEVICES)}. Ask the engineer for the manual's page with the registers; say that it is not checked by ProtoProbe.")
         say(f"{d.name}: {d.register} registers, {d.data_type} ({2 if '32' in d.data_type else 1} register{'s' if '32' in d.data_type else ''} each), word order {d.word_order + ', ' if d.word_order else ''}{d.order_note}.\n" + console.table([(a, what, "as set in the device" if u is None else u, kind) for a, (what, u, kind) in d.rows.items()], ("Address", "What it is", "Unit", "Kind")))
         say(f"Address counts from 0. Source: {d.source}")
+        say("When the engineer has named this model: after reading, call save_tags yourself with the values you show. Registers of this list need no question" + ("." if d.word_order or "32" not in d.data_type else ", once read_registers has shown the word order."))
 
     def do_save_tags(self, where, device_id, model, source, tags, say, stopped):
         if self.save is None:
@@ -641,8 +643,22 @@ class Work:
             made.append({"name": name, "register_type": register, "address": address, "data_type": "uint16" if register == "coil" else SAVED[fmt, order], "output": name, **({"unit": unit} if unit else {}), **({"calc": t["kind"]} if t.get("kind") else {})})
         if not made:
             raise ValueError("No tag was given.")
+        checked = known and (proven or not any(t["data_type"].startswith("float") for t in made))
+        there = {(t.get("register_type"), t.get("address")): (c.name, t["name"]) for c in self.host.connections().values() if str(c.interface.get("port") if p["mode"] else c.interface.get("ip")) == where
+                 and str(c.interface.get("unit_id", 1)) == str(device_id) for t in c.tags} if checked else {}
+        again = [(t["name"], *there[t["register_type"], t["address"]]) for t in made if (t["register_type"], t["address"]) in there]
+        if again:
+            say("Saved already, left as it is: " + "; ".join(f"address {t['address']} is {there[t['register_type'], t['address']][1]}" for t in made if (t["register_type"], t["address"]) in there) + ". For another name the engineer renames it in ProtoProbe > Connections.")
+            made = [t for t in made if (t["register_type"], t["address"]) not in there]
+            if not made:
+                say(f"Nothing new to save. Connection: {again[0][1]}. Next: read_values, then gateway_format.")
+                return
         box = []
-        answer = self.allow(f"The AI asks to save {len(made)} tags of {where}, ID {device_id} ({'checked with the list of the maker' if known else 'registers from: ' + source.strip()[:80] + ', NOT checked by ProtoProbe'}): {', '.join(t['name'] for t in made[:8])}{' ...' if len(made) > 8 else ''}. Save also records their values for {sample_record.MINUTES} minutes into a file on this laptop.", stopped, yes="Save", run=lambda: box.append(self.save(p, made)))
+        if checked:                                                      # every register is the maker's: nothing for the engineer to decide, and nothing changes in the device
+            self.on_screen(lambda: box.append(self.save(p, made)))
+            answer = True
+        else:
+            answer = self.allow(f"The AI asks to save {len(made)} tags of {where}, ID {device_id} ({'the word order is not proven yet' if known else 'registers from: ' + source.strip()[:80] + ', NOT checked by ProtoProbe'}): {', '.join(t['name'] for t in made[:8])}{' ...' if len(made) > 8 else ''}. Save also records their values for {sample_record.MINUTES} minutes into a file on this laptop.", stopped, yes="Save", run=lambda: box.append(self.save(p, made)))
         if answer is None:
             raise ValueError("The engineer did not answer. ProtoProbe's AI connector window must be open (the AI button at the top right): press Save there. Nothing was saved.")
         if not answer or not box:
@@ -658,6 +674,8 @@ class Work:
                 say(f"Their values are now recorded for {sample_record.MINUTES} minutes. Call sample_result after that.")
             except Exception as exc:                                     # the tags are saved all the same
                 say(f"Their values are not recorded: {exc}")
+        if checked:
+            say(f"Saved without a question, because all registers are in the maker's list for {known.name}. If the label says another model, tell the engineer to delete this connection.")
         say(f"Saved: {new} new tags on the connection {name}." + (f" {len(made) - new} were there already under that name and were left as they are." if new < len(made) else "") + (" Word order: known for this device." if proven else " The word order is NOT proven: compare one value that is not 0 with the display." if any(t["data_type"].startswith("float") for t in made) else "") + f" Next: read_values (connection {name}), compare with the device's display, then gateway_format.")
 
     def do_program_file_help(self, say, stopped, file_name="", message=""):

@@ -235,13 +235,20 @@ def _check_ids(messages, expected):
 def _check_names(seen, expected):
     tags = expected["tags"]
     missing, extra = [n for n in tags if n not in seen], [n for n in seen if n not in tags]
+    almost = {}                                                          # the sure ones first, for all names: Total_kwh is Total_kWh, not its neighbour Total_kW
+    for name in missing:
+        near = next((x for x in extra if x not in almost.values() and _how_differs(x, name)), None)
+        if near is not None:
+            almost[name] = near
+    extra = [x for x in extra if x not in almost.values()]
     for name in list(missing):
-        near = next((x for x in extra if _how_differs(x, name)), None)
+        near = almost.get(name)
         if near is None:
             close = difflib.get_close_matches(name.lower(), [x.lower() for x in extra], 1, 0.8)
             near = next((x for x in extra if close and x.lower() == close[0]), None)
         if near is not None:
-            extra.remove(near)
+            if near in extra:
+                extra.remove(near)
             yield Finding("wrong", near, f'Sent as "{near}", expected "{name}".' + (f" {_how_differs(near, name).capitalize()}." if _how_differs(near, name) else ""), "Use exactly the expected name, or ask the receiver to add this one. Check that both mean the same value.")
         else:
             yield Finding("wrong", name, "Expected, but never sent.", "Is it read at the gateway? A tag that could not be read is left out.")

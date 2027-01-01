@@ -15,7 +15,7 @@ import themes
 
 APPS = {  # name: (form of the lines, where they go)
     "Claude Desktop": ("json", "Settings > Developer > Edit Config, paste it into the file (keep other entries under mcpServers), save, and start Claude again."),
-    "ChatGPT desktop app": ("toml", "paste it at the end of the file .codex\\config.toml in your user folder, save, and start ChatGPT again. Or Settings > MCP servers > Add server > STDIO with the same command. Then use Codex inside that app: its plain Chat, and ChatGPT in the browser, cannot do this."),
+    "ChatGPT desktop app": ("toml", "paste it at the end of the file .codex\\config.toml in your user folder, save, and start ChatGPT again. Or Settings > MCP servers > Add server > STDIO with the same command. Then use Work or Codex inside that app: its plain Chat, and ChatGPT in the browser, cannot do this."),
     "Gemini CLI": ("json", "paste it into the file .gemini\\settings.json in your user folder (keep other entries), save, and start it again. The Gemini app (Customise > Connectors > Custom) takes only an https address, so it cannot do this."),
     "Another application": ("json", "Add a local MCP server (STDIO) with this command. An AI that only takes web addresses cannot use it."),
 }
@@ -47,7 +47,7 @@ class ConnectorWindow(tk.Toplevel):
         setup.pack(side="right", padx=6)
         ttk.Button(row, text="Report a problem", command=app.send_diagnostics).pack(side="right")
         ttk.Label(self, wraplength=860, justify="left", foreground=themes.colour("muted"), text=(
-            "Your own AI can then search the network, find out why a PLC does not connect, look for tags and read values. It cannot write to a PLC or change a setting. It opens PLC software or saves tags only after you press the button here. "
+            "Your own AI can then search the network, find out why a PLC does not connect, look for tags and read values. It cannot write to a PLC or change a setting. It opens PLC software only after you press the button here. Tags that match the maker's register list are saved in ProtoProbe by themselves; for others it asks here. "
             "PLC programs, Node-RED code and captures stay in ProtoProbe: only findings go out. Tag names, comments and values do go to the company of that AI, so the client should agree. "
             "An AI that can open files on this laptop by itself can still read them without ProtoProbe.")).pack(anchor="w", **pad)
         row = ttk.Frame(self)

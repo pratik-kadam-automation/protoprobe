@@ -35,6 +35,13 @@ class Checks(unittest.TestCase):
     def run_(self, messages, want="pack", **kw):
         return sc.check(messages, self.want if want == "pack" else want, now=1_700_010_000, **kw)
 
+    def test_kwh_is_not_taken_for_kw(self):
+        tag = {"type": "", "unit": "", "min": None, "max": None}
+        found = self.run_(sc.parse('{"data": {"Total_kwh": 0}}'), {"ids": {}, "tags": {"Total_kW": tag, "Total_kWh": tag}})
+        text = [f.text for f in found]
+        self.assertIn('Sent as "Total_kwh", expected "Total_kWh". Only capitals, spaces or - _ differ.', text)
+        self.assertEqual([f.tag for f in found if "never sent" in f.text], ["Total_kW"])
+
     def test_a_lone_error_word_is_wrong_and_a_recipe_is_not(self):
         for text, level in (("error", "wrong"), ("NaN", "wrong"), ("Recipe 7B", "ok")):
             found = self.run_(sc.parse(json.dumps({"data": {"X": text}})), None)

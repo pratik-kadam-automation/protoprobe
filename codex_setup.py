@@ -33,7 +33,7 @@ def set_up(entry, path=""):
         return False, f"ChatGPT's settings file has a mistake in it, so nothing was changed: {exc}. Use Other AI > ChatGPT desktop app to copy the lines yourself."
     own = wanted["mcp_servers"]["protoprobe"]
     if before.get("mcp_servers", {}).get("protoprobe") == own:
-        return True, "ChatGPT is already set up on this laptop. Press Switch on here, then start a new chat in Codex inside the ChatGPT app. Its plain Chat does not reach this laptop."
+        return True, "ChatGPT is already set up on this laptop. Press Switch on here, then start a new chat in Work or Codex inside the ChatGPT app. Its plain Chat does not reach this laptop."
     end = "\r\n" if "\r\n" in old else "\n"
     rest = ENTRY.sub("", old.replace("\r\n", "\n")).rstrip("\n")
     new = (rest + "\n\n" if rest else "") + entry.strip() + "\n"
@@ -50,4 +50,4 @@ def set_up(entry, path=""):
     with open(path + ".new", "w", encoding="utf-8", newline="") as f:
         f.write(new.replace("\n", end))
     os.replace(path + ".new", path)
-    return True, "ChatGPT is set up, needed once per laptop. Close ChatGPT completely and start it again, press Switch on here, then start a new chat in Codex inside that app. Its plain Chat does not reach this laptop." + (f" The old settings are kept as {os.path.basename(kept)}." if kept else "")
+    return True, "ChatGPT is set up, needed once per laptop. Close ChatGPT completely and start it again, press Switch on here, then start a new chat in Work or Codex inside that app. Its plain Chat does not reach this laptop." + (f" The old settings are kept as {os.path.basename(kept)}." if kept else "")

@@ -5351,6 +5351,30 @@ class App(tk.Tk):
                         "flow": self.connector_flow, "sent": {"messages": self.screens["send_check"].last, "expected": self.screens["send_check"].expected}}
             self.connector = connector.Connector(connector.Work(host, now), connector.KEY_FILE(), os.path.join(os.path.dirname(workspace.default_path()), "logs"))
             self.connector.work.save = self.add_modbus_tags
+            jobs = queue.Queue()
+
+            def on_screen(run):
+                """From the connector's thread: run it in the window's thread and wait, also while the AI window is closed."""
+                job = {"run": run, "taken": threading.Lock(), "done": threading.Event(), "error": None}
+                jobs.put(job)
+                if not job["done"].wait(15) and job["taken"].acquire(blocking=False):
+                    raise ValueError("ProtoProbe's window is busy, for example with an open question. Nothing was saved. Try again.")
+                job["done"].wait(30)
+                if job["error"]:
+                    raise job["error"]
+
+            def pump():
+                while not jobs.empty():
+                    job = jobs.get_nowait()
+                    if job["taken"].acquire(blocking=False):
+                        try:
+                            job["run"]()
+                        except Exception as exc:
+                            job["error"] = exc
+                        job["done"].set()
+                self.after(150, pump)
+            self.connector.work.on_screen = on_screen
+            pump()
         return self.connector
 
     def show_connector_state(self):

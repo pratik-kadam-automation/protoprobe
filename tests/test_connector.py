@@ -146,7 +146,7 @@ class SetUpChatGPT(unittest.TestCase):
         with open(os.path.join(os.path.dirname(path), kept[0]), encoding="utf-8", newline="") as f:
             self.assertEqual(f.read(), old)
         self.assertIn("already", codex_setup.set_up(self.ENTRY, path)[1])
-        self.assertIn("in Codex", text)                                  # its plain Chat does not start a program on this laptop
+        self.assertIn("in Work or Codex", text)                                  # its plain Chat does not start a program on this laptop
 
     def test_nothing_is_changed_when_it_is_not_sure(self):
         for old in ('mcp_servers = {protoprobe = {command = "k"}}\n', "a = \n"):
@@ -386,19 +386,33 @@ class Tools(Case):
         self.assertIn("48 is PF1", text)
         self.assertIn("42 = Total kW", text)
         self.assertFalse(kept)
+        work.allow = lambda *_a, **_k: self.fail("a checked list needs no question")
         text, failed = call(good)
         self.assertFalse(failed, text)
+        self.assertIn("Saved without a question", text)
         self.assertRegex(text, r"Total_kWh +58 +kWh")
         self.assertIn("now recorded for 10 minutes", text)
         self.assertEqual([t["name"] for t in work.samples["modbus_COM5"].tags], ["Voltage_L1_N", "Total_kWh"])
         self.assertEqual(kept[0][0]["baud"], 9600)
         self.assertEqual([t["data_type"] for t in kept[0][1]], ["float32_le", "float32_le"])
+        text = call([{**good[0], "name": "V_phase_1"}])[0]                        # the same register under another name
+        self.assertIn("address 0 is Voltage_L1_N", text)
+        self.assertIn("Nothing new to save", text)
+        self.assertEqual(len(kept), 1)
         text, failed = self.ask("gateway_format", connection="modbus_COM5", deployment_id="D1", gateway_id="G1")
         self.assertFalse(failed, text)
         body = json.loads(text[text.index("{"):text.index("}\n}") + 3])
         self.assertEqual(body, {"deployment_id": "D1", "gateway_id": "G1", "data": {"Voltage_L1_N": 230.5, "Total_kWh": 12.0}})
         self.assertRegex(text, r"Total_kWh +1 +04 +58 +Float32 +CDAB +kWh +cumulative")
         self.assertIn('"machine_id": "M1"', self.ask("gateway_format", machine_id="M1")[0])
+
+    def test_a_known_model_without_a_proven_word_order_still_asks(self):
+        work, asked = self.link.work, []
+        work.save, work.allow = lambda p, tags: self.fail("saved"), lambda q, stopped, yes="", run=None: asked.append(q) or False
+        self.host.device = ("COM5", 1, 9600, "N")
+        text, failed = self.ask("save_tags", where="COM5", device_id=1, model="PM2230", source="list", tags=[{"name": "Frequency", "register": "holding", "address": 3109, "data_type": "float32", "word_order": "ABCD", "unit": "Hz"}])
+        self.assertTrue(failed)
+        self.assertIn("word order is not proven", asked[0])
 
     def test_register_lists_come_from_the_manual(self):
         text, failed = self.ask("known_registers", model="selec mfm384-c")
