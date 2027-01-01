@@ -10,6 +10,7 @@ from tkinter import filedialog, ttk
 import log_chart
 import log_data as ld
 import logbook as lb
+import picture
 import themes
 import ui_style
 
@@ -42,7 +43,11 @@ class LogLabScreen(ttk.Frame):
                                    ("Logbook / OEE", self.with_book, self.toggle_book)):
             ttk.Checkbutton(bar, text=text, variable=var, command=command).pack(side="left", padx=(0, 6))
         ttk.Button(bar, text="Clear", command=self.clear).pack(side="right")
-        self.save_btn = ttk.Button(bar, text="Save marks...", command=self.save_marks, state="disabled")
+        self.save_btn = ttk.Menubutton(bar, text="Save")
+        self.save_menu = tk.Menu(self.save_btn, tearoff=False)
+        self.save_menu.add_command(label="Picture of the chart...", command=self.save_picture)
+        self.save_menu.add_command(label="Marks...", command=self.save_marks, state="disabled")
+        self.save_btn.configure(menu=self.save_menu)
         self.save_btn.pack(side="right", padx=6)
 
         self.info = ttk.Label(self, text="", foreground=themes.colour("fg"), justify="left")
@@ -299,7 +304,7 @@ class LogLabScreen(ttk.Frame):
     def _view_changed(self):
         if self.live and self.with_book.get() and self._oee_later is None:
             self._oee_later = self.after(1000, self.show_oee)
-        self.save_btn.configure(state="normal" if self.chart.marks else "disabled")
+        self.save_menu.entryconfigure("Marks...", state="normal" if self.chart.marks else "disabled")
         if self.live:
             self._note_follow()
         if self.with_scatter.get() and self._scatter_later is None:
@@ -322,6 +327,22 @@ class LogLabScreen(ttk.Frame):
                     got = self.chart.reading(t)
                     w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)), label] + ["" if got[n] is None else got[n] for n in names])
             self.status.configure(text=f"{len(self.chart.marks)} marks saved: {os.path.basename(path)}")
+        except OSError as exc:
+            self.status.configure(text=str(exc))
+
+    def save_picture(self, path=None):
+        """The chart, the open side panel and the A / B line below it, as they are on screen."""
+        if not self.chart.signals:
+            self.status.configure(text="Open a log first.")
+            return
+        path = path or filedialog.asksaveasfilename(parent=self, defaultextension=".png", initialfile=time.strftime("chart-%Y%m%d-%H%M.png"), filetypes=[("Picture", "*.png")])
+        if not path:
+            return
+        self.update()                                                       # the save window is gone before the picture is taken
+        sides = [s for s in (self.right, self.batch_side, self.limit_side, self.book_side) if s.winfo_ismapped()]
+        try:
+            picture.save([[self.chart, *sides], [self.info] if self.info.cget("text") else []], path)          # not one rectangle: the signal list stays out
+            self.status.configure(text=f"Picture saved: {os.path.basename(path)}")
         except OSError as exc:
             self.status.configure(text=str(exc))
 

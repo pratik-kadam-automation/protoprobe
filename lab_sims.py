@@ -38,9 +38,12 @@ MC_TAGS = [
     ("Sim_PartCount", "D", 2, "uint16"),
     ("Sim_Flow", "D", 4, "float32_le"),
     ("Sim_Running", "M", 0, "uint16"),
+    ("Sim_Sensor", "X", "20", "bit"),            # octal, as on an FX5U: input number 16
+    ("Sim_Counter", "CN", 0, "uint16"),
 ]
 
-_MC_DEVICES = {0xA8: "D", 0x90: "M", 0xAF: "R", 0xB4: "W"}
+_MC_DEVICES = {0xA8: "D", 0x90: "M", 0xAF: "R", 0xB4: "W", 0x9C: "X", 0x9D: "Y", 0xC2: "TN", 0xC1: "TS", 0xC0: "TC", 0xC5: "CN", 0xC4: "CS", 0xC3: "CC"}
+_MC_BITS = ("M", "X", "Y", "TS", "TC", "CS", "CC")
 _MC_BAD_COMMAND, _MC_BAD_POINTS, _MC_BAD_DEVICE = 0xC059, 0xC051, 0xC05B
 
 
@@ -79,7 +82,7 @@ class _Stand:
 # ---- Mitsubishi ------------------------------------------------------------------------------------------------------------------
 
 class McStandIn(_Stand):
-    """SLMP 3E binary on one port number, TCP and UDP. Answers batch read in word units (command 0401, subcommand 0000) only."""
+    """SLMP 3E binary on one port number, TCP and UDP. Answers batch read (command 0401) in word units and, for on/off devices, in bit units."""
     def __init__(self, port=MC_PORT, clock=time.time):
         super().__init__(port, clock)
         self.tcp = self.udp = None
@@ -129,9 +132,16 @@ class McStandIn(_Stand):
             table = {0: speed, 1: temp & 0xFFFF, 2: count_value & 0xFFFF, 3: (count_value >> 16) & 0xFFFF, 4: flo, 5: fhi}
         elif device == "M":
             table = {0: 1 if running else 0}                         # word read of M0: bit 0 is M0
+        elif device in ("TN", "CN"):
+            table = {0: count_value & 0xFFFF}
         else:
             table = {}
         return [table.get(start + i, 0) for i in range(count)]
+
+    def bits(self, device, start, count):
+        """X16 (written X20 on an FX5U), and number 0 of the others, follow the machine running."""
+        on = 1 if self.current()[4] else 0
+        return [on if start + i == (16 if device == "X" else 0) else 0 for i in range(count)]
 
     def answer(self, frame):
         """One 3E request -> the reply bytes, or None to stay silent (not a 3E request, or the scenario is offline)."""
@@ -140,16 +150,20 @@ class McStandIn(_Stand):
         self.requests += 1
         command, sub = struct.unpack("<HH", frame[11:15])
         data = b""
-        if command != 0x0401 or sub != 0x0000 or len(frame) < 21:
+        if command != 0x0401 or sub not in (0, 1) or len(frame) < 21:
             end = _MC_BAD_COMMAND                                    # writes (1401), bit reads, remote run/stop ...
         else:
             start = int.from_bytes(frame[15:18], "little")
             device = _MC_DEVICES.get(frame[18])
             count = int.from_bytes(frame[19:21], "little")
-            if device is None:
+            if device is None or (sub == 1 and device not in _MC_BITS):
                 end = _MC_BAD_DEVICE
             elif not 1 <= count <= 960:
                 end = _MC_BAD_POINTS
+            elif sub == 1:                                               # two points in a byte, the first in the high half
+                end = 0
+                points = self.bits(device, start, count) + [0]
+                data = bytes(points[i] << 4 | points[i + 1] for i in range(0, count, 2))
             else:
                 end = 0
                 data = b"".join(struct.pack("<H", w) for w in self.words(device, start, count))
@@ -297,4 +311,4 @@ def connection_spec(kind, port):
         return "s7comm", "S7_1200", interface, tags
     tags = [{"name": n, "device_code": dev, "device_number": num, "data_type": dt, "multiplier": 1.0, "offset": 0.0, "mqtt_key": n}
             for n, dev, num, dt in MC_TAGS]
-    return "mc_protocol_3e", "FX5U_TCP", {"ip": "127.0.0.1", "port": port, "transport": "tcp"}, tags
+    return "mc_protocol_3e", "FX5U_TCP", {"ip": "127.0.0.1", "port": port, "transport": "tcp", "xy_numbers": "octal"}, tags

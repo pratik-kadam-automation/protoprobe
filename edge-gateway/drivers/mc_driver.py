@@ -37,7 +37,34 @@ DEVICE_CODES = {
     "M": 0x90,   # Internal relay (bit device -- word-read path not used here)
     "R": 0xAF,   # File register
     "W": 0xB4,   # Link register
+    "X": 0x9C, "Y": 0x9D,                  # inputs and outputs (bits)
+    "TN": 0xC2, "TS": 0xC1, "TC": 0xC0,    # timer: current value (word), contact (bit), coil (bit)
+    "CN": 0xC5, "CS": 0xC4, "CC": 0xC3,    # counter: the same three
 }
+BIT_ONLY = ("X", "Y", "TS", "TC", "CS", "CC")       # read one by one, in bit units
+BIT_DEVICES = BIT_ONLY + ("M",)                     # M can also be read 16 at a time, as a word
+XY_BASES = {"octal": 8, "hex": 16}
+
+
+def device_number(code, written, xy_numbers=None):
+    """The number the PLC wants for a device as it is written in GX Works. X and Y are written in octal on FX and in hexadecimal on Q / L / iQ-R:
+    the same X20 is another input, so it is never guessed. All other devices are typed in decimal here (W too)."""
+    if code not in ("X", "Y"):
+        return int(written)
+    base = XY_BASES.get(str(xy_numbers or "").strip().lower())
+    if base is None:
+        raise ValueError(f"how {code} numbers are written is not set: edit the connection and choose octal (FX5U) or hex (Q, L, iQ-R) at X / Y numbers")
+    try:
+        return int(str(written).strip(), base)
+    except ValueError:
+        raise ValueError(f"{code}{written} is not a valid {'octal (digits 0 to 7)' if base == 8 else 'hexadecimal'} number") from None
+
+
+def written_number(code, number, xy_numbers=None):
+    """The reverse of device_number: how GX Works writes it."""
+    if code not in ("X", "Y"):
+        return number
+    return format(number, "o" if XY_BASES[str(xy_numbers).strip().lower()] == 8 else "X")
 
 
 class _UdpEndpoint(asyncio.DatagramProtocol):
@@ -102,11 +129,14 @@ class MCProtocolDriver(BaseDriver):
         results = {}
         for tag in self.config["tags"]:
             try:
-                words_needed = 2 if "32" in tag["data_type"] else 1
-                raw_words = await self._read_words(
-                    tag["device_code"], tag["device_number"], words_needed
-                )
-                raw = self.decode_value(raw_words, tag["data_type"])
+                code = tag["device_code"]
+                number = device_number(code, tag["device_number"], self.config["interface"].get("xy_numbers"))
+                if tag["data_type"] == "bit":
+                    raw = await self._read_bit(code, number)
+                elif code in BIT_ONLY:
+                    raise ValueError(f"{code} is an on/off device: choose data type bit")
+                else:
+                    raw = self.decode_value(await self._read_words(code, number, 2 if "32" in tag["data_type"] else 1), tag["data_type"])
                 scaled = self.apply_scaling(
                     raw, tag.get("multiplier", 1.0), tag.get("offset", 0.0)
                 )
@@ -152,8 +182,20 @@ class MCProtocolDriver(BaseDriver):
             return reply[9:9 + data_len]
         raise asyncio.TimeoutError()
 
+    async def _read_bit(self, code: str, number: int) -> int:
+        """One point in bit units: the answer is one byte, the point in its high half (0x10 = on)."""
+        if code not in BIT_DEVICES:
+            raise ValueError(f"{code} is a number, not an on/off device: choose int16 or another number type")
+        payload = await self._read(self._build_read_frame(code, number, 1, bits=True))
+        if not payload:
+            raise MCProtocolError("the reply holds no value")
+        return payload[0] >> 4 & 1
+
     async def _read_words(self, device_code: str, device_number: int, count: int):
-        frame = self._build_read_frame(device_code, device_number, count)
+        payload = await self._read(self._build_read_frame(device_code, device_number, count))
+        return [int.from_bytes(payload[i:i + 2], "little") for i in range(0, len(payload), 2)]
+
+    async def _read(self, frame: bytes) -> bytes:
         if self._transport_kind() == "udp":
             body = await self._exchange_udp(frame)
         else:
@@ -162,15 +204,10 @@ class MCProtocolDriver(BaseDriver):
         end_code = int.from_bytes(body[0:2], "little")
         if end_code != 0:
             raise MCProtocolError(f"MC protocol end code error: 0x{end_code:04X}")
-
-        payload = body[2:]
-        words = []
-        for i in range(0, len(payload), 2):
-            words.append(int.from_bytes(payload[i:i + 2], "little"))
-        return words
+        return body[2:]
 
     @staticmethod
-    def _build_read_frame(device_code: str, device_number: int, count: int) -> bytes:
+    def _build_read_frame(device_code: str, device_number: int, count: int, bits: bool = False) -> bytes:
         if device_code not in DEVICE_CODES:
             raise ValueError(f"Unsupported MC device code: {device_code}")
 
@@ -181,7 +218,7 @@ class MCProtocolDriver(BaseDriver):
         module_station = b"\x00"
 
         command = b"\x01\x04"            # batch read
-        subcommand = b"\x00\x00"         # word units, binary
+        subcommand = b"\x01\x00" if bits else b"\x00\x00"         # bit units / word units, binary
 
         device_addr = device_number.to_bytes(3, "little")
         device_code_byte = bytes([DEVICE_CODES[device_code]])

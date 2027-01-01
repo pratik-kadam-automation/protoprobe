@@ -47,6 +47,7 @@ def resource_path(relative_path: str) -> str:
 sys.path.insert(0, resource_path("edge-gateway"))
 from drivers.modbus_driver import ModbusDriver
 from drivers.s7_driver import S7Driver
+from drivers import mc_driver
 from drivers.mc_driver import MCProtocolDriver
 from drivers.opcua_driver import OPCUADriver
 from drivers.bacnet_driver import BACnetDriver
@@ -150,7 +151,7 @@ INTERFACE_FIELDS = {
     "modbus_rtu": [("port", "COM3"), ("baudrate", "9600"), ("parity", "N"),
                    ("stopbits", "1"), ("bytesize", "8"), ("unit_id", "1")],
     "s7comm": [("ip", "192.168.1.50"), ("rack", "0"), ("slot", "1")],
-    "mc_protocol_3e": [("ip", "192.168.3.250"), ("port", "5010"), ("transport", "tcp")],
+    "mc_protocol_3e": [("ip", "192.168.3.250"), ("port", "5010"), ("transport", "tcp"), ("xy_numbers", "not set")],
     "opcua": [("endpoint", "opc.tcp://192.168.1.70:4840")],
     "bacnet_ip": [("local_ip", "192.168.1.10"), ("device_instance", "260001"), ("device_ip", "192.168.1.20"),
                   ("remote_device_instance", "0"), ("device_port", "47808")],
@@ -171,8 +172,7 @@ FIELD_OPTIONS = {
         "hint": "int16/uint16 = signed/unsigned 16-bit whole number. int32/uint32 = "
                 "32-bit whole number. float32 = decimal value (_be/_le = byte order -- "
                 "try _be first, switch to _le if the number looks wildly wrong). "
-                "bit = a single on/off value (S7 only, used with Bit offset below) -- "
-                "typical for I/Q/M areas.",
+                "bit = a single on/off value (Siemens I/Q/M with Bit offset below; Mitsubishi X, Y, M, TS, CS).",
     },
     "area": {
         "options": ["DB", "I", "Q", "M"],
@@ -188,9 +188,10 @@ FIELD_OPTIONS = {
                 "registers. coil = single on/off bit.",
     },
     "device_code": {
-        "options": ["D", "M", "R", "W"],
-        "hint": "D = Data register (most common). M = internal relay/bit. "
-                "R = file register. W = link register.",
+        "options": ["D", "M", "R", "W", "X", "Y", "TN", "TS", "TC", "CN", "CS", "CC"],
+        "hint": "D = data register. M = relay. R = file register. W = link register (type its number in decimal: W1F is 31). "
+                "X = input, Y = output: type the number as in GX Works, data type bit. "
+                "TN / CN = timer / counter value. TS / CS = its contact, TC / CC = its coil: data type bit.",
     },
     "object_type": {
         "options": ["analogInput", "analogOutput", "analogValue", "binaryInput",
@@ -1956,7 +1957,7 @@ class ConnectionsScreen(ttk.Frame):
         def tag_dialog(existing_tag):
             twin = tk.Toplevel(win)
             twin.title("Edit Tag" if existing_tag else "Add Tag")
-            twin.geometry("440x380")
+            twin.geometry("440x440")
             twin.grab_set()
 
             ttk.Label(twin, text="Name").pack(anchor="w", padx=8, pady=(8, 0))
@@ -2793,7 +2794,7 @@ class ConnectionsScreen(ttk.Frame):
             row.pack(side="left", padx=8)
             ttk.Label(row, text=label).pack()
             if label == "device_code":
-                e = ttk.Combobox(row, values=["D", "M", "R", "W"], width=6, state="readonly")
+                e = ttk.Combobox(row, values=["D", "M", "R", "W", "X", "Y", "TN", "TS", "CN", "CS"], width=6, state="readonly")
                 e.set(default)
             elif label == "register_type":
                 e = ttk.Combobox(row, values=["holding", "input"], width=10, state="readonly")
@@ -2886,8 +2887,16 @@ class ConnectionsScreen(ttk.Frame):
             try:
                 snapshots_n = int(snapshots_entry.get().strip())
                 delay_s = float(delay_entry.get().strip())
-                params = {k: (e.get().strip() if isinstance(e, ttk.Combobox) else int(e.get().strip()))
-                          for k, e in range_entries.items()}
+                params = {k: e.get().strip() for k, e in range_entries.items()}
+                if params.get("device_code") in ("X", "Y"):
+                    numbers = params["xy_numbers"] = conn.interface.get("xy_numbers")
+                    try:
+                        for k in ("start", "end"):
+                            params[k] = mc_driver.device_number(params["device_code"], params[k], numbers)
+                    except ValueError as exc:
+                        messagebox.showerror("X / Y numbers", str(exc), parent=win)
+                        return
+                params = {k: v if isinstance(range_entries.get(k), ttk.Combobox) or k == "xy_numbers" else int(v) for k, v in params.items()}
             except ValueError:
                 messagebox.showerror("Invalid input", "Check the range/snapshot fields are valid numbers")
                 return

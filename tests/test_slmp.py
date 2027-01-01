@@ -123,6 +123,51 @@ class Frame(unittest.TestCase):
         self.assertEqual(sp.parse_reply(b"junk"), (False, None))
 
 
+class OnOffDevices(unittest.TestCase):
+    """X, Y, M, timers and counters, against the Test lab's own PLC stand-in."""
+    def setUp(self):
+        import lab_sims
+        self.sim = lab_sims.McStandIn(0)
+        self.addCleanup(self.sim.stop)
+        self.iface = {"ip": "127.0.0.1", "port": self.sim.start(), "transport": "tcp", "xy_numbers": "octal"}
+        self.sim.current = lambda: (1200, 45, 777, 1.5, 1)
+
+    def one(self, code, number, dt="bit", **iface):
+        t = dict(tag("t", number, dt), device_code=code)
+        return read({**self.iface, **iface}, [t]).get("t")
+
+    def test_the_bit_read_frame(self):
+        frame = MCProtocolDriver._build_read_frame("X", 16, 1, bits=True)
+        self.assertEqual(frame[11:], b"\x01\x04\x01\x00" + b"\x10\x00\x00" + b"\x9C" + b"\x01\x00")
+
+    def test_x20_is_another_input_in_octal_and_in_hex(self):
+        self.assertEqual((self.one("X", 20), self.one("X", "20"), self.one("X", 20, xy_numbers="hex"), self.one("X", "10", xy_numbers="hex")), (1, 1, 0, 1))
+
+    def test_an_unset_or_impossible_number_is_refused_not_guessed(self):
+        from drivers.mc_driver import device_number
+        for code, written, numbers in (("X", 20, "not set"), ("Y", 20, None), ("X", 8, "octal"), ("X", "1F", "octal")):
+            self.assertRaises(ValueError, device_number, code, written, numbers)
+        self.assertEqual((device_number("X", "1F", "hex"), device_number("W", 10), device_number("Y", 17, "octal")), (31, 10, 15))
+        self.assertIsNone(self.one("X", 20, xy_numbers="not set"))
+
+    def test_relays_timers_and_counters(self):
+        self.assertEqual([self.one(c, 0) for c in ("M", "Y", "TS", "TC", "CS", "CC")], [1] * 6)
+        self.assertEqual([self.one(c, 1) for c in ("M", "Y", "TS", "CS")], [0] * 4)
+        self.assertEqual([self.one(c, 0, "uint16") for c in ("TN", "CN")], [777, 777])
+
+    def test_the_wrong_data_type_gives_no_value(self):
+        self.assertIsNone(self.one("Y", 0, "int16"))
+        self.assertIsNone(self.one("D", 0, "bit"))
+
+    def test_over_udp_too(self):
+        self.assertEqual(self.one("X", 20, transport="udp"), 1)
+
+    def test_a_scan_names_inputs_as_gx_works_does(self):
+        from plc_reader import build_range_tags
+        names = lambda numbers: [t["name"] for t in build_range_tags("mc_protocol_3e", {"device_code": "X", "start": 7, "end": 10, "xy_numbers": numbers})]
+        self.assertEqual((names("octal"), names("hex")), (["X7", "X10", "X11", "X12"], ["X7", "X8", "X9", "XA"]))
+
+
 class Udp(unittest.TestCase):
     def setUp(self):
         mem = {612: 0, 618: 0}

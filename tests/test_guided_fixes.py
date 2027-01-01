@@ -57,8 +57,10 @@ class Explain(unittest.TestCase):
     def test_a_match_says_how_many_can_be_added(self):
         text = ti.explain("mc_protocol_3e", self.MITSU)
         self.assertNotIn("wrong PLC type", text)
-        self.assertIn("1 of 3 rows can be added", text)       # D100 only: X and Y cannot be read yet
-        self.assertIn("cannot be read yet", text)
+        self.assertIn("3 of 3 rows can be added", text)
+        text = ti.explain("mc_protocol_3e", self.MITSU + [ti._candidate("t", "T5", "", "", "t")])
+        self.assertIn("3 of 4 rows can be added", text)       # T5 alone does not say value or contact
+        self.assertIn("TN5 or TS5", text)
         self.assertIn("2 of 2 rows can be added", ti.explain("s7comm", self.SIEMENS))
 
     def test_nothing_found_says_what_it_looks_for(self):

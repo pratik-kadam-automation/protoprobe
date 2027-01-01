@@ -213,7 +213,14 @@ class Screen(unittest.TestCase):
         self.assertEqual(len(c.points), 2)
         self.assertIn("3 min 20 s", self.s.info.cget("text"))
         c.mark(T0 + 1000, "tap")
-        self.assertEqual(str(self.s.save_btn.cget("state")), "normal")
+        self.assertEqual(str(self.s.save_menu.entrycget("Marks...", "state")), "normal")
+        if sys.platform.startswith("win"):
+            shot = os.path.join(tempfile.mkdtemp(), "c.png")
+            self.s.save_picture(shot)
+            with open(shot, "rb") as f:
+                head = f.read(24)
+            self.assertEqual((head[:8], int.from_bytes(head[16:20], "big")), (b"\x89PNG\r\n\x1a\n", max(c.winfo_width(), self.s.info.winfo_width())))
+            self.assertEqual(int.from_bytes(head[20:24], "big"), c.winfo_height() + self.s.info.winfo_height())
         out = os.path.join(tempfile.mkdtemp(), "m.csv")
         self.s.save_marks(out)
         with open(out, encoding="utf-8", newline="") as f:

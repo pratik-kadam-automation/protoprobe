@@ -61,12 +61,13 @@ Where you tell ProtoProbe how to reach each PLC (protocol, PLC type, address) an
 
 **Steps:**
 1. Add Connection: choose the PLC type (it fills in sensible defaults), type the IP, press Test connection, then Save. Address not known: Find a PLC.
-2. Click the connection in the table. The buttons for it are grey until one is chosen; double-click a row to edit it.
-3. Read a Value: read one address to prove the link works before anything else.
-4. Scan for Live Tags: read a range of addresses a few times and see which ones change (finds candidate tags).
-5. Manage Tags / Import tags from file: build the list of tags to poll. Reads Excel / CSV tag lists, text PDFs and GX Works3 CSV exports (label list, program listing; UTF-16 is fine).
-6. Start All: poll the tags on every enabled connection. Stop All stops it.
-7. If a read fails: Connection doctor (Mitsubishi) or Capture traffic (any connection with an IP) say why.
+2. Mitsubishi X and Y: set X / Y numbers in the connection (octal on FX5U, hex on Q, L, iQ-R), then read them with data type bit. Timers: TN is the value, TS the contact; counters: CN and CS.
+3. Click the connection in the table. The buttons for it are grey until one is chosen; double-click a row to edit it.
+4. Read a Value: read one address to prove the link works before anything else.
+5. Scan for Live Tags: read a range of addresses a few times and see which ones change (finds candidate tags).
+6. Manage Tags / Import tags from file: build the list of tags to poll. Reads Excel / CSV tag lists, text PDFs and GX Works3 CSV exports (label list, program listing; UTF-16 is fine).
+7. Start All: poll the tags on every enabled connection. Stop All stops it.
+8. If a read fails: Connection doctor (Mitsubishi) or Capture traffic (any connection with an IP) say why.
 
 **Watch out:**
 - A Mitsubishi Q series has NO default MC port: it is the one set under Open settings in the PLC. Choose tcp or udp to match it.
@@ -224,7 +225,7 @@ Draws gateway logs, CSV logs or live values so you can look closely at what happ
 1. Press Open logs (several days at once is fine). Auto draw picks the liveliest signals; pick others in the list, Ctrl for several.
 2. Move over the chart to read every signal at that moment. Turn the wheel or drag a box to zoom; Back undoes it. Drag the small strip below to move.
 3. Click one moment, then a second one: the time between them and every change is shown.
-4. Right-click to mark a moment. Save marks writes them with the values to a CSV.
+4. Right-click to mark a moment. Save > Marks writes them with the values to a CSV. Save > Picture writes the chart as it is on screen to a PNG.
 5. Scatter draws two signals against each other. Drag a box over dots to see those moments on the chart; click a dot to go there.
 6. Batches draws every batch from the same start. Red is the one furthest from the typical curve. Click a line to see that batch.
 7. Limits: choose a signal, type a number, press Set. Each time beyond it is listed with how long it lasted; click one to go there.
@@ -583,6 +584,7 @@ Usual causes:
 
 What to do:
 - Press Report a problem at the top right: write what went wrong, read the text, tick the box and Send (VPN). Without the VPN, Save file and send it by mail or chat.
+- Add picture puts one PNG or JPG with the report in the saved zip file. Send carries the text only.
 
 ### I do not know the PLC's address or protocol
 
@@ -621,6 +623,7 @@ What to do:
 - **ip**: The PLC's IP address, for example 192.168.1.50. This PC must be in the same network (the first three numbers equal with mask 255.255.255.0) or have a route to it.
 - **port**: The TCP/UDP port. Modbus TCP is usually 502. Mitsubishi MC has NO default: it is the port set under Open settings in the PLC. Not known? Network tools > Ports of one device, or Connection doctor.
 - **transport**: tcp or udp. For Mitsubishi MC it must match the protocol chosen under Open settings in the PLC. If a read times out on tcp, try udp.
+- **xy_numbers**: How GX Works writes the numbers of inputs (X) and outputs (Y). FX5U: octal (X7, then X10). Q, L and iQ-R: hex (XF, then X10). Only needed to read X or Y.
 - **unit_id**: The Modbus unit ID (slave address) set on the device, 1 to 247. One converter can have many devices behind it, each with its own ID. Not known? Modbus test > Search IP finds it.
 - **rack**: Siemens rack number. S7-1200 and S7-1500 use 0.
 - **slot**: Siemens CPU slot. S7-1200 and S7-1500 use 1, S7-300 usually 2. For an S7-400 it depends on the hardware layout.

@@ -16,9 +16,10 @@ import themes
 import workspace
 
 LABELS = {"ip": "PLC IP address", "port": "Port", "unit_id": "Unit ID", "baudrate": "Speed (baud)", "parity": "Parity", "stopbits": "Stop bits",
-          "bytesize": "Data bits", "rack": "Rack", "slot": "Slot", "transport": "Send over", "endpoint": "Server address", "local_ip": "This PC's IP",
+          "bytesize": "Data bits", "rack": "Rack", "slot": "Slot", "transport": "Send over", "xy_numbers": "X / Y numbers", "endpoint": "Server address", "local_ip": "This PC's IP",
           "device_instance": "Our device number", "device_ip": "Device IP address", "remote_device_instance": "Its device number", "device_port": "Port"}
-CHOICES = {"baudrate": ("4800", "9600", "19200", "38400", "57600", "115200"), "parity": ("N", "E", "O"), "stopbits": ("1", "2"), "bytesize": ("7", "8")}
+CHOICES = {"baudrate": ("4800", "9600", "19200", "38400", "57600", "115200"), "parity": ("N", "E", "O"), "stopbits": ("1", "2"), "bytesize": ("7", "8"),
+           "xy_numbers": ("not set", "octal", "hex")}
 NUMBERS = {"port": (1, 65535), "device_port": (1, 65535), "unit_id": (0, 255), "rack": (0, 7), "slot": (0, 31), "baudrate": (300, 4000000),
            "device_instance": (0, 4194303), "remote_device_instance": (0, 4194303)}
 
@@ -208,7 +209,7 @@ class ConnectionDialog(tk.Toplevel):
                 ttk.Radiobutton(row, text=key.upper(), value=key, variable=var).pack(side="left", padx=(0, 12))
         elif com or field in CHOICES:
             values = [str(p[0] if isinstance(p, (tuple, list)) else p) for p in modbus_scan.list_ports()] if com else CHOICES[field]
-            ttk.Combobox(row, textvariable=var, values=values, width=23, state="readonly" if field == "parity" else "normal").pack(side="left")
+            ttk.Combobox(row, textvariable=var, values=values, width=23, state="readonly" if field in ("parity", "xy_numbers") else "normal").pack(side="left")
         else:
             ttk.Entry(row, textvariable=var, width=36 if field == "endpoint" else 25).pack(side="left")
         words = ("The serial port of the adapter on this PC, for example COM3. Windows lists it in Device Manager." if com
@@ -225,6 +226,8 @@ class ConnectionDialog(tk.Toplevel):
         if plc and plc.driver:
             self.protocol_cb.set(self.host.PROTOCOL_LABELS[plc.driver])
             self.type_overrides.update(plc.interface)
+            if key in plc_catalog.XY_NUMBERS:
+                self.type_overrides["xy_numbers"] = plc_catalog.XY_NUMBERS[key]
         self.render_fields()
 
     def protocol_chosen(self, *_):

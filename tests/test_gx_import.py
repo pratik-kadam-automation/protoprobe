@@ -75,15 +75,15 @@ class Labels(unittest.TestCase):
         self.assertEqual(c["comment"], "Pump_A_Ready")  # the "X0=" prefix is dropped
         self.assertEqual(c["type"], "BOOL")
 
-    def test_x_and_y_are_listed_but_cannot_be_added_yet(self):
-        for a in ("X0", "X1", "Y10"):
-            self.assertIsNone(self.by[a]["tag"])
-            self.assertFalse(ti.fits("mc_protocol_3e", self.by[a]))
-            self.assertIn("cannot read", self.by[a]["why_not"])
-        self.assertIn("digital output", self.by["Y10"]["why_not"])
+    def test_x_and_y_are_added_as_bits_with_the_number_as_written(self):
+        for a in ("X0", "X1", "Y10", "X8"):                       # X8 exists on a Q series; an octal connection refuses it when it reads
+            tag = self.by[a]["tag"]
+            self.assertEqual((tag["device_code"], tag["device_number"], tag["data_type"]), (a[0], a[1:], "bit"))
+            self.assertTrue(ti.fits("mc_protocol_3e", self.by[a]))
 
-    def test_x_numbers_are_octal(self):
-        self.assertIn("octal", self.by["X8"]["why_not"])
+    def test_timers_and_counters_need_value_or_contact(self):
+        kind = lambda address, text="": (ti.parse_address(address, "n", text, hint="mc_protocol_3e")[1] or {}).get("device_code")
+        self.assertEqual([kind("T5", "Bool"), kind("C5", "Int"), kind("TN5"), kind("CS5"), kind("T5")], ["TS", "CN", "TN", "CS", None])
 
     def test_a_data_register_is_added_as_a_tag(self):
         c = self.by["D100"]
@@ -116,7 +116,7 @@ class Program(unittest.TestCase):
     def test_a_data_register_fits_and_a_counter_does_not(self):
         self.assertTrue(ti.fits("mc_protocol_3e", self.by["D550"]))
         self.assertFalse(ti.fits("mc_protocol_3e", self.by["C0"]))
-        self.assertIn("counter", self.by["C0"]["why_not"])
+        self.assertIn("CN0", self.by["C0"]["why_not"])
 
     def test_a_label_name_is_listed_with_the_reason(self):
         c = self.by["EM_Stop"]

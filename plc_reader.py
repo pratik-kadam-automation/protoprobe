@@ -36,6 +36,10 @@ def build_range_tags(protocol, params):
     synthetic int16 tag dicts covering the requested range."""
     if protocol == "mc_protocol_3e":
         code = params["device_code"]
+        from drivers.mc_driver import BIT_ONLY, written_number
+        if code in BIT_ONLY:
+            names = [(f"{code}{w}", w) for w in (written_number(code, n, params.get("xy_numbers")) for n in range(params["start"], params["end"] + 1))]
+            return [{"name": name, "device_code": code, "device_number": w, "data_type": "bit", "multiplier": 1.0, "offset": 0.0, "mqtt_key": name} for name, w in names]
         return [
             {"name": f"{code}{n}", "device_code": code, "device_number": n,
              "data_type": "int16", "multiplier": 1.0, "offset": 0.0, "mqtt_key": f"{code}{n}"}
