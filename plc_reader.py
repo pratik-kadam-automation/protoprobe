@@ -37,7 +37,7 @@ def build_range_tags(protocol, params):
     if protocol == "mc_protocol_3e":
         code = params["device_code"]
         from drivers.mc_driver import BIT_ONLY, written_number
-        if code in BIT_ONLY:
+        if code in BIT_ONLY or params.get("bits"):
             names = [(f"{code}{w}", w) for w in (written_number(code, n, params.get("xy_numbers")) for n in range(params["start"], params["end"] + 1))]
             return [{"name": name, "device_code": code, "device_number": w, "data_type": "bit", "multiplier": 1.0, "offset": 0.0, "mqtt_key": name} for name, w in names]
         return [
@@ -74,14 +74,17 @@ class DriverReader:
 
     def _params(self, region):
         if self.protocol == "mc":
-            return {"device_code": region.area, "start": region.start, "end": region.end}
+            return {"device_code": region.area, "start": region.start, "end": region.end, "xy_numbers": region.xy, "bits": region.bit_area}
         if self.protocol == "s7":
             return {"area": region.area, "db_number": region.db or 1, "start": region.start, "end": region.end}
         return {"register_type": region.area, "start": region.start, "end": region.end}
 
     @staticmethod
-    def _addr_of(protocol, tag):
-        return tag["device_number"] if protocol == "mc" else tag["start_byte"] if protocol == "s7" else tag["address"]
+    def _addr_of(protocol, tag, xy=None):
+        if protocol == "mc":
+            from drivers.mc_driver import device_number
+            return device_number(tag["device_code"], tag["device_number"], xy)
+        return tag["start_byte"] if protocol == "s7" else tag["address"]
 
     def read_bits(self, bit_tags):
         """Siemens only: the current value (0 or 1) of single-bit tags, {name: 0/1}. Each tag is {name, area, db, byte, bit}; a tag the PLC
@@ -111,8 +114,9 @@ class DriverReader:
     def read_region(self, region, stop=None):
         tags = self.build_range_tags(self.pkey, self._params(region))
         is_modbus = self.protocol.startswith("modbus")
-        cfg = ({"interface": self.interface, "devices": [{"unit_id": self.interface.get("unit_id", 1), "tags": []}]} if is_modbus
-               else {"interface": self.interface, "tags": []})
+        interface = {**self.interface, "xy_numbers": region.xy} if region.xy else self.interface
+        cfg = ({"interface": interface, "devices": [{"unit_id": self.interface.get("unit_id", 1), "tags": []}]} if is_modbus
+               else {"interface": interface, "tags": []})
         fac = self.driver_factory
         driver = fac[self.pkey](cfg) if isinstance(fac, dict) else fac(self.pkey, cfg)
 
@@ -131,7 +135,7 @@ class DriverReader:
                     values = await driver.poll()
                     for t in batch:
                         if t["name"] in values:
-                            words[self._addr_of(self.protocol, t)] = int(values[t["name"]]) & 0xFFFF
+                            words[self._addr_of(self.protocol, t, region.xy)] = int(values[t["name"]]) & 0xFFFF
             finally:
                 await driver.disconnect()
             return words

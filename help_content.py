@@ -179,6 +179,7 @@ SCREENS = {
         "watch": ["Practice mode uses a simulated PLC: it needs no hardware and is the safe way to learn the wizard.",
                   "OPC UA and BACnet have no memory to scan: add the connection on Connections, pick the points with Browse, then press "
                   "Use a connection's tags on step 2. Those tags come in unverified: check each value against the HMI or BMS screen.",
+                  "Mitsubishi X, Y, M, timers and counters: add them on Connections, tick them for the output JSON, and step 3 takes them. X and Y need the connection's X / Y numbers (octal or hex).",
                   "For OPC UA the pack carries the server address the on-prem agent connects to: the connection's endpoint, or "
                   "opc.tcp://<PLC IP>:<port>. Type the full endpoint on step 1 if the server has a path."],
         "skip": "Skip it if you only need to read values or diagnose a link.",

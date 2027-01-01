@@ -12,7 +12,7 @@ import json
 import re
 
 NEVER_SEND = {"client", "gateway_id", "deployment_id", "machine_id", "machine_name", "prefix", "plc_ip", "plc_port", "local_ip", "notes",
-              "counters_reset", "shift_counter", "db_numbers", "unit_id", "rack", "slot", "slmp_transport", "byte_order_known"}
+              "counters_reset", "shift_counter", "db_numbers", "unit_id", "rack", "slot", "slmp_transport", "xy_numbers", "byte_order_known"}
 # What an analysis needs to know about the machine, with why (used to ask the person for what is missing).
 ANALYSIS_FIELDS = [
     ("machine_type", "What kind of machine is it?", "decides which signals to look for"),

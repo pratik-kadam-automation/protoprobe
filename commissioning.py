@@ -148,6 +148,8 @@ QUESTIONS = [
              help="Leave empty to use opc.tcp://<PLC IP>:<port>. The on-prem agent connects to exactly this address."),
     Question("slmp_transport", "SLMP transport (press Test connection to find out)", "choice", [("udp", "UDP"), ("tcp", "TCP")], "udp",
              when=lambda a: (a.get("plc_make") or "mitsubishi") == "mitsubishi"),
+    Question("xy_numbers", "X / Y numbers (only if an input or output is read)", "choice", [("", "Not set"), ("octal", "Octal (FX5U, iQ-F)"), ("hex", "Hex (Q, L, iQ-R)")], "",
+             when=lambda a: (a.get("plc_make") or "mitsubishi") == "mitsubishi", help="How GX Works writes them: after X7 comes X10 (octal) or X8 (hex). The wrong choice reads another input."),
     Question("local_ip", "This laptop's IP on the PLC network (only if it has more than one network card)", when=lambda a: a.get("plc_make") != "modbus_rtu"),
     Question("unit_id", "Modbus unit / slave id", "number", "1", when=lambda a: a.get("plc_make") in ("modbus", "modbus_rtu")),
     Question("rack", "S7 rack", "number", "0", when=lambda a: a.get("plc_make") == "siemens"),
@@ -276,6 +278,9 @@ def parse_gx_labels(text, byte_order="CDAB"):
     return {"tags": tags, "skipped": skipped}
 
 
+MC_POINTS = ("X", "Y", "M", "TS", "TC", "CS", "CC")         # Mitsubishi on / off devices
+
+
 def imported_signal(t):
     """A wizard 'signal' for an imported tag, so the reading/verify flow treats it like any other."""
     kind = "counter" if t["role"] == "counter" else "bool" if t["type"] == "boolean" else "number"
@@ -295,19 +300,20 @@ def import_regions(tags, max_gap=200):
         groups.setdefault((t["area"], t.get("db")), []).append(t)
     regions = []
     for (area, db), items in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or 0)):
-        step = items[0].get("step", 1)
+        step, xy = items[0].get("step", 1), items[0].get("xy")
+        points = area in MC_POINTS and items[0].get("datatype") == "bool"                         # Mitsubishi on / off points are read one by one: only the ones asked for
         spans = sorted((t["number"], t["number"] + (t["words"] - 1) * step) for t in items)
         start, end = spans[0]
         blocks = []
         for a1, b1 in spans[1:]:
-            if (a1 - end) / step > max_gap:
+            if (a1 - end) / step > (1 if points else max_gap):
                 blocks.append((start, end)); start, end = a1, b1
             else:
                 end = max(end, b1)
         blocks.append((start, end))
         base = f"DB{db}" if area == "DB" else area
         for lo, hi in blocks:
-            regions.append(Region(base if len(blocks) == 1 else f"{base}_{lo}", area, lo, hi, step=step, db=db))
+            regions.append(Region(base if len(blocks) == 1 else f"{base}_{lo}", area, lo, hi, step=step, db=db, bit_area=points, xy=xy))
     return regions
 
 
@@ -541,10 +547,11 @@ def parse_tag_file(path, protocol, byte_order=None):
 
 class Region:
     """One block of PLC memory to read. step = how far the address moves per 16-bit word (1 for MC/Modbus,
-    2 for Siemens byte addressing). bit_area = every address is a single bit (Modbus coils)."""
-    def __init__(self, name, area, start, end, step=1, bit_area=False, db=None, enabled=True):
+    2 for Siemens byte addressing). bit_area = every address is a single bit (Modbus coils, Mitsubishi
+    on / off devices). xy = how X and Y numbers are written on this PLC ("octal" / "hex"); start and end are always the real numbers."""
+    def __init__(self, name, area, start, end, step=1, bit_area=False, db=None, enabled=True, xy=None):
         self.name, self.area, self.start, self.end, self.step = name, area, start, end, step
-        self.bit_area, self.db, self.enabled = bit_area, db, enabled
+        self.bit_area, self.db, self.enabled, self.xy = bit_area, db, enabled, xy
 
     def __repr__(self):
         return f"Region({self.name} {self.start}-{self.end} step {self.step})"
@@ -754,11 +761,15 @@ def decode_bit(memory, region, addr, bit):
 
 def format_address(protocol, region, addr, datatype, bit=None):
     if protocol == "mc":
+        if region.area in ("X", "Y"):
+            addr = format(addr, {"octal": "o", "hex": "X"}[region.xy])            # as GX Works writes it
         return f"{region.area}{addr}" + (f".{bit:X}" if bit is not None else "")
     if protocol == "s7":
         w = "D" if datatype in ("int32", "uint32", "float32") else "W"
         base = f"DB{region.db}." if region.area == "DB" else region.area
-        return f"{base}DBX{addr}.{bit}" if bit is not None and region.area == "DB" else f"{base}DB{w}{addr}" if region.area == "DB" else f"{base}{w}{addr}"
+        if bit is not None:                                 # bit 0-15 of the word at addr; Siemens keeps the high byte first, so bits 0-7 are in the next byte
+            return f"{base}{'DBX' if region.area == 'DB' else ''}{addr + (bit < 8)}.{bit % 8}"
+        return f"{base}DB{w}{addr}" if region.area == "DB" else f"{base}{w}{addr}"
     if protocol in ("modbus_tcp", "modbus_rtu"):
         return f"{region.area}[{addr}]" + (f".{bit}" if bit is not None else "")
     return str(addr)
@@ -809,7 +820,7 @@ def make_tag(signal, address, datatype, byte_order, scale, evid, name=None, unit
         "role": signal["role"], "type": signal["type"], "unit": signal["unit"] if unit is None else unit,
         "meaning": (signal.get("meaning") or signal["label"])[:200], "evidence": list(evid),
     }
-    if byte_order and datatype.endswith("32"):
+    if byte_order and datatype.endswith("32") or byte_order == "BA":
         tag["byte_order"] = byte_order
     if signal["type"] == "instantaneous":
         tag["scale"] = scale if scale else 1
@@ -896,9 +907,9 @@ def named_point_tags(conn_protocol, conn_tags):
 TICKED_PROTOCOL = {"mc": "mc_protocol_3e", "s7": "s7comm", "modbus_tcp": "modbus_tcp", "modbus_rtu": "modbus_rtu"}
 
 
-def ticked_tags(protocol, conn_tags):
+def ticked_tags(protocol, conn_tags, xy=None):
     """Connection tags ticked for the output JSON -> (imported tags as a tag list gives them, skipped [(name, reason)]).
-    The tag name is the output name. They carry no HMI evidence yet: the readings on step 3 prove them."""
+    The tag name is the output name. xy = how the connection's X and Y numbers are written ("octal" / "hex"). They carry no HMI evidence yet: the readings on step 3 prove them."""
     types = {"int16": ("int16", "", 1), "uint16": ("uint16", "", 1), "int32": ("int32", "ABCD", 2), "uint32": ("uint32", "ABCD", 2),
              "float32_be": ("float32", "ABCD", 2), "float32_le": ("float32", "CDAB", 2), "bit": ("bool", "", 1)}
     tags, skipped, names = [], [], set()
@@ -908,11 +919,16 @@ def ticked_tags(protocol, conn_tags):
             continue
         name = re.sub(r"[^A-Za-z0-9_.\-\[\]]", "_", shown)[:100]
         kind = types.get(str(t.get("data_type", "int16")))
-        db, step = None, 1
+        db, step, why = None, 1, "this address or data type cannot be checked here"
         try:
             if protocol == "mc":
-                area, number = str(t["device_code"]).upper(), int(t["device_number"])
-                ok = area in ("D", "R", "W") and kind is not None and kind[0] != "bool"
+                area = str(t["device_code"]).upper()
+                if area in ("X", "Y") and xy not in ("octal", "hex"):
+                    why = "set X / Y numbers (octal or hex) on the connection"
+                number = int(str(t["device_number"]), {"octal": 8, "hex": 16}[xy] if area in ("X", "Y") else 10)
+                if area in ("X", "Y", "TS", "TC", "CS", "CC") and t.get("data_type") in (None, "", "bit"):
+                    kind = types["bit"]
+                ok = kind is not None and (area in MC_POINTS if kind[0] == "bool" else area in ("D", "R", "W") or area in ("TN", "CN") and kind[2] == 1)
             elif protocol == "s7":
                 area, number, step = str(t["area"]).upper(), int(t["start_byte"]), 2
                 db = int(t.get("db_number", 1)) if area == "DB" else None
@@ -925,7 +941,7 @@ def ticked_tags(protocol, conn_tags):
         except (KeyError, TypeError, ValueError):
             ok = False
         if not ok:
-            skipped.append((shown, "this address or data type cannot be checked here"))
+            skipped.append((shown, why))
             continue
         if name in names:
             skipped.append((shown, "the same output name is used twice"))
@@ -939,7 +955,7 @@ def ticked_tags(protocol, conn_tags):
         else:
             role, ttype = "measurement", "instantaneous"
         tags.append({"name": name, "area": area, "number": number, "datatype": kind[0], "byte_order": kind[1], "words": kind[2], "role": role,
-                     "type": ttype, "unit": str(t.get("unit", ""))[:20], "step": step, "db": db, "meaning": "ticked for the output JSON"})
+                     "type": ttype, "unit": str(t.get("unit", ""))[:20], "step": step, "db": db, **({"xy": xy} if area in ("X", "Y") else {}), "meaning": "ticked for the output JSON"})
     return tags, skipped
 
 
@@ -955,8 +971,10 @@ def connection_tags(protocol, pack_tags):
             data_type = {"ABCD": "float32_be", "CDAB": "float32_le"}.get(order)
         where = None
         if protocol == "mc":
-            m = re.fullmatch(r"([DRW])(\d+)", address)
-            where = m and {"device_code": m[1], "device_number": int(m[2])}
+            m = re.fullmatch(r"(TN|CN|[DRW])(\d+)", address) if kind != "bool" else re.fullmatch(r"(TS|TC|CS|CC|M)(\d+)|([XY])([0-9A-F]+)", address)
+            where = m and ({"device_code": m[1], "device_number": int(m[2])} if m[1] else {"device_code": m[3], "device_number": m[4]})
+            if m and kind == "bool":
+                data_type = "bit"
         elif protocol == "s7":
             m = re.fullmatch(r"DB(\d+)\.DB[WD](\d+)", address)
             n = re.fullmatch(r"([IQM])[WD](\d+)", address)
@@ -986,6 +1004,8 @@ def build_pack(answers, tags, who=""):
         plc["port"] = d["port"]
     if d["protocol"] == "mc":
         plc["transport"] = d["transport"]
+        if a.get("xy_numbers") in ("octal", "hex"):
+            plc["xy_numbers"] = a["xy_numbers"]
     if d["endpoint"]:
         plc["endpoint"] = d["endpoint"]     # OPC UA: the on-prem agent connects to this address, not to ip:port
     if a.get("prefix"):
@@ -1002,7 +1022,7 @@ def build_pack(answers, tags, who=""):
         machine["batch"] = {"resetTags": names}
         if str(a.get("shift_counter", "")).strip():
             machine["batch"]["shiftTag"] = a["shift_counter"].strip()
-    questionnaire = {k: v for k, v in a.items() if re.fullmatch(r"[a-z][a-z0-9_]{0,39}", k) and k not in ("plc_ip", "local_ip") and v not in (None, "")}
+    questionnaire = {k: v for k, v in a.items() if re.fullmatch(r"[a-z][a-z0-9_]{0,39}", k) and k not in ("plc_ip", "local_ip", "xy_numbers") and v not in (None, "")}
     return {
         "schema": SCHEMA, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "created_by": who, "tool": TOOL,
         "site": {"client": a.get("client", ""), "gateway_id": a.get("gateway_id", ""), "deployment_id": a.get("deployment_id", "")},
