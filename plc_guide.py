@@ -66,7 +66,7 @@ PLCS = (
     Plc("Hitachi EHV", "Ethernet", "3004 to 3007", "IP address in the PLC, save, restart.", "No", "Not checked", NET_ONLY, "W",
         "hitachi ehv"),
     Plc("Yaskawa MP (iec types)", "Ethernet (Modbus TCP)", "502 for Modbus TCP", "Other MP types speak MEMOBUS through the 218IF module.", YES_MODBUS, YES_MODBUS, YES_MODBUS, "O M",
-        "yaskawa mp3300iec mp2000iec mp2300 memobus motion servo sigma"),
+        "yaskawa mp3300iec mp2000iec mp2300 memobus motion"),
     Plc("Delta ASDA-B2 servo", "RS485 / RS232 (Modbus), connector CN3", "Serial", "P3-00 station, P3-01 speed, P3-02 format (6 = RTU 8 N 2), P3-05 RS485 or RS232.", YES_MODBUS, YES_MODBUS, YES_MODBUS, "O M",
         "delta asda b2 servo drive motion"),
     Plc("FANUC CNC", "Ethernet (FOCAS)", "8193", "FOCAS over Ethernet, an option on some controls; IP and TCP port on the CNC.", "No", "Not checked", NET_ONLY, "O",

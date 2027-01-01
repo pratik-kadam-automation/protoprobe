@@ -130,7 +130,7 @@ class Ask(unittest.TestCase):
                                 ("kepware connection", "Kepware"), ("opc da dcom problem", "OPC DA"), ("ipc connect", "Industrial PC"), ("opc ua certificate", "OPC UA"), ("opc ua", "OPC UA"), ("omron fins not connecting", "Omron"),
                                 ("schneider m221 not connecting", "Schneider M221"), ("rs485 termination", "RS485 line"), ("plc connection drops sometimes", "Connected, then it drops"), ("panasonic plc", "Panasonic"),
                                 ("allen bradley not connecting", "Allen-Bradley"), ("mitsubishi cnc m80", "Mitsubishi CNC"), ("beckhoff plc", "Beckhoff"), ("opc ua not connecting", "OPC UA"),
-                                ("mitsubishi cnc", "Data from a CNC"), ("s7 1500 connection drops", "Connected, then"), ("plc communication problem", "No answer"), ("yaskawa servo", "Yaskawa"), ("fatek plc", "Fatek"), ("danfoss vfd modbus", "Danfoss"), ("acs580 drive", "ABB ACS580"),
+                                ("mitsubishi cnc", "Data from a CNC"), ("s7 1500 connection drops", "Connected, then"), ("plc communication problem", "No answer"), ("yaskawa mp", "Yaskawa"), ("fatek plc", "Fatek"), ("danfoss vfd modbus", "Danfoss"), ("acs580 drive", "ABB ACS580"),
                                 ("wago connect", "WAGO"), ("ge plc not connecting", "GE / Emerson"), ("toshiba plc", "Toshiba"), ("fuji plc", "Fuji")):
             self.assertTrue(ask.answer(question)[0].startswith(title), (question, ask.answer(question)[0][:60]))
 
@@ -202,6 +202,20 @@ class Ask(unittest.TestCase):
         self.assertEqual(ask.answer("calc 5/0")[0], "Division by zero.")
         for text in ("192.168.1.50", "2026-12-21", "9**9**9", "__import__('os')", "s7-1200"):
             self.assertFalse(ask.answer(text)[0].startswith("= "), text)
+
+    def test_makers_and_words_that_are_easily_mixed_up(self):
+        for question, start in (
+                ("ge fanuc srtp port", "GE / Emerson"), ("fanuc cnc focas port", "FANUC CNC"), ("emerson deltav", "Deltav"), ("emerson rx3i port", "GE / Emerson"),
+                ("yaskawa servo", "Servo or drive"), ("yaskawa mp2300 port", "Yaskawa MP"), ("delta as series", "Delta AS"), ("delta dvp plc modbus address", "Delta DVP"),
+                ("ethernet/ip port", "EtherNet/IP"), ("allen bradley compactlogix how to connect", "Allen-Bradley CompactLogix"), ("omron nx how to connect", "Omron NX"),
+                ("profinet can protoprobe read", "PROFINET"), ("sinamics drive fault F30001", "I do not have the code F30001"), ("sinamics fault F08501", "Drive: F08501"), ("siemens v20 modbus", "Siemens SINAMICS V20"),
+                ("which settings for an unknown plc brand", "This brand"), ("kepware opc", "Kepware"), ("aveva historian", "Historian"), ("schneider m340 registers off by one", "Modbus address is off"),
+                ("schneider m340 registers", "Schneider Modicon M340"), ("what port is 44818", "Port 44818"), ("can i read X and Y inputs from fx5u", "Mitsubishi inputs"),
+                ("how to read timer T5 from mitsubishi", "Mitsubishi inputs"), ("mitsubishi fx5u port", "Mitsubishi FX5U"), ("read inputs from s7-1200", "Siemens S7-1200"),
+                ("node-red values on chart", "PLC and Node-RED"), ("send to node-red gateway", "Send to the gateway"), ("which chart should i use", "Which chart"), ("how to save chart picture", "Save the chart"),
+                ("who won the cricket match", "I have no written answer")):
+            with self.subTest(question):
+                self.assertTrue(ask.answer(question)[0].startswith(start), ask.answer(question)[0][:90])
 
     def test_unknown_lists_what_it_knows_and_never_guesses(self):
         for question in ("zebra football", "what is today's weather", "price of steel"):
