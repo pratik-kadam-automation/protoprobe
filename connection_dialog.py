@@ -16,9 +16,10 @@ import themes
 import workspace
 
 LABELS = {"ip": "PLC IP address", "port": "Port", "unit_id": "Unit ID", "baudrate": "Speed (baud)", "parity": "Parity", "stopbits": "Stop bits",
-          "bytesize": "Data bits", "rack": "Rack", "slot": "Slot", "transport": "Send over", "endpoint": "Server address", "local_ip": "This PC's IP",
+          "bytesize": "Data bits", "rack": "Rack", "slot": "Slot", "transport": "Send over", "xy_numbers": "X / Y numbers", "endpoint": "Server address", "local_ip": "This PC's IP",
           "device_instance": "Our device number", "device_ip": "Device IP address", "remote_device_instance": "Its device number", "device_port": "Port"}
-CHOICES = {"baudrate": ("4800", "9600", "19200", "38400", "57600", "115200"), "parity": ("N", "E", "O"), "stopbits": ("1", "2"), "bytesize": ("7", "8")}
+CHOICES = {"baudrate": ("4800", "9600", "19200", "38400", "57600", "115200"), "parity": ("N", "E", "O"), "stopbits": ("1", "2"), "bytesize": ("7", "8"),
+           "xy_numbers": ("not set", "octal", "hex")}
 NUMBERS = {"port": (1, 65535), "device_port": (1, 65535), "unit_id": (0, 255), "rack": (0, 7), "slot": (0, 31), "baudrate": (300, 4000000),
            "device_instance": (0, 4194303), "remote_device_instance": (0, 4194303)}
 
@@ -206,12 +207,20 @@ class ConnectionDialog(tk.Toplevel):
         if field == "transport":
             for key in ("tcp", "udp"):
                 ttk.Radiobutton(row, text=key.upper(), value=key, variable=var).pack(side="left", padx=(0, 12))
-        elif com or field in CHOICES:
-            values = [str(p[0] if isinstance(p, (tuple, list)) else p) for p in modbus_scan.list_ports()] if com else CHOICES[field]
-            ttk.Combobox(row, textvariable=var, values=values, width=23, state="readonly" if field == "parity" else "normal").pack(side="left")
+        elif com:
+            def labels():
+                return [modbus_scan.port_label(*p) for p in modbus_scan.list_ports()]
+            box = ttk.Combobox(row, textvariable=var, values=labels(), width=30, postcommand=lambda: box.configure(values=labels()))
+            box.pack(side="left")
+            ports = modbus_scan.list_ports()
+            if self.existing is None and value not in dict(ports):
+                var.set(modbus_scan.first_wired(ports) or value)                     # a new connection: the USB adapter that is plugged in
+            var.set(next((label for label in labels() if modbus_scan.port_of(label) == var.get()), var.get()))
+        elif field in CHOICES:
+            ttk.Combobox(row, textvariable=var, values=CHOICES[field], width=23, state="readonly" if field in ("parity", "xy_numbers") else "normal").pack(side="left")
         else:
             ttk.Entry(row, textvariable=var, width=36 if field == "endpoint" else 25).pack(side="left")
-        words = ("The serial port of the adapter on this PC, for example COM3. Windows lists it in Device Manager." if com
+        words = ("The USB-RS485 adapter on this PC. It is chosen by itself when it is plugged in; open the list after plugging it in later." if com
                  else help_content.FIELD_HELP.get(field))
         if words:
             note = ttk.Label(self.fields, text=words, foreground=themes.colour("muted"), wraplength=500, justify="left")
@@ -225,6 +234,8 @@ class ConnectionDialog(tk.Toplevel):
         if plc and plc.driver:
             self.protocol_cb.set(self.host.PROTOCOL_LABELS[plc.driver])
             self.type_overrides.update(plc.interface)
+            if key in plc_catalog.XY_NUMBERS:
+                self.type_overrides["xy_numbers"] = plc_catalog.XY_NUMBERS[key]
         self.render_fields()
 
     def protocol_chosen(self, *_):
@@ -237,7 +248,7 @@ class ConnectionDialog(tk.Toplevel):
         out = {}
         if self.existing and self.existing.protocol == self.chosen_protocol:
             out.update(self.existing.interface)
-        out.update({k: self.host.coerce(v.get().strip()) for k, v in self.vars.items()})
+        out.update({k: self.host.coerce(modbus_scan.port_of(v.get()) if k == "port" else v.get().strip()) for k, v in self.vars.items()})
         return out
 
     # ---- test

@@ -107,6 +107,26 @@ class Window(unittest.TestCase):
             return 200, '{"id": 3}'
         return support_ui.SendDiagnosticsWindow(self.app, "ProtoProbe", "0.5.6", lambda hide, what, capture: ("hidden" if hide else "shown") + what, post=post)
 
+    def test_a_picture_goes_in_the_saved_zip_and_never_with_send(self):
+        import tempfile
+        import zipfile
+        w = self.window()
+        with tempfile.TemporaryDirectory() as d:
+            shot, out = os.path.join(d, "Some Client.PNG"), os.path.join(d, "r.zip")
+            with open(shot, "wb") as f:
+                f.write(b"picture bytes")
+            w.add_picture(shot)
+            self.assertIn("not hidden", w.status.cget("text"))
+            w.save(out)
+            with zipfile.ZipFile(out) as z:
+                self.assertEqual(sorted(z.namelist()), ["picture.png", "report.txt"])
+                self.assertEqual((z.read("picture.png"), z.read("report.txt").decode()), (b"picture bytes", w.report()))
+            w.add_picture()                                   # the same button takes it out
+            self.assertIsNone(w.picture)
+            w.save(os.path.join(d, "r.txt"))
+            with open(os.path.join(d, "r.txt"), encoding="utf-8") as f:
+                self.assertEqual(f.read(), w.report())
+
     def test_send_needs_the_read_it_box_and_a_changed_text_needs_reading_again(self):
         w = self.window()
         self.assertEqual(str(w.send_btn.cget("state")), "disabled")

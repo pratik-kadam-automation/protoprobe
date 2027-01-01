@@ -68,7 +68,7 @@ def pack_readings(regions, moments, chosen):
         else:
             out_chosen[key] = {"region": c.region.name, "addr": c.addr, "datatype": c.datatype, "order": c.byte_order, "scale": c.scale,
                                "matches": c.matches, "total": c.total, "values": c.values, "key": c.signal_key}
-    return {"regions": [{"name": r.name, "area": r.area, "start": r.start, "end": r.end, "step": r.step, "bit_area": r.bit_area, "db": r.db, "enabled": r.enabled}
+    return {"regions": [{"name": r.name, "area": r.area, "start": r.start, "end": r.end, "step": r.step, "bit_area": r.bit_area, "db": r.db, "enabled": r.enabled, **({"xy": r.xy} if r.xy else {})}
                         for r in regions],
             "moments": [{"at": m.at, "hmi": m.hmi, "memory": m.memory, "phase": m.phase} for m in moments],
             "chosen": out_chosen}

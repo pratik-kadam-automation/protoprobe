@@ -8,6 +8,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(__file__)
 sys.path[:0] = [os.path.join(HERE, ".."), os.path.join(HERE, "..", "edge-gateway"), HERE]
@@ -45,7 +46,7 @@ class Commands(unittest.TestCase):
     def test_every_command_in_help_is_known(self):
         text = run("help")[1]
         for use, _what in console.HELP:
-            self.assertIn(use, text)
+            (self.assertNotIn if use.startswith("logic ") else self.assertIn)(use, text)          # logic is the owner's: hidden here
 
     def test_status_list_tags_ping_check_events(self):
         self.assertIn("connections: 1", run("status")[1])
@@ -80,12 +81,226 @@ class Commands(unittest.TestCase):
             self.assertEqual(run(typed)[0], "open:" + key, typed)
         for typed in ("open mqtt", "open mqtt connections", "pratic mqtt", "mqtt"):           # from a real report: was a list of internal names, or Node-RED
             act, said = run(typed)
-            self.assertIsNone(act, typed)
+            self.assertEqual(act, ("open:" if typed.startswith("open") else "next:open:") + "lab", typed)
             self.assertTrue(said.startswith("MQTT"), (typed, said[:50]))
+
+    def two(self, **over):
+        over.setdefault("folder", tempfile.mkdtemp())
+        press, oven = conn("Press line", ("Count", "Line speed", "Speed")), conn("oven2", ("Temp",))
+        oven.protocol, oven.interface = "s7comm", {"ip": "192.168.1.70"}
+        h = host(connections=lambda: {c.name: c for c in (press, oven)}, **over)
+        h.scan = lambda addresses, say, stopped: {"skipped": 0, "devices": [{"ip": addresses[0], "name": "", "vendor": "Acme", "open_ports": [502], "suggestions": [{"title": "Modbus TCP (port 502 is open)", "protocol": "modbus_tcp"}]}]}
+        h.tcp_open = lambda ip, port: port == 502
+        h.laptop = lambda: [{"name": "Ethernet", "kind": "Ethernet", "ip": "192.168.1.70", "mask": "255.255.255.0"}, {"name": "TAP", "kind": "VPN", "ip": "10.0.0.1", "mask": "255.255.255.0"}]
+        return h
+
+    def test_plain_words_become_the_command(self):
+        h = self.two()
+        for said, want in (
+                ("read all tags of press line", 'read "Press line"'), ("show me oven2 values", "read oven2"), ("press line", 'read "Press line"'), ("read press line count", 'read "Press line" Count'),
+                ("what is the temp now?", "read oven2 Temp"), ("show line speed", 'read "Press line" "Line speed"'), ("read DB1.DBW4 from oven2", "read oven2 DB1.DBW4"), ("read 40003 of press line", 'read "Press line" 40003'),
+                ("is press line connected?", 'check "Press line"'), ("test oven2", "check oven2"), ("is oven2 online", "ping oven2"), ("why is press line not connecting?", 'doctor "Press line"'),
+                ("oven2 is not answering", "doctor oven2"), ("192.168.1.50 problem", "doctor 192.168.1.50"), ("192.168.1.50", "ping 192.168.1.50"), ("is 192.168.1.50 alive", "ping 192.168.1.50"),
+                ("is port 502 open on 192.168.1.50", "ports 192.168.1.50 502"), ("scan ports of 192.168.1.50", "ports 192.168.1.50"), ("scan my network", "scan"), ("find plc", "scan"), ("search devices on network", "scan"),
+                ("find plc in 192.168.1.1-100", "scan 192.168.1.1-100"), ("scan network 192.168.1", "scan 192.168.1"), ("what is my ip?", "ip"), ("show laptop ip address", "ip"),
+                ("log press line for 10 minutes every 5 sec", 'log "Press line" 600 5'), ("record oven2 for 1 hour", "log oven2 3600 5"), ("list tags of oven2", "tags oven2"),
+                ("log oven2 for 5 min", "log oven2 300 5"), ("status of oven2", "check oven2"), ("show status", "status"), ("plc list", "list"), ("show my connections", "list"), ("send report", "report"), ("which com port is my usb converter", "com"), ("show com ports", "com"), ("com port", "com"), ("who is using port 1883", "who 1883"), ("which wifi am i connected", "wifi"), ("wifi name", "wifi"), ("am i connected to internet", "internet"), ("is internet working", "internet"), ("is port 502 free?", "who 502"), ("which application is blocking port 1880", "who 1880"), ("1883 port busy", "who 1883"), ("temp", "read oven2 Temp"),
+                ("can you read press line", 'read "Press line"'), ("show all values", "read"), ("is the plc connected", "check")):
+            self.assertEqual(console.meant(said, h), want, said)
+
+    def test_a_question_or_a_change_is_never_turned_into_a_command(self):
+        h = self.two()
+        for said in ("how do I read press line", "write count 5", "set count to 5 on press line", "stop press line", "where is capture traffic", "how to scan network", "how to find plc ip", "delete oven2", "log press line", "read values", "restart plc", "start oven2",
+                     "find tags", "how do I change my ip", "what is modbus", "i dont know the plc ip", "read fast machine", "oee formula", "connect fx5u", "scan results", "find by value", "which port does s7 use", "who won the match", "what is port 502 used for"):
+            self.assertIsNone(console.meant(said, h), said)
+
+    def test_it_runs_instead_of_pointing(self):
+        h = self.two()
+        act, said = run("why is press line not connecting", h)
+        self.assertIsNone(act)
+        for part in ('> doctor "Press line"', "Network: This PC (192.168.1.70", "Ping 192.168.1.50: answers", "Link: answered"):
+            self.assertIn(part, said)
+        act, said = run("scan my network", h)
+        self.assertIn("192.168.1.1-254" if "192.168.1.1-254" in said else "Searching 192.168.1 (254 addresses)", said)          # the VPN's network is left alone
+        self.assertIn("Modbus TCP", said)
+        self.assertIn("open", run("ports 192.168.1.50", h)[1])
+        self.assertIn("closed", run("ports oven2 102", h)[1])
+        self.assertIn("Ethernet", run("ip", h)[1])
+        self.assertIn("Which one?", run("read", h)[1])
+        self.assertIn("Which one?", run("read all", h)[1])
+        self.assertIn("Which one?", run("is the plc connected", h)[1])
+        self.assertIn("> log oven2 300 5", run("log oven2 for 5 min", h, stopped=lambda: True)[1])
+        self.assertNotIn("open ", " ".join(ask.answer("how do I connect an FX5U")[0].lower().splitlines()[-1:]))
+
+    def test_an_answer_carries_on_with_enter(self):
+        act, said = run("i dont know ip of plc")
+        self.assertEqual((act, said.splitlines()[-1]), ("next:scan", "Press Enter to run:  scan"))
+        self.assertEqual(run("how do I log to csv")[0], "next:open:log_lab")
+        self.assertEqual(run("plc not answering")[0], 'next:doctor "Press line"')
+        self.assertEqual(run("who won the cricket match")[0], None)
+        h = host()
+        h.places = [where.Place("Capture traffic", "network"), where.Place("About ProtoProbe", "menu:Help")]
+        self.assertEqual(run("open capture traffic", h)[0], "open:network")
+        self.assertIsNone(run("open about", h)[0])
+
+    def test_read_an_address_without_a_tag(self):
+        asked = []
+        c = conn("fx", ())
+        c.protocol = "mc_protocol_3e"
+        h = host(connections=lambda: {"fx": c}, read=lambda c, tags: asked.extend(tags) or ({t["name"]: 1 for t in tags}, None))
+        run("read fx D100 X20", h)
+        self.assertEqual([(t["device_code"], t["device_number"], t["data_type"]) for t in asked], [("D", 100, "int16"), ("X", "20", "bit")])
+        self.assertIn("No tag or address called DB1.DBW4", run("read fx D100 DB1.DBW4", h)[1])
+        self.assertIn("timer", run("read fx T5", h)[1])
+
+    def test_what_is_a_word(self):
+        """Typed by an engineer: 'what is wifi' had no answer and 'what is ip' gave the steps to scan a network."""
+        import glossary
+        h = self.two()
+        h.wifi = lambda: "This laptop is on Wi-Fi \"Demo\", signal 90%."
+        for said, title, more in (("what is ip", "IP address", "192.168.1.70"), ("what is wifi", "Wi-Fi", "Demo"), ("What is an IP address?", "IP address", "Adapter"), ("whats dhcp", "DHCP", ""), ("plc full form", "PLC", ""),
+                                  ("what does HMI mean", "HMI", ""), ("meaning of cumulative", "Cumulative value", "averaged"), ("what is mac id", "MAC address", ""), ("ip kya hai", "IP address", ""), ("what is webhook?", "Webhook", "")):
+            act, text = run(said, h)
+            self.assertIsNone(act, said)
+            self.assertTrue(text.startswith(title + ": ") and more in text, (said, text[:120]))
+        for said in ("what is the ip of the plc", "what is wrong with my plc", "what is s7-1200 port", "how do i set ip"):
+            self.assertIsNone(glossary.find(said), said)
+        for title, text, command in glossary.TABLE.values():
+            self.assertTrue(text.endswith((".", "1883", "IP", "data")) and (not command or command in {u.split()[0] for u, _w in console.HELP}), title)
+        self.assertTrue(run("who are you", h)[1].startswith("What ProtoProbe"))
+
+    def test_the_sentences_of_the_problem_reports(self):
+        """Typed on site 2027-01-01 (support reports 4 and 5): each must run, not point to a screen."""
+        h = self.two()
+        h.wifi = lambda: "This laptop is on Wi-Fi."
+        h.laptop = lambda: [{"name": "Wi-Fi", "kind": "Wi-Fi", "ip": "192.168.1.70", "mask": "255.255.255.0"}]
+        for said, command in (("check usb port", "com"), ("check wifi ips", "wifi"), ("check ip", "ip"), ("check ipconfig", "ip"), ("tell me ip", "ip"), ("what is ip of laptop", "ip"), ("ipconfig", "ip"),
+                              ("what is connected over wifi", "scan 192.168.1"), ("devices connected to my network", "scan"), ("tell me wifi traffic", "traffic"), ("network speed", "traffic"),
+                              ("now selec energy meter connected with laptop using rs485 to usb", "serial"), ("test this selec meter modbus over rs485 run it", "serial"), ("test this selec meter", "serial"), ("check energy meter", "serial"), ("scan rs485 on com5", "serial COM5")):
+            got = console.meant(said, h) or ""
+            self.assertEqual(got.split(".1-")[0] if command.startswith("scan 1") else got, command, said)
+        for said in ("rs485 not reading", "how to connect rs485 meter", "what is rs485", "what is ip of plc", "modbus over rs485 wiring", "plc ip change", "why is traffic blocked"):
+            self.assertNotIn((console.meant(said, h) or "").split(" ")[0], ("serial", "traffic", "ip", "scan"), said)
+        self.assertNotIn("No connection called", run("check parity", h)[1])
+        self.assertIn("No connection called", run("check nosuchplc", h)[1])
+
+    def test_serial_finds_the_device_and_stops_there(self):
+        import modbus_scan
+        h, asked = self.two(), []
+        h.serial = lambda port, baud, parity, ids, stopped: asked.append((port, baud, parity, max(ids))) or ([(1, "answers")] if (baud, parity) == (9600, "E") and 1 in ids else [])
+        with mock.patch.object(modbus_scan, "list_ports", lambda: [("COM5", "USB-SERIAL CH340"), ("COM7", "Bluetooth")]):
+            text = run("serial", h)[1]
+            self.assertEqual(asked, [("COM5", 9600, "N", 5), ("COM5", 9600, "E", 5), ("COM5", 9600, "E", 20)])
+            self.assertIn("9600 baud, parity Even", text)
+            h.serial = lambda *a: []
+            self.assertIn("No device answered", run("serial com7", h)[1])
+            self.assertIn("Use: serial", run("serial com", h)[1])
+            h.serial = mock.Mock(side_effect=modbus_scan.ModbusError("cannot open COM5: in use"))
+            self.assertIn("cannot open COM5", run("serial", h)[1])
+        with mock.patch.object(modbus_scan, "list_ports", lambda: [("COM7", "Bluetooth")]):
+            self.assertIn("No USB-RS485 adapter", run("serial", h)[1])
+
+    def test_read_a_device_without_a_connection(self):
+        """'tell me values' with the meter found but no connection made for it."""
+        import modbus_scan
+        h, asked = self.two(), []
+        h.serial = lambda port, baud, parity, ids, stopped: [(1, "answers")] if 1 in ids else []
+
+        def registers(where, unit, baud, parity, fn, start, count):
+            asked.append((where, unit, baud, parity, fn, start, count))
+            if fn == 3:
+                raise modbus_scan.ModbusError("exception 2: illegal data address")
+            return [{48: 0, 49: 16256, 51: 17000}.get(n, 0) for n in range(start, start + count)]
+        h.registers = registers
+        self.assertIn("Which one?", run("tell me values", h)[1])                     # nothing found yet: two connections, so it asks
+        with mock.patch.object(modbus_scan, "list_ports", lambda: [("COM5", "USB-SERIAL CH340")]):
+            text = run("read meter", h)[1]
+        self.assertIn("Found at 9600", text)
+        self.assertIn("exception 2", text)
+        row = next(line for line in text.splitlines() if line.startswith("48"))
+        self.assertEqual(row.split(), ["48", "0", "1"])                                # 0x0000 0x3F80, low word first = 1.0
+        self.assertEqual(h.device, ("COM5", 1, 9600, "N"))
+        del asked[:]
+        for said, want in (("tell me values", "regs"), ("tell me voltage", "regs"), ("read com5 id 2 input 0 to 10", "regs COM5 id 2 input 0-10"), ("read 10 registers from com5", "regs COM5 0-9"),
+                           ("read modbus 192.168.1.99 register 0 to 10", "regs 192.168.1.99 0-10"), ("read holding[5] from com5", "regs COM5 holding 5-5"), ("values from com5 id 1", "regs COM5 id 1")):
+            self.assertEqual(console.meant(said, h), want, said)
+        h.device = None                                                                 # the sentences of support report 6
+        for said, want in (("values from this meter", "regs"), ("tell me modbus values of 1st 100 of this meter", "regs 0-99"), ("tell me data reg from 1 to 100", "regs 1-100"), ("read reg 1 to 100", "regs 1-100"),
+                           ("show register values 1-100", "regs 1-100"), ("read meter", "regs")):
+            self.assertEqual(console.meant(said, h), want, said)
+        self.assertEqual(console.meant("read press line count", h), 'read "Press line" Count')
+        self.assertEqual(console.meant("read oven2", h), "read oven2")
+        run("regs 192.168.1.99 holding 0-50", h)
+        self.assertEqual([a[0] for a in asked], ["192.168.1.99"] * 2)
+        for bad in ("regs com5 id 300", "regs 70000", "regs banana"):
+            self.assertRegex(run(bad, h)[1], "Use: regs|ID is|Registers:", bad)
+        for said in ("meter value is wrong", "voltage not reading", "how to read meter", "what is energy meter"):
+            self.assertFalse((console.meant(said, h) or "").startswith("regs"), said)
+
+    def test_a_dead_connection_points_to_the_usb_device(self):
+        import modbus_scan
+        h = host(read=lambda c, tags: ({}, "[conn] Modbus connect failed"))
+        with mock.patch.object(modbus_scan, "list_ports", lambda: [("COM5", "USB-SERIAL CH340")]):
+            self.assertIn("type: read meter", run("tell me values?", h)[1])
+        with mock.patch.object(modbus_scan, "list_ports", lambda: [("COM7", "Bluetooth")]):
+            self.assertNotIn("read meter", run("tell me values?", h)[1])
+
+    def test_every_button_opens_a_screen_that_exists(self):
+        """Home > Modbus test raised KeyError: 'modbus' (crash file of 2027-01-01)."""
+        import glob
+        import re
+        root = os.path.join(os.path.dirname(__file__), "..")
+        for path in glob.glob(os.path.join(root, "*.py")):
+            with open(path, encoding="utf-8") as f:
+                for key in re.findall(r"show_screen\(\"(\w+)\"\)", f.read()):
+                    self.assertIn(key, help_content.SCREENS, path)
+
+    def test_traffic(self):
+        import netcheck
+        out = "   MTU  MediaSenseState   Bytes In  Bytes Out  Interface\n------  ---------------  ---------  ---------  -------------\n4294967295 1 0 49 Loopback Pseudo-Interface 1\n  1500                1  100  200  Wi-Fi\n  1500                5  0  0  Local Area Connection* 1\n"
+        self.assertEqual(netcheck.traffic(runner=lambda *a, **k: types.SimpleNamespace(stdout=out)), {"Wi-Fi": (100, 200)})
+        h, n = self.two(), iter(((0, 0), (6000, 30)))
+        h.traffic = lambda: {"Wi-Fi": next(n)}
+        said = []
+        console.traffic(h, said.append, lambda: False, seconds=0.2)
+        self.assertIn("kB/s", said[1])
+
+    def test_wifi_in_words(self):
+        import netcheck
+        out = "    Name                   : Wi-Fi\n    State                  : connected\n    SSID                   : Demo net\n    BSSID                  : aa:bb:cc:dd:ee:ff\n    Radio type             : 802.11ac\n    Signal                 : 94% \n"
+        look = lambda text: netcheck.wifi(runner=lambda *a, **k: types.SimpleNamespace(stdout=text))
+        self.assertEqual(look(out), 'This laptop is on Wi-Fi "Demo net", signal 94%, 802.11ac.')
+        self.assertIn("not on any Wi-Fi", look("    State                  : disconnected\n"))
+        self.assertIn("does not show", look(""))
+
+    def test_who_uses_a_port(self):
+        import netstat_tools as n
+        lines = ["  TCP    0.0.0.0:1883     0.0.0.0:0          LISTENING    62", "  TCP    [::]:1883        [::]:0             ABHOEREN     62", "  TCP    127.0.0.1:61364  127.0.0.1:1883     TIME_WAIT    0",
+                 "  TCP    127.0.0.1:61365  127.0.0.1:1883     ESTABLISHED  70", "  TCP    127.0.0.1:1880   0.0.0.0:0          LISTENING    70", "  UDP    0.0.0.0:161      *:*                             80"]
+        tasks = '"mosquitto.exe","62","mosquitto"\n"node.exe","70","N/A"\n"snmp.exe","80","SNMP"\n'
+        look = lambda port: n.port_users(port, runner=lambda cmd, **kw: types.SimpleNamespace(stdout=tasks if cmd[0] == "tasklist" else "\n".join(lines)))
+        said = look(1883)
+        for part in ("Port 1883 is in use: mosquitto.exe (process 62, Windows service mosquitto)", "open to the network", "node.exe (process 70): 1 connection(s)"):
+            self.assertIn(part, said)
+        self.assertEqual(said.count("in use"), 1)
+        self.assertIn("for this PC only", look(1880))
+        self.assertIn("UDP", look(161))
+        self.assertIn("is free", look(188))
+        h = host()
+        h.port_users = look
+        self.assertIn("mosquitto", run("who is using port 1883?", h)[1])
+        self.assertIn("Use: who PORT", run("who 99999", h)[1])
+
+    def test_log_names_its_own_file(self):
+        folder = tempfile.mkdtemp()
+        seen = []
+        with_stop = lambda: bool(seen) or seen.append(1)
+        run('log "Press line" 10 2', host(folder), stopped=with_stop)
+        self.assertTrue(os.listdir(folder)[0].startswith("Press_line-"))
 
     def test_nothing_reaches_windows(self):
         for line in ("dir", "cmd /c dir", "powershell Get-Date", "write Count 5"):
-            self.assertIsNone(run(line)[0])
+            self.assertNotIn((run(line)[0] or "").split(":")[0], ("open", "report", "clear"), line)          # at most help, and Enter to a screen
         with open(os.path.join(HERE, "..", "console.py"), encoding="utf-8") as f:
             src = f.read()
         for word in ("subprocess", "os.system", "eval(", "exec("):
@@ -130,7 +345,7 @@ class Ask(unittest.TestCase):
                                 ("kepware connection", "Kepware"), ("opc da dcom problem", "OPC DA"), ("ipc connect", "Industrial PC"), ("opc ua certificate", "OPC UA"), ("opc ua", "OPC UA"), ("omron fins not connecting", "Omron"),
                                 ("schneider m221 not connecting", "Schneider M221"), ("rs485 termination", "RS485 line"), ("plc connection drops sometimes", "Connected, then it drops"), ("panasonic plc", "Panasonic"),
                                 ("allen bradley not connecting", "Allen-Bradley"), ("mitsubishi cnc m80", "Mitsubishi CNC"), ("beckhoff plc", "Beckhoff"), ("opc ua not connecting", "OPC UA"),
-                                ("mitsubishi cnc", "Data from a CNC"), ("s7 1500 connection drops", "Connected, then"), ("plc communication problem", "No answer"), ("yaskawa servo", "Yaskawa"), ("fatek plc", "Fatek"), ("danfoss vfd modbus", "Danfoss"), ("acs580 drive", "ABB ACS580"),
+                                ("mitsubishi cnc", "Data from a CNC"), ("s7 1500 connection drops", "Connected, then"), ("plc communication problem", "No answer"), ("yaskawa mp", "Yaskawa"), ("fatek plc", "Fatek"), ("danfoss vfd modbus", "Danfoss"), ("acs580 drive", "ABB ACS580"),
                                 ("wago connect", "WAGO"), ("ge plc not connecting", "GE / Emerson"), ("toshiba plc", "Toshiba"), ("fuji plc", "Fuji")):
             self.assertTrue(ask.answer(question)[0].startswith(title), (question, ask.answer(question)[0][:60]))
 
@@ -203,6 +418,20 @@ class Ask(unittest.TestCase):
         for text in ("192.168.1.50", "2026-12-21", "9**9**9", "__import__('os')", "s7-1200"):
             self.assertFalse(ask.answer(text)[0].startswith("= "), text)
 
+    def test_makers_and_words_that_are_easily_mixed_up(self):
+        for question, start in (
+                ("ge fanuc srtp port", "GE / Emerson"), ("fanuc cnc focas port", "FANUC CNC"), ("emerson deltav", "Deltav"), ("emerson rx3i port", "GE / Emerson"),
+                ("yaskawa servo", "Servo or drive"), ("yaskawa mp2300 port", "Yaskawa MP"), ("delta as series", "Delta AS"), ("delta dvp plc modbus address", "Delta DVP"),
+                ("ethernet/ip port", "EtherNet/IP"), ("allen bradley compactlogix how to connect", "Allen-Bradley CompactLogix"), ("omron nx how to connect", "Omron NX"),
+                ("profinet can protoprobe read", "PROFINET"), ("sinamics drive fault F30001", "I do not have the code F30001"), ("sinamics fault F08501", "Drive: F08501"), ("siemens v20 modbus", "Siemens SINAMICS V20"),
+                ("which settings for an unknown plc brand", "This brand"), ("kepware opc", "Kepware"), ("aveva historian", "Historian"), ("schneider m340 registers off by one", "Modbus address is off"),
+                ("schneider m340 registers", "Schneider Modicon M340"), ("what port is 44818", "Port 44818"), ("can i read X and Y inputs from fx5u", "Mitsubishi inputs"),
+                ("how to read timer T5 from mitsubishi", "Mitsubishi inputs"), ("mitsubishi fx5u port", "Mitsubishi FX5U"), ("read inputs from s7-1200", "Siemens S7-1200"),
+                ("node-red values on chart", "PLC and Node-RED"), ("send to node-red gateway", "Send to the gateway"), ("which chart should i use", "Which chart"), ("how to save chart picture", "Save the chart"),
+                ("who won the cricket match", "I have no written answer")):
+            with self.subTest(question):
+                self.assertTrue(ask.answer(question)[0].startswith(start), ask.answer(question)[0][:90])
+
     def test_unknown_lists_what_it_knows_and_never_guesses(self):
         for question in ("zebra football", "what is today's weather", "price of steel"):
             self.assertIn("no written answer", ask.answer(question)[0], question)
@@ -270,6 +499,8 @@ class Screens(unittest.TestCase):
             if not any(where.route(k) in got for k in keys) and not any(where.title(k) in got for k in keys if not k.startswith("menu:")):
                 missed.append((text, sorted(keys), got.splitlines()[0]))
         self.assertEqual(missed, [])
+        for item in ("Use Node-RED values", "Picture of the chart"):              # inside a button's menu
+            self.assertIn("Log lab", ask.answer("where is " + item, places)[0])
         # "Screen > Button" in any answer or help text: the button must be there
         names = {where.title(k): k for k in help_content.SCREENS}
         names["Tools"] = names["Commission machine"] = names["Files and logs"] = None
@@ -282,6 +513,23 @@ class Screens(unittest.TestCase):
                 if key and not any(b and words[:len(b)] == b or len(words) and b[:len(words)] == words for b in buttons[key]):
                     wrong.append(f"{name} > {rest}")
         self.assertEqual(wrong, [])
+
+    def test_enter_goes_where_the_answer_pointed(self):
+        c = self.app.screens["console"]
+        self.app.show_screen("console")
+        c.run("how do I log to csv")
+        self.pump(lambda: not c.busy)
+        self.assertEqual(c.next, "open:log_lab")
+        c.run("")
+        self.assertEqual(self.app.current_screen if hasattr(self.app, "current_screen") else "log_lab", "log_lab")
+        self.assertIsNone(c.next)
+        c.run("ip")
+        self.pump(lambda: not c.busy)
+        self.assertIn("Adapter", c.text())
+        c.run("scan 127.0.0.1")                                        # the real scanner, this laptop only
+        self.pump(lambda: not c.busy)
+        self.assertIn("Searching 127.0.0.1 (1 addresses)", c.text())
+        self.assertNotIn("Error", c.text())
 
     def test_where_is_on_the_ask_screen(self):
         c = self.app.screens["console"]

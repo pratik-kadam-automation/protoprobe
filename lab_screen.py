@@ -1,5 +1,6 @@
 """lab_screen.py -- the Test lab screen: practice and exploring on THIS laptop only (full Node-RED, a local MQTT broker, Grafana, a simulated PLC, an MQTT listener).
 Everything here is SIMULATION and nothing in it reaches a real machine, gateway, broker or dashboard. The logic is in lab.py."""
+import concurrent.futures
 import json
 import os
 import queue
@@ -38,8 +39,9 @@ class LabScreen(ttk.Frame):
         self.setting_up = set()
         self.rows = {}
         self._q = queue.Queue()
+        self.ports, self._looking = {}, False                # tool name -> its port answers; filled in the background while the screen is open
         self._build()
-        self.refresh()
+        self.refresh(look=False)
         self.after(1500, self._tick)
 
     def base(self):
@@ -138,9 +140,20 @@ class LabScreen(ttk.Frame):
         return lab_setup.lab_node(self.base()) or self.finder("node")
 
     # ---- tools --------------------------------------------------------------------------------------------------------------
-    def refresh(self):
+    def look(self):
+        """Ask the ports of all tools at the same time (a silent port takes 0.4 s, so one after the other froze the window for seconds)."""
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+                names = list(lab.TOOLS)
+                self.ports = dict(zip(names, pool.map(lambda n: lab.port_open("127.0.0.1", lab.TOOLS[n]["port"]), names)))
+        finally:
+            self._looking = False
+
+    def refresh(self, look=True):
+        if look:
+            self.look()
         for name, ui in self.rows.items():
-            st = lab.status_of(name, self.find)
+            st = lab.status_of(name, self.find, port_check=lambda _h, _p, n=name: self.ports.get(n, False))
             builtin = name == "mosquitto" and not st["installed"]
             running = self.procs.running(name) or (builtin and self.broker is not None and self.broker.running())
             if running:
@@ -643,7 +656,11 @@ class LabScreen(ttk.Frame):
                 del self.pending_open[name]
                 self.say(f"{name}: did not answer within 2 minutes. Look at its log: {os.path.join(self.base(), 'logs', name + '.log')}")
         try:
-            self.refresh()
+            if self.winfo_viewable():                                   # a closed screen asks no port: it opened a connection to the MQTT broker every 1.5 seconds all day
+                self.refresh(look=False)
+                if not self._looking:
+                    self._looking = True
+                    threading.Thread(target=self.look, daemon=True).start()
             self.after(1500, self._tick)
         except tk.TclError:
             return

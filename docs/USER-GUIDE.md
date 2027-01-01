@@ -36,10 +36,15 @@ Type a question and get the matching help, or type a command to read, check and 
 **Use it:** When you do not know where to go, or when someone helps you over remote desktop and wants quick checks.
 
 **Steps:**
-1. Type a question, for example: how do I connect an FX5U
-2. Type help for the commands. status, list, check NAME and read NAME are the usual first four.
-3. log NAME 600 5 file.csv reads the tags every 5 seconds for 10 minutes into a CSV file.
-4. Stop ends a long command. The up arrow brings back the last line.
+1. Press >_ at the top right. Type a question, for example: how do I connect an FX5U
+2. Say what you want and it runs: scan my network, read all tags of press, is press connected, log press for 10 minutes.
+3. Type help for the commands. An answer that belongs to a screen or a command ends with Press Enter: Enter on the empty line goes there or runs it.
+4. log NAME 600 5 file.csv reads the tags every 5 seconds for 10 minutes into a CSV file.
+5. Stop ends a long command. The up arrow brings back the last line.
+6. Test a flow's logic on an old log: type replay, choose the Node-RED flow (export) and the gateway logs. It shows what the flow would have sent; nothing is sent.
+7. Then type logbook and choose the operator's book (CSV or Excel): every batch found, missed or extra, with the time difference. Changed the flow? Export it again and type replay again.
+8. Let your own AI help: the AI button at the top right. It can search the network, find out why a PLC does not connect, look for tags, read values and give the gateway's message format and point table, but never write to a PLC. It saves tags by itself when they match the maker's register list, else after you press Save, and then records their values for 10 minutes into a file on this laptop. Once per laptop press Set up ChatGPT there, then ask in Work or Codex inside the ChatGPT desktop app, not in its plain Chat. Program code stays in ProtoProbe.
+9. It also says which PLC software and version you need, opens it after you press Open, and gives the steps for GX Works3 and TIA Portal. What worked and where you were stuck is kept: Report a problem sends it.
 
 **Watch out:**
 - Answers come from ProtoProbe's own help, not from an AI, and need no network.
@@ -61,12 +66,13 @@ Where you tell ProtoProbe how to reach each PLC (protocol, PLC type, address) an
 
 **Steps:**
 1. Add Connection: choose the PLC type (it fills in sensible defaults), type the IP, press Test connection, then Save. Address not known: Find a PLC.
-2. Click the connection in the table. The buttons for it are grey until one is chosen; double-click a row to edit it.
-3. Read a Value: read one address to prove the link works before anything else.
-4. Scan for Live Tags: read a range of addresses a few times and see which ones change (finds candidate tags).
-5. Manage Tags / Import tags from file: build the list of tags to poll. Reads Excel / CSV tag lists, text PDFs and GX Works3 CSV exports (label list, program listing; UTF-16 is fine).
-6. Start All: poll the tags on every enabled connection. Stop All stops it.
-7. If a read fails: Connection doctor (Mitsubishi) or Capture traffic (any connection with an IP) say why.
+2. Mitsubishi X and Y: set X / Y numbers in the connection (octal on FX5U, hex on Q, L, iQ-R), then read them with data type bit. Timers: TN is the value, TS the contact; counters: CN and CS.
+3. Click the connection in the table. The buttons for it are grey until one is chosen; double-click a row to edit it.
+4. Read a Value: read one address to prove the link works before anything else.
+5. Scan for Live Tags: read a range of addresses a few times and see which ones change (finds candidate tags).
+6. Manage Tags / Import tags from file: build the list of tags to poll. Reads Excel / CSV tag lists, text PDFs and GX Works3 CSV exports (label list, program listing; UTF-16 is fine).
+7. Start All: poll the tags on every enabled connection. Stop All stops it.
+8. If a read fails: Connection doctor (Mitsubishi) or Capture traffic (any connection with an IP) say why.
 
 **Watch out:**
 - A Mitsubishi Q series has NO default MC port: it is the one set under Open settings in the PLC. Choose tcp or udp to match it.
@@ -224,13 +230,13 @@ Draws gateway logs, CSV logs or live values so you can look closely at what happ
 1. Press Open logs (several days at once is fine). Auto draw picks the liveliest signals; pick others in the list, Ctrl for several.
 2. Move over the chart to read every signal at that moment. Turn the wheel or drag a box to zoom; Back undoes it. Drag the small strip below to move.
 3. Click one moment, then a second one: the time between them and every change is shown.
-4. Right-click to mark a moment. Save marks writes them with the values to a CSV.
+4. Right-click to mark a moment. Save > Marks writes them with the values to a CSV. Save > Picture writes the chart as it is on screen to a PNG.
 5. Scatter draws two signals against each other. Drag a box over dots to see those moments on the chart; click a dot to go there.
 6. Batches draws every batch from the same start. Red is the one furthest from the typical curve. Click a line to see that batch.
 7. Limits: choose a signal, type a number, press Set. Each time beyond it is listed with how long it lasted; click one to go there.
 8. Logbook / OEE: type, paste or open the operator's logbook (on time, off time, any numbers) and press Compare. Signals that tell the same story come first. Next difference shows where they do not agree. At the machine, press Start now and Stop now instead of typing.
 9. OEE there: choose the Running, Count and Reject signals and type the ideal seconds per part. What you do not choose stays not known. Click two points for a part of the log.
-10. Use live values collects what the running connections read, until you press Stop live.
+10. Live chart > Use ProtoProbe values collects what the running connections read. Use Node-RED values adds what the flow in the Test lab sends (Modbus TCP practice PLC, MQTT broker and Node-RED started): tick both to compare the PLC with Node-RED's result on one chart.
 
 **Watch out:**
 - A gap in the line means no reading: nothing is filled in.
@@ -240,6 +246,31 @@ Draws gateway logs, CSV logs or live values so you can look closely at what happ
 - A date such as 03/04 is read as day first. Times without a zone are taken as this laptop's time.
 
 **Can I skip it?** Skip it if you have no logs yet.
+
+### Check sent data
+
+Holds the messages a gateway sends against what the receiver expects, and names each mistake: wrong type, wrong machine ID, wrong tag name, wrong scale, wrong time.
+
+**Use it:** When the dashboard or the receiving company says a value is wrong or missing, or before you hand over a new gateway.
+
+**You need:**
+- One message, better a log of some minutes: a total shows itself only after about ten readings.
+- What the receiver expects: the commissioning pack, or its tag list as CSV with the headings name, type, unit.
+
+**Steps:**
+1. What is sent: press Listen to MQTT, connect, wait for some messages and press Check these messages. Or open a log, or paste a message or a webhook request with its headers.
+2. What is expected: press This job's pack, or open a pack or the receiver's tag list.
+3. Press Check. Wrong is a mistake, Check can also be right, Fine needs nothing.
+4. Click a line: what to do is shown below, and the tag is marked in the message. Broken JSON is marked at its line.
+5. Copy report puts the whole list on the clipboard for a mail.
+6. Your own AI (the AI button) can run the same check: paste the message in its chat, or press Check here first and ask it.
+
+**Watch out:**
+- It shows what left your side, not what the receiver does with it afterwards.
+- The type (instantaneous, cumulative) is usually set at the receiver, not in the message: the check looks at how the value moves.
+- Nothing is sent, changed or saved. Remove a password or token before you paste.
+
+**Can I skip it?** Skip it when the receiver shows the same values as the machine.
 
 ## Commission
 
@@ -305,6 +336,7 @@ A guided wizard that finds each signal's address and proves it against the machi
 **Watch out:**
 - Practice mode uses a simulated PLC: it needs no hardware and is the safe way to learn the wizard.
 - OPC UA and BACnet have no memory to scan: add the connection on Connections, pick the points with Browse, then press Use a connection's tags on step 2. Those tags come in unverified: check each value against the HMI or BMS screen.
+- Mitsubishi X, Y, M, timers and counters: add them on Connections, tick them for the output JSON, and step 3 takes them. X and Y need the connection's X / Y numbers (octal or hex).
 - For OPC UA the pack carries the server address the on-prem agent connects to: the connection's endpoint, or opc.tcp://<PLC IP>:<port>. Type the full endpoint on step 1 if the server has a path.
 
 **Can I skip it?** Skip it if you only need to read values or diagnose a link.
@@ -583,6 +615,7 @@ Usual causes:
 
 What to do:
 - Press Report a problem at the top right: write what went wrong, read the text, tick the box and Send (VPN). Without the VPN, Save file and send it by mail or chat.
+- Add picture puts one PNG or JPG with the report in the saved zip file. Send carries the text only.
 
 ### I do not know the PLC's address or protocol
 
@@ -599,6 +632,14 @@ Usual causes:
 
 What to do:
 - Help > Open connection reports folder. One file per month, opens in Excel. It stays on this PC unless you switch on Help > Send connection reports to my dashboard (needs the VPN; tried again every 10 minutes). It holds PLC addresses and values.
+
+### What does ProtoProbe record about my work?
+
+Usual causes:
+- The line at the bottom says it: usage of this tool is recorded. Per session: laptop name, Windows user, time, open job, screens, commands, questions of the AI with ProtoProbe's answer, steps, tags saved, what failed, and your answer at the end (Worked, Not fully, Did not work). It can hold PLC addresses, tag names and values.
+
+What to do:
+- Click that line to see the files. On an enrolled laptop they go to your company's dashboard by themselves, later when there is no connection. Passwords, tokens, PLC programs and Node-RED code are not kept.
 
 ### ProtoProbe says the trial has ended
 
@@ -621,6 +662,7 @@ What to do:
 - **ip**: The PLC's IP address, for example 192.168.1.50. This PC must be in the same network (the first three numbers equal with mask 255.255.255.0) or have a route to it.
 - **port**: The TCP/UDP port. Modbus TCP is usually 502. Mitsubishi MC has NO default: it is the port set under Open settings in the PLC. Not known? Network tools > Ports of one device, or Connection doctor.
 - **transport**: tcp or udp. For Mitsubishi MC it must match the protocol chosen under Open settings in the PLC. If a read times out on tcp, try udp.
+- **xy_numbers**: How GX Works writes the numbers of inputs (X) and outputs (Y). FX5U: octal (X7, then X10). Q, L and iQ-R: hex (XF, then X10). Only needed to read X or Y.
 - **unit_id**: The Modbus unit ID (slave address) set on the device, 1 to 247. One converter can have many devices behind it, each with its own ID. Not known? Modbus test > Search IP finds it.
 - **rack**: Siemens rack number. S7-1200 and S7-1500 use 0.
 - **slot**: Siemens CPU slot. S7-1200 and S7-1500 use 1, S7-300 usually 2. For an S7-400 it depends on the hardware layout.

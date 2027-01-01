@@ -203,7 +203,7 @@ def describe(key):
     p = get(key)
     lines = []
     if p.driver:
-        readable = ", ".join(f"{a.flag} ({a.name})" for a in p.areas if a.readable)
+        readable = ", ".join(f"{a.flag} ({a.name})" for a in p.areas if a.readable) + (MC_ALSO if key in XY_NUMBERS else "")
         lines.append(f"ProtoProbe can connect to this type. It reads: {readable}." if readable else "ProtoProbe can connect to this type.")
         not_read = [a for a in p.areas if not a.readable]
         if not_read:
@@ -221,6 +221,10 @@ def describe(key):
     return "\n".join(lines)
 
 
+# ProtoProbe itself reads more Mitsubishi devices than the shared contract lists: the contract says what the on-prem agent's driver can read.
+XY_NUMBERS = {"FX5U_TCP": "octal", "Q_TCP": "hex"}          # how X and Y are written on that type
+MC_ALSO = ", X / Y (inputs, outputs), TN / TS (timer value, contact), CN / CS (counter value, contact)"
+
 # Help shown in the Add Connection window for types that need setup on the PLC first. NOT part of the shared contract (the exported catalog does not carry it).
 SETUP_HINTS = {
     "Q_TCP": [
@@ -229,7 +233,7 @@ SETUP_HINTS = {
         "Port: there is NO default. It is the port someone set under 'Open settings' in GX Works2 (MC protocol, binary code, TCP or UDP: put the same choice in the connection's transport field). GX Works2 can show the port number in hexadecimal (1388 hex = 5000 decimal) and ProtoProbe wants DECIMAL: if unsure, copy the number a working program uses, or let the Connection doctor test the ports and say which one answers. "
         "Usual choices: 5000, 5001, 5006, 5007. Not known? Network tools > Port scanner, ports 5000-5020 (the PLC IP must answer first).",
         "If nothing answers: the Open settings were never written to the PLC (write the parameters, then power the PLC off and on once), or the CPU has no Ethernet port.",
-        "On Q series the X and Y numbers are hexadecimal (X0 to XF, then X10). ProtoProbe reads D, M, R, W.",
+        "On Q series the X and Y numbers are hexadecimal (X0 to XF, then X10).",
     ],
     "FX5U_TCP": [
         "FX5U: the SLMP port is set in GX Works3 (Ethernet port > external device communication); 5007 and 5006 are the usual choices.",

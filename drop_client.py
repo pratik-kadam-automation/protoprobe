@@ -603,6 +603,8 @@ class Sender:
 
 class Worker:
     """The background thread: scans the visit folder, steps the sender, renews the pass when it is near its end. `status()` is safe to call from the screen."""
+    visit_label = ""                     # added to the visit's name on the dashboard
+
     def __init__(self, store, root_fn, api_factory=None, interval=3.0, clock=time.time):
         self.store, self.root_fn, self.interval, self.clock = store, root_fn, interval, clock
         self.api_factory = api_factory or (lambda base, token_fn: Api(base, token_fn))
@@ -672,7 +674,7 @@ class Worker:
         self._last_open = self.clock()
         try:
             api = self.api_factory(cfg["laptop_url"], lambda: "")
-            r = api.laptop_visit(cfg["laptop_secret"])
+            r = api.laptop_visit(cfg["laptop_secret"], *([self.visit_label] if self.visit_label else []))
         except DropError as e:
             if e.status != 0:
                 self.note = e.message

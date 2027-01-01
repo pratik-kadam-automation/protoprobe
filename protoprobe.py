@@ -35,7 +35,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.7.1"
+APP_VERSION = "0.7.2"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -47,6 +47,7 @@ def resource_path(relative_path: str) -> str:
 sys.path.insert(0, resource_path("edge-gateway"))
 from drivers.modbus_driver import ModbusDriver
 from drivers.s7_driver import S7Driver
+from drivers import mc_driver
 from drivers.mc_driver import MCProtocolDriver
 from drivers.opcua_driver import OPCUADriver
 from drivers.bacnet_driver import BACnetDriver
@@ -82,6 +83,7 @@ from modbus_screen import ModbusTestScreen
 from opcua_screen import OpcUaScreen, cert_folder
 from project_files_screen import ProjectFilesScreen
 from console_screen import ConsoleScreen
+from send_check_screen import SendCheckScreen
 from log_lab_screen import LogLabScreen
 import ask
 import comm_faults
@@ -121,6 +123,7 @@ NAV_ITEMS = [
     ("crosswalk", "Resolve crosswalk"),
     ("project_files", "Project files"),
     ("log_lab", "Log lab"),
+    ("send_check", "Check sent data"),
     ("network", "Network tools"),
     ("modbus_test", "Modbus test"),
     ("opcua_test", "OPC UA test"),
@@ -150,7 +153,7 @@ INTERFACE_FIELDS = {
     "modbus_rtu": [("port", "COM3"), ("baudrate", "9600"), ("parity", "N"),
                    ("stopbits", "1"), ("bytesize", "8"), ("unit_id", "1")],
     "s7comm": [("ip", "192.168.1.50"), ("rack", "0"), ("slot", "1")],
-    "mc_protocol_3e": [("ip", "192.168.3.250"), ("port", "5010"), ("transport", "tcp")],
+    "mc_protocol_3e": [("ip", "192.168.3.250"), ("port", "5010"), ("transport", "tcp"), ("xy_numbers", "not set")],
     "opcua": [("endpoint", "opc.tcp://192.168.1.70:4840")],
     "bacnet_ip": [("local_ip", "192.168.1.10"), ("device_instance", "260001"), ("device_ip", "192.168.1.20"),
                   ("remote_device_instance", "0"), ("device_port", "47808")],
@@ -171,8 +174,7 @@ FIELD_OPTIONS = {
         "hint": "int16/uint16 = signed/unsigned 16-bit whole number. int32/uint32 = "
                 "32-bit whole number. float32 = decimal value (_be/_le = byte order -- "
                 "try _be first, switch to _le if the number looks wildly wrong). "
-                "bit = a single on/off value (S7 only, used with Bit offset below) -- "
-                "typical for I/Q/M areas.",
+                "bit = a single on/off value (Siemens I/Q/M with Bit offset below; Mitsubishi X, Y, M, TS, CS).",
     },
     "area": {
         "options": ["DB", "I", "Q", "M"],
@@ -188,9 +190,10 @@ FIELD_OPTIONS = {
                 "registers. coil = single on/off bit.",
     },
     "device_code": {
-        "options": ["D", "M", "R", "W"],
-        "hint": "D = Data register (most common). M = internal relay/bit. "
-                "R = file register. W = link register.",
+        "options": ["D", "M", "R", "W", "X", "Y", "TN", "TS", "TC", "CN", "CS", "CC"],
+        "hint": "D = data register. M = relay. R = file register. W = link register (type its number in decimal: W1F is 31). "
+                "X = input, Y = output: type the number as in GX Works, data type bit. "
+                "TN / CN = timer / counter value. TS / CS = its contact, TC / CC = its coil: data type bit.",
     },
     "object_type": {
         "options": ["analogInput", "analogOutput", "analogValue", "binaryInput",
@@ -1956,7 +1959,7 @@ class ConnectionsScreen(ttk.Frame):
         def tag_dialog(existing_tag):
             twin = tk.Toplevel(win)
             twin.title("Edit Tag" if existing_tag else "Add Tag")
-            twin.geometry("440x380")
+            twin.geometry("440x440")
             twin.grab_set()
 
             ttk.Label(twin, text="Name").pack(anchor="w", padx=8, pady=(8, 0))
@@ -2516,7 +2519,7 @@ class ConnectionsScreen(ttk.Frame):
         ttk.Entry(top, textvariable=words, width=22).pack(side="left")
         auto = tk.BooleanVar(value=False)
         ttk.Checkbutton(top, text="Refresh every 2 s", variable=auto).pack(side="left", padx=14)
-        tree = ttk.Treeview(win, columns=("local", "remote", "state", "process", "pid"), show="headings", height=14)
+        tree = ttk.Treeview(win, columns=("local", "remote", "state", "process", "pid"), show="headings", height=6)       # grows with the window; the buttons below stay visible
         for c, t, w in (("local", "This PC", 200), ("remote", "Other side", 200), ("state", "State", 120), ("process", "Program", 200), ("pid", "PID", 60)):
             tree.heading(c, text=t)
             tree.column(c, width=w)
@@ -2525,9 +2528,9 @@ class ConnectionsScreen(ttk.Frame):
         verdict.pack(fill="x", padx=8, pady=(0, 4))
         status = ttk.Label(win, text="", foreground=themes.colour("muted"))
         status.pack(anchor="w", padx=8)
-        state = {"rows": [], "busy": False}
+        state = {"rows": [], "busy": False, "who": ""}
         hidden = hidden_subprocess_kwargs()
-        results = queue.Queue()
+        results, answers = queue.Queue(), queue.Queue()
 
         def show():
             tree.delete(*tree.get_children())
@@ -2536,8 +2539,18 @@ class ConnectionsScreen(ttk.Frame):
                 tree.insert("", "end", values=(r["local"], r["remote"], r["state"], r["process"], r["pid"]))
             status.configure(text=f"Showing {len(shown)} of {len(state['rows'])} TCP connection(s)")
             verdict.delete("1.0", "end")
-            if ip:
+            if state["who"]:
+                verdict.insert("end", state["who"])                       # the answer stays when the list refreshes
+            elif ip:
                 verdict.insert("end", netstat_tools.plc_verdict(state["rows"], ip))
+
+        def who_uses(_e=None):
+            typed = port.get().strip()
+            if not typed.isdigit() or not 0 < int(typed) < 65536:
+                state["who"] = "Type a port number from 1 to 65535, for example 1883."
+                return show()
+            btn_who.configure(state="disabled")
+            threading.Thread(target=lambda: answers.put(netstat_tools.port_users(int(typed), hidden_kwargs=hidden)), daemon=True).start()
 
         def refresh():
             if state["busy"]:
@@ -2558,6 +2571,12 @@ class ConnectionsScreen(ttk.Frame):
                 if error:
                     verdict.delete("1.0", "end")
                     verdict.insert("end", error)
+            except queue.Empty:
+                pass
+            try:
+                state["who"] = answers.get_nowait()
+                btn_who.configure(state="normal")
+                show()
             except queue.Empty:
                 pass
             win.after(200, poll)
@@ -2581,7 +2600,14 @@ class ConnectionsScreen(ttk.Frame):
         row = ttk.Frame(win)
         row.pack(fill="x", padx=8, pady=(0, 8))
         ttk.Button(row, text="Refresh now", command=refresh).pack(side="left", padx=2)
+        ttk.Label(row, text="Port of this PC").pack(side="left", padx=(20, 4))
+        port = ttk.Entry(row, width=7)
+        port.pack(side="left")
+        port.bind("<Return>", who_uses)
+        btn_who = ttk.Button(row, text="Who uses this port", command=who_uses)
+        btn_who.pack(side="left", padx=6)
         ttk.Button(row, text="Close", command=win.destroy).pack(side="right", padx=2)
+        win.port_entry, win.btn_who, win.verdict = port, btn_who, verdict
         win.netstat_refresh, win.netstat_state, win.netstat_tree = refresh, state, tree
         poll()
         tick()
@@ -2793,7 +2819,7 @@ class ConnectionsScreen(ttk.Frame):
             row.pack(side="left", padx=8)
             ttk.Label(row, text=label).pack()
             if label == "device_code":
-                e = ttk.Combobox(row, values=["D", "M", "R", "W"], width=6, state="readonly")
+                e = ttk.Combobox(row, values=["D", "M", "R", "W", "X", "Y", "TN", "TS", "CN", "CS"], width=6, state="readonly")
                 e.set(default)
             elif label == "register_type":
                 e = ttk.Combobox(row, values=["holding", "input"], width=10, state="readonly")
@@ -2886,8 +2912,16 @@ class ConnectionsScreen(ttk.Frame):
             try:
                 snapshots_n = int(snapshots_entry.get().strip())
                 delay_s = float(delay_entry.get().strip())
-                params = {k: (e.get().strip() if isinstance(e, ttk.Combobox) else int(e.get().strip()))
-                          for k, e in range_entries.items()}
+                params = {k: e.get().strip() for k, e in range_entries.items()}
+                if params.get("device_code") in ("X", "Y"):
+                    numbers = params["xy_numbers"] = conn.interface.get("xy_numbers")
+                    try:
+                        for k in ("start", "end"):
+                            params[k] = mc_driver.device_number(params["device_code"], params[k], numbers)
+                    except ValueError as exc:
+                        messagebox.showerror("X / Y numbers", str(exc), parent=win)
+                        return
+                params = {k: v if isinstance(range_entries.get(k), ttk.Combobox) or k == "xy_numbers" else int(v) for k, v in params.items()}
             except ValueError:
                 messagebox.showerror("Invalid input", "Check the range/snapshot fields are valid numbers")
                 return
@@ -3150,36 +3184,25 @@ class ConnectionsScreen(ttk.Frame):
 
         def fetch_objects():
             async def _fetch():
-                import bacpypes3.app
-                import bacpypes3.local.device
+                from drivers.bacnet_driver import make_app, read_point
                 from bacpypes3.pdu import Address
                 from bacpypes3.primitivedata import ObjectIdentifier
 
                 iface = conn.interface
-                device_obj = bacpypes3.local.device.LocalDeviceObject(
-                    objectName="protoprobe-browse",
-                    objectIdentifier=int(iface.get("device_instance", 599999)),
-                    maxApduLengthAccepted=1024,
-                    segmentationSupported="segmentedBoth",
-                )
-                app = bacpypes3.app.Application.from_object_name_and_address(
-                    device_obj, f"{iface['local_ip']}/24"
-                )
+                app = make_app(iface["local_ip"], iface.get("device_instance", 599999), "protoprobe-browse")
                 try:
                     dest = Address(f"{iface['device_ip']}:{iface.get('device_port', 47808)}")
                     dev_oid = ObjectIdentifier(("device", int(iface["remote_device_instance"])))
 
-                    length = int(await app.read_property(dest, dev_oid, "objectList", 0))
+                    length = int(await read_point(app, dest, dev_oid, "objectList", 0))
                     results = []
                     for i in range(1, length + 1):
                         try:
-                            oid = await app.read_property(dest, dev_oid, "objectList", i)
+                            oid = await read_point(app, dest, dev_oid, "objectList", i)
                             obj_type, obj_inst = oid[0], int(oid[1])
                             obj_type_str = obj_type if isinstance(obj_type, str) else str(obj_type)
                             try:
-                                name = await app.read_property(
-                                    dest, ObjectIdentifier((obj_type_str, obj_inst)), "objectName"
-                                )
+                                name = await read_point(app, dest, ObjectIdentifier((obj_type_str, obj_inst)), "objectName")
                             except Exception:
                                 name = "?"
                             results.append((str(name), obj_type_str, obj_inst))
@@ -5021,6 +5044,8 @@ class App(tk.Tk):
         self.opacity = 1.0
         themes.apply(self, self.palette_key, sv_ttk if SV_TTK_AVAILABLE else None)       # before any widget exists, so plain Tk widgets pick the colours up
         self.prefs_path = None                  # set by enable_workspace: a plain App() in a test never reads or writes a profile
+        self.history = self.history_sender = self._history_lines = None       # the usage history (usage_log.py); also only with a workspace
+        self.closing_for_update = False
         self._tour_window = None
         self._help_window = None
         self.current_screen = "dashboard"
@@ -5042,6 +5067,7 @@ class App(tk.Tk):
             "last_run_status": None,
         }
         self.connections = {}
+        self.connector, self.connector_flow = None, ""      # the AI button, made when first opened; the gateway flow its questions are about
         self.last_capture = None            # (packets, this PC's IP, the PLC's IP or None) of the last capture, for Report a problem
         self.out_queue = queue.Queue()
         self.send_log = []
@@ -5303,6 +5329,71 @@ class App(tk.Tk):
         self.config(menu=menubar)
         self._menus = [menubar, file_menu, help_menu]
 
+    def show_connector(self):
+        """The AI button of the top bar: the engineer's own AI asks ProtoProbe (reads and checks only)."""
+        win = getattr(self, "_connector_window", None)
+        if win is not None and win.winfo_exists():
+            win.lift()
+            return win
+        import connector_ui
+        self._connector_window = connector_ui.ConnectorWindow(self, self._connector_link())
+        return self._connector_window
+
+    def _connector_link(self):
+        if self.connector is None:
+            import connector
+            host = self.screens["console"].host
+            if not host.places:
+                import where
+                host.places = where.collect(self)
+
+            def now():
+                files = self.screens["project_files"]
+                return {"capture": self.last_capture, "reader": None if files._busy else files.reader, "folder": files.folder, "devices": list(self.screens["network"].scanner.devices),
+                        "flow": self.connector_flow, "sent": {"messages": self.screens["send_check"].last, "expected": self.screens["send_check"].expected}}
+            self.connector = connector.Connector(connector.Work(host, now), connector.KEY_FILE(), os.path.join(os.path.dirname(workspace.default_path()), "logs"))
+            self.connector.work.save = self.add_modbus_tags
+            self.connector.work.history = self.history_add
+            jobs = queue.Queue()
+
+            def on_screen(run):
+                """From the connector's thread: run it in the window's thread and wait, also while the AI window is closed."""
+                job = {"run": run, "taken": threading.Lock(), "done": threading.Event(), "error": None}
+                jobs.put(job)
+                if not job["done"].wait(15) and job["taken"].acquire(blocking=False):
+                    raise ValueError("ProtoProbe's window is busy, for example with an open question. Nothing was saved. Try again.")
+                job["done"].wait(30)
+                if job["error"]:
+                    raise job["error"]
+
+            def pump():
+                while not jobs.empty():
+                    job = jobs.get_nowait()
+                    if job["taken"].acquire(blocking=False):
+                        try:
+                            job["run"]()
+                        except Exception as exc:
+                            job["error"] = exc
+                        job["done"].set()
+                self.after(150, pump)
+            self.connector.work.on_screen = on_screen
+            pump()
+        return self.connector
+
+    def show_connector_state(self):
+        on = self.connector is not None and self.connector.on
+        self.status_labels["connector"].configure(text="AI connector ON" if on else "", foreground=themes.colour("warn"))
+        self.ai_button.configure(text="\u2726 AI on" if on else "\u2726 AI", style="Accent.TButton" if on else "TButton")
+
+    def connector_log(self, most=8000):
+        """The end of this session's AI log, for Report a problem."""
+        try:
+            with open(self.connector.log_path, encoding="utf-8") as f:
+                steps = self.connector.work.steps_text()
+                return "\n\nAI connector:\n" + (steps + "\n\n" if steps else "") + f.read()[-most:]
+        except (AttributeError, OSError):
+            return ""
+
     def show_gateway_guide(self):
         """Help > Gateway setup guide: the steps for the PUSR M300 gateway, starting at the first connection that has a PLC type."""
         initial = next((c.plc_type for c in self.connections.values() if getattr(c, "plc_type", None)), None)
@@ -5315,7 +5406,7 @@ class App(tk.Tk):
     def _console_host(self):
         """What the Ask / commands screen may use: reads and checks only."""
         def read(conn, tags):
-            if conn.thread is not None and conn.thread.is_alive():         # already being read: use those values, no second link to the PLC
+            if conn.thread is not None and conn.thread.is_alive() and all(t["name"] in {own["name"] for own in conn.tags} for t in tags):         # already being read: use those values, no second link to the PLC
                 if conn.status != "connected":
                     return {}, conn.status
                 bad = (conn.health or {}).get("bad", {})
@@ -5323,6 +5414,12 @@ class App(tk.Tk):
             got = read_tags_once(conn, tags)
             errors = sorted({err for _v, err in got.values() if err})
             return {n: v for n, (v, _err) in got.items()}, "; ".join(errors[:3]) or None
+
+        def tcp_open(ip, port):
+            import socket
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.settimeout(1.0)
+                return sock.connect_ex((ip, port)) == 0
 
         def plcread_run(args, say):
             import contextlib
@@ -5336,13 +5433,41 @@ class App(tk.Tk):
                 pass                                                       # a wrong option: argparse wrote what is wrong
             say(out.getvalue().strip() or "No answer.")
 
+        def serial_try(port, baud, parity, ids, stopped):
+            got = []
+            modbus_scan.search_serial(port, [baud], [parity], [1], ids, timeout=0.25, stop=stopped, found=lambda *a: got.append(a[-2:]))
+            return got
+
+        def registers(where, unit, baud, parity, fn, start, count):
+            if where.startswith("COM"):
+                return modbus_scan.read_rtu(where, baud, parity, 1, unit, fn, start, count, 1.0)["values"]
+            return modbus_scan.read(where, 502, unit, fn, start, count)["values"]
+
         def ping(ip):
             import doctor
             return doctor.ping(ip, hidden_kwargs=hidden_subprocess_kwargs())
-        return console.Host(
+        host = console.Host(
             version=APP_VERSION, connections=lambda: self.connections, read=read, ping=ping, plcread=plcread_run, events=lambda: RING.lines, answer=ask.answer,
             check=lambda c: connection_dialog.check(c.protocol, c.interface, sys.modules[__name__])[1], screens=lambda: list(self.screens),
             address=lambda c: connection_dialog.address_text(c.protocol, c.interface), folder=lambda: os.path.join(os.path.dirname(workspace.default_path()), "logs"))
+        host.scan = lambda addresses, say, stopped: self.screens["network"].scanner.scan_fn(addresses, say, stopped, None, find_plc.DEFAULT_OPTIONS)
+        host.tcp_open, host.laptop = tcp_open, lambda: netcheck.named_adapters(hidden_kwargs=hidden_subprocess_kwargs())
+        host.wifi = lambda: netcheck.wifi(hidden_kwargs=hidden_subprocess_kwargs())
+        host.traffic = lambda: netcheck.traffic(hidden_kwargs=hidden_subprocess_kwargs())
+        host.serial, host.registers = serial_try, registers
+        owner_file = os.path.join(os.path.dirname(workspace.default_path()), "owner.on")        # hides the command from others; it is not a lock
+
+        def owner(on=None):
+            if on:
+                os.makedirs(os.path.dirname(owner_file), exist_ok=True)
+                open(owner_file, "w").close()
+            elif on is False and os.path.exists(owner_file):
+                os.remove(owner_file)
+            return os.path.exists(owner_file)
+        host.owner = owner
+        host.node, host.hidden = lambda: self.screens["lab"].node_path(), hidden_subprocess_kwargs()
+        host.port_users = lambda port: netstat_tools.port_users(port, hidden_kwargs=hidden_subprocess_kwargs())
+        return host
 
     def check_for_updates(self):
         """Help > Check for updates: asks GitHub only when the person opens this window (or once a day at start, see enable_update_check)."""
@@ -5439,7 +5564,7 @@ class App(tk.Tk):
         self.read_only_badge = tk.Label(bar, text=" READ-ONLY ", background=themes.colour("ok"), foreground="#000000", font=(ui_style.FONT, 8, "bold"))
         self.read_only_badge.pack(side="left", padx=(10, 8), pady=3)
         self.status_labels = {}
-        for key in ("connections", "polling", "scan", "admin", "update"):
+        for key in ("connections", "polling", "scan", "admin", "update", "connector", "usage"):
             lbl = ttk.Label(bar, text="", font=(ui_style.FONT, 8), foreground=themes.colour("muted"))
             lbl.pack(side="left", padx=8)
             self.status_labels[key] = lbl
@@ -5480,7 +5605,7 @@ class App(tk.Tk):
             ttk.Label(sidebar, text=group_title.upper(), style="Group.TLabel").pack(anchor="w", padx=14, pady=(10, 2))
             entries = [(name, group) for name, group in help_content.MENU_GROUPS if group[0] in keys]
             grouped = {k for _name, group in entries for k in group}
-            for text, group in entries + [(labels[k], (k,)) for k in keys if k not in grouped]:
+            for text, group in entries + [(labels[k], (k,)) for k in keys if k not in grouped and k != "console"]:          # Ask / commands is the >_ button at the top
                 btn = ttk.Button(sidebar, text=text, command=lambda k=group[0]: self.show_screen(k))
                 btn.pack(fill="x", padx=10, pady=2)
                 for k in group:
@@ -5494,6 +5619,11 @@ class App(tk.Tk):
         self.crumb.pack(side="left", padx=20, pady=6)
         ttk.Button(top_bar, text="? Help (F1)", command=lambda: self.show_help(self.current_screen)).pack(side="right", padx=(0, 14), pady=4)
         ttk.Button(top_bar, text="Report a problem", command=self.send_diagnostics).pack(side="right", padx=6, pady=4)
+        self.ai_button = ttk.Button(top_bar, text="\u2726 AI", command=self.show_connector)
+        self.ai_button.pack(side="right", padx=(6, 0), pady=4)
+        self.nav_buttons["console"] = ttk.Button(top_bar, text=">_", width=4, command=lambda: self.show_screen("console"))
+        self.nav_buttons["console"].pack(side="right", padx=(6, 0), pady=4)
+        help_ui.Tooltip(self.nav_buttons["console"], "Ask / commands: type a question or a command")
         ttk.Separator(content_outer).pack(side="top", fill="x")
         self.sub_bar = ttk.Frame(content_outer)          # the screens of one sidebar entry
         self.sub_labels = labels
@@ -5520,6 +5650,7 @@ class App(tk.Tk):
         self.screens["opcua_test"] = OpcUaScreen(content, self, cert_folder(os.path.dirname(workspace.default_path())), add_tags=self.add_opcua_tags)
         self.screens["project_files"] = ProjectFilesScreen(content, self)
         self.screens["log_lab"] = LogLabScreen(content, self)
+        self.screens["send_check"] = SendCheckScreen(content, self)
         self.screens["console"] = ConsoleScreen(content, self, self._console_host())
         self.screens["settings"] = SettingsScreen(content, self)
 
@@ -5537,6 +5668,8 @@ class App(tk.Tk):
         if hasattr(self, "crumb"):
             self.crumb.configure(text=f"{help_content.group_of(key)}  >  {help_content.SCREENS[key]['title']}")
         previous = getattr(self, "_placed_screen", None)
+        if previous != key:
+            self.history_add("screen", help_content.SCREENS[key]["title"])
         if previous is not None and previous != key and previous in self.screens:
             self.screens[previous].place_forget()
         self.screens[key].place(x=0, y=0, relwidth=1, relheight=1)
@@ -5687,7 +5820,7 @@ class App(tk.Tk):
         if getattr(self, "_report_base", None) is None or not getattr(self, "_support_window_open", False):
             self._report_base = self.diagnostics_text(False)               # once per window: it asks Windows for the network settings, too slow for every key press
         typed = self.screens["console"].text() if "> " in self.screens["console"].text() else ""
-        return problem_report.build(what, title, self._report_base, network, typed, problem_report.names_of(self.connections.values(), answers), hide)
+        return problem_report.build(what, title, self._report_base, network, typed + self.connector_log(), problem_report.names_of(self.connections.values(), answers), hide)
 
     def send_diagnostics(self):
         """Report a problem: shows the exact text; Send needs the VPN, Save and Copy do not."""
@@ -5727,6 +5860,7 @@ class App(tk.Tk):
         """Remember connections and tags between sessions: load the saved file now, save changes every few seconds and when the window closes."""
         self.workspace_file = path or workspace.default_path()
         conn_report.start(self.workspace_file)
+        self._start_history(os.path.dirname(self.workspace_file) or ".")
         self.prefs_path = prefs.path_for(self.workspace_file)
         self.send_reports_var.set(prefs.load(self.prefs_path)["send_reports"])
         self.after(60 * 1000, self._send_reports_tick)
@@ -5783,6 +5917,8 @@ class App(tk.Tk):
         names = {t["name"] for t in conn.tags}
         new = [t for t in tags if t["name"] not in names]
         conn.tags.extend(new)
+        if new:
+            self.history_add("saved", f"{len(new)} tags on {conn.name}: " + ", ".join(t["name"] for t in new))
         self.screens["connections"].refresh()
         self.refresh_dashboard()
         return conn.name, len(new)
@@ -5832,7 +5968,93 @@ class App(tk.Tk):
         self.screens["commission"].autosave()
         self.after(5000, self._autosave_tick)
 
+    # ---- usage history (usage_log.py)
+    def history_add(self, kind, text):
+        """From any thread. Nothing without a workspace."""
+        if self.history is not None:
+            self.history.add(kind, text)
+
+    def _start_history(self, folder):
+        import usage_log
+        self._stop_history()
+        try:
+            self.history = usage_log.History(os.path.join(folder, usage_log.FOLDER), APP_VERSION)
+        except OSError:
+            return                                          # a full or locked disk never stops the work
+        self._history_lines = usage_log.LogLines(self.history)
+        logging.getLogger().addHandler(self._history_lines)
+        conn_report.also = lambda result, text: self.history_add({"OK": "seen", "FAIL": "failed"}.get(result, "log"), text)
+        self.history_sender = usage_log.Sender(folder, self.history.root)
+        self.history_sender.start()
+        lbl = self.status_labels["usage"]
+        if not lbl.bind("<Button-1>"):
+            lbl.configure(cursor="hand2")
+            lbl.bind("<Button-1>", lambda _e: self.open_history())
+            help_ui.Tooltip(lbl, "What was asked, done and seen, and how it ended. No passwords, no PLC program. Click to see the files.")
+            self._history_tick()
+
+    def _history_tick(self):
+        if self.history is not None:
+            self.history.tick((self.screens["commission"].job_record() or {}).get("machine", ""))
+            self.status_labels["usage"].configure(text="Usage of this tool is recorded and sent to your company" if self.history_sender.sends()
+                                                  else "Usage of this tool is recorded; it goes to your company once this laptop is enrolled")
+        self.after(60 * 1000, self._history_tick)
+
+    def open_history(self):
+        if self.history is not None and hasattr(os, "startfile"):
+            os.startfile(self.history.root)
+
+    def _stop_history(self):
+        conn_report.also = None
+        if self._history_lines is not None:
+            logging.getLogger().removeHandler(self._history_lines)
+        if self.history_sender is not None:
+            self.history_sender.stop()
+        if self.history is not None:
+            self.history.roll()
+        self.history = self.history_sender = self._history_lines = None
+
+    def _end_history(self):
+        """How did it go? One click, only after real work. Then up to 10 seconds, with the window already gone, to send it; if that is not enough it goes at the next start."""
+        if self.history is None:
+            return
+        if self.history.any_work and not self.closing_for_update:
+            self.history.finish(*self._ask_result())
+        self.history.roll()
+        if not self.closing_for_update:
+            self.withdraw()
+            self.update_idletasks()
+            self.history_sender.last_chance(10)
+        self._stop_history()
+
+    def _ask_result(self):
+        """(result, reason); ("", "") when the window is closed without an answer."""
+        import usage_log
+        win, got = tk.Toplevel(self), ["", ""]
+        win.title(APP_NAME)
+        win.transient(self)
+        box = ttk.Frame(win, padding=16)
+        box.pack(fill="both", expand=True)
+        ttk.Label(box, text="Did you get what you needed?", font=(ui_style.FONT, 12, "bold")).pack(anchor="w")
+        ttk.Label(box, text="Reason (optional)", foreground=themes.colour("muted")).pack(anchor="w", pady=(10, 2))
+        why = ttk.Entry(box, width=52)
+        why.pack(fill="x")
+        row = ttk.Frame(box)
+        row.pack(anchor="w", pady=(12, 0))
+
+        def done(result):
+            got[:] = [result, why.get()]
+            win.destroy()
+        for text in usage_log.RESULTS:
+            ttk.Button(row, text=text, command=lambda t=text: done(t)).pack(side="left", padx=(0, 8))
+        win.grab_set()
+        why.focus_set()
+        self.wait_window(win)
+        return tuple(got)
+
     def _on_close(self):
+        if self.connector is not None:
+            self.connector.stop()
         try:
             self.screens["lab"].stop_all()                 # nothing test-related is left running when the app closes
         except Exception:
@@ -5847,6 +6069,7 @@ class App(tk.Tk):
             pass
         self._save_workspace_now()
         self.screens["commission"].autosave()
+        self._end_history()
         self.destroy()
 
     def open_workspace_file(self):

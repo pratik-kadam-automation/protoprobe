@@ -26,6 +26,12 @@ def collect(app):
             kind = child.winfo_class()
             if kind in KINDS:
                 add(child.cget("text"), key)
+            if kind == "TMenubutton" and str(child.cget("menu")):
+                add(child.cget("text"), key)
+                items = child.nametowidget(child.cget("menu"))
+                for j in range((items.index("end") or 0) + 1):
+                    if items.type(j) != "separator":
+                        add(items.entrycget(j, "label"), key)
             elif kind == "TNotebook":
                 for tab in child.tabs():
                     add(child.tab(tab, "text"), key)

@@ -91,7 +91,7 @@ class DeployPanel(ttk.Frame):
         conn = next((c for c in app.connections.values() if c.protocol == protocol and str((c.interface or {}).get("ip", "")) == ip), None)
         if conn is None:
             plc = pack["machines"][0]["plc"]
-            iface = {"ip": ip, **{k: plc[k] for k in ("port", "unit_id", "rack", "slot", "transport") if k in plc}}
+            iface = {"ip": ip, **{k: plc[k] for k in ("port", "unit_id", "rack", "slot", "transport", "xy_numbers") if k in plc}}
             base = standard_config.machine_id(pack)
             name, n = base, 2
             while name in app.connections:

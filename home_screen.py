@@ -44,7 +44,7 @@ class HomeScreen(ttk.Frame):
         row.pack(fill="x", padx=20, pady=8)
         ttk.Button(row, text="New machine", command=self.new_machine).pack(side="left")
         ttk.Button(row, text="Find my PLC", command=lambda: app.show_screen("network")).pack(side="left", padx=8)
-        ttk.Button(row, text="Modbus test", command=lambda: app.show_screen("modbus")).pack(side="left")
+        ttk.Button(row, text="Modbus test", command=lambda: app.show_screen("modbus_test")).pack(side="left")
         self.btn_remove = ttk.Button(row, text="Remove", command=self.remove_selected)
         self.btn_remove.pack(side="right")
         self.btn_open = ttk.Button(row, text="Open", command=self.open_selected)

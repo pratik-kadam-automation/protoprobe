@@ -4,6 +4,7 @@ import os
 import queue
 import threading
 import tkinter as tk
+import zipfile
 from tkinter import filedialog, ttk
 
 import prefs
@@ -36,6 +37,9 @@ class SendDiagnosticsWindow(tk.Toplevel):
         box.pack(side="left", padx=14)
         if not has_capture:
             box.state(["disabled"])
+        self.picture = None
+        self.picture_btn = ttk.Button(row, text="Add picture...", command=self.add_picture)
+        self.picture_btn.pack(side="right")
         ttk.Label(body, text="This is what goes with it:", foreground=themes.colour("muted")).pack(anchor="w", pady=(6, 2))
         frame = ttk.Frame(body)
         frame.pack(fill="both", expand=True)
@@ -95,13 +99,36 @@ class SendDiagnosticsWindow(tk.Toplevel):
     def _sync(self):
         self.send_btn.configure(state="normal" if self.agree.get() else "disabled")
 
+    def add_picture(self, path=None):
+        """Choose one picture for the saved file, or take it out again."""
+        if self.picture:
+            self.picture = None
+            self.picture_btn.configure(text="Add picture...")
+            self.status.configure(text="Picture removed.", foreground=themes.colour("muted"))
+            return
+        path = path or filedialog.askopenfilename(parent=self, title="Add a picture", filetypes=[("Pictures", "*.png *.jpg *.jpeg")])
+        if not path:
+            return
+        self.picture = path
+        self.picture_btn.configure(text="Remove picture")
+        self.status.configure(text=f"{os.path.basename(path)} goes with Save file only; Send carries the text. Names seen in a picture are not hidden: look at it first.",
+                              foreground=themes.colour("warn"))
+
     def save(self, path=None):
-        path = path or filedialog.asksaveasfilename(parent=self, defaultextension=".txt", initialfile="protoprobe-problem.txt", filetypes=[("Text", "*.txt")])
+        kind = (".zip", "Zip") if self.picture else (".txt", "Text")
+        path = path or filedialog.asksaveasfilename(parent=self, defaultextension=kind[0], initialfile="protoprobe-problem" + kind[0], filetypes=[(kind[1], "*" + kind[0])])
         if not path:
             return
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(self.report())
+            if self.picture:
+                with open(self.picture, "rb") as f:             # read first: a missing picture must not leave half a file
+                    data = f.read()
+                with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+                    z.writestr("report.txt", self.report())
+                    z.writestr("picture" + os.path.splitext(self.picture)[1].lower(), data)     # not its own name: that can hold a client's name
+            else:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(self.report())
             self.status.configure(text=f"Saved: {os.path.basename(path)}. Send this file by mail or chat.", foreground=themes.colour("ok"))
         except OSError as exc:
             self.status.configure(text=str(exc), foreground=themes.colour("fail"))

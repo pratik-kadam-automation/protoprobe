@@ -16,11 +16,11 @@ import s7_address
 # --- address patterns -------------------------------------------------------------------------------------------
 _S7_ABS = re.compile(r"^%?([IQM])([BWD]?)(\d+)(?:\.([0-7]))?$", re.I)
 _S7_DB = re.compile(r"^%?DB(\d+)\.DB([XBWD])(\d+)(?:\.([0-7]))?$", re.I)
-_MC = re.compile(r"^([DWRM])(\d{1,5})$")
+_MC = re.compile(r"^([DWRM]|TN|TS|TC|CN|CS|CC)(\d{1,5})$")
+_MC_XY = re.compile(r"^([XY])(\d[0-9A-F]{0,4})$")          # written in octal (FX) or hex (Q, L, iQ-R): the connection says which
 _MODBUS = re.compile(r"^([34])(\d{4})$")
 # Mitsubishi devices ProtoProbe can list but not read yet: X / Y are octal (X7, then X10), C / T are counters and timers.
-_MC_UNREAD = re.compile(r"^(X|Y|C|T|S|B|F|V|L)(\d{1,5})$")
-_OCTAL_DEVICES = ("X", "Y")
+_MC_UNREAD = re.compile(r"^(C|T|S|B|F|V|L)(\d{1,5})$")
 _S7_TYPES = {"int": "int16", "uint": "uint16", "word": "uint16", "dint": "int32", "udint": "uint32", "dword": "uint32",
              "real": "float32_be"}
 _TYPE_WORDS = {"bool", "byte", "int", "uint", "word", "dint", "udint", "dword", "real", "lreal", "string", "char", "time", "sint", "usint"}
@@ -67,9 +67,10 @@ def parse_address(addr, name, type_text="", hint=None):
         return _s7(name, area, 0, w, byte, bit, dtype)
     m = _MC.match(a.upper())
     if m:
-        code, n = m.group(1), int(m.group(2))
-        return "mc_protocol_3e", {"name": name, "device_code": code, "device_number": n, "data_type": "int16", "multiplier": 1.0,
-                                  "offset": 0.0, "mqtt_key": name}, None
+        return _mc(name, m.group(1), int(m.group(2)), "bit" if m.group(1) in ("TS", "TC", "CS", "CC") or (m.group(1) == "M" and is_bool) else "int16")
+    m = _MC_XY.match(a.upper())
+    if m:
+        return _mc(name, m.group(1), m.group(2), "bit")
     m = _MODBUS.match(a)
     if m:
         rtype = "holding" if m.group(1) == "4" else "input"
@@ -78,13 +79,19 @@ def parse_address(addr, name, type_text="", hint=None):
     m = _MC_UNREAD.match(a.upper())
     if m:
         code, digits = m.group(1), m.group(2)
-        if code in _OCTAL_DEVICES and any(ch in "89" for ch in digits):
-            return "mc_protocol_3e", None, f"{code}{digits} is not valid: {code} numbers are octal (digits 0 to 7)"
-        what = {"X": "digital input", "Y": "digital output", "C": "counter", "T": "timer"}.get(code, "device")
-        return "mc_protocol_3e", None, f"{what} {code}{digits}: ProtoProbe cannot read {code} devices yet (only D, W, R, M)"
+        if code in ("T", "C"):                                   # one name, two things: the running value and the contact
+            if is_bool or dtype == "int16" or dtype == "uint16":
+                return _mc(name, code + ("S" if is_bool else "N"), int(digits), "bit" if is_bool else "int16")
+            what = "timer" if code == "T" else "counter"
+            return "mc_protocol_3e", None, f"{what} {code}{digits}: add it by hand as {code}N{digits} (its value) or {code}S{digits} (its contact)"
+        return "mc_protocol_3e", None, f"device {code}{digits}: ProtoProbe cannot read {code} devices yet"
     if is_bool:
         return None, None, "not an address ProtoProbe understands"
     return None, None, "not an address ProtoProbe understands"
+
+
+def _mc(name, code, number, data_type):
+    return "mc_protocol_3e", {"name": name, "device_code": code, "device_number": number, "data_type": data_type, "multiplier": 1.0, "offset": 0.0, "mqtt_key": name}, None
 
 
 def _s7(name, area, db, letter, byte, bit, dtype):
@@ -268,7 +275,7 @@ def from_program_listing(rows, source="program", hint=None):
         word = dev[0] in _PROG_WORD
         where = "; ".join(e["sections"][:3]) or "no section title"
         comment = f"used {e['n']} time(s), first at step {e['step'] or '?'}, {'written' if e['writes'] else 'only read'} by the program; under: {where}"
-        out.append(_candidate(dev, dev, "Int" if word else "Bool", comment, f"{source} step {e['step'] or '?'}", hint))
+        out.append(_candidate(dev, dev, "Int" if word else "" if dev[0] in "TC" else "Bool", comment, f"{source} step {e['step'] or '?'}", hint))
     for name in sorted(labels):
         c = _candidate(name, "", "", "a label name used in the program; the address is in the global label list", f"{source}")
         c["tag"], c["protocol"], c["why_not"] = None, None, "a label name, not an address: import the global label list (X / Y / M / D) as well"
@@ -359,7 +366,7 @@ def explain(conn_protocol, cands, connections=None):
         return text
     text = f"{fit} of {len(cands)} rows can be added to this {my_name} connection."
     if fit < len(cands):
-        text += " The others are listed with the reason in the last column (for example X and Y inputs and outputs, counters and timers cannot be read yet, or the address belongs to another PLC family)."
+        text += " The others are listed with the reason in the last column (for example a timer T5 that needs TN5 or TS5, or an address of another PLC family)."
     return text
 
 

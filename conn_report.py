@@ -18,6 +18,7 @@ MAX_TEXT = 4000
 SEND_BYTES = 120 * 1024              # one message to the dashboard (its limit is 200 KB with the JSON around it)
 
 _folder = None
+also = None                          # also(result, text): the usage history gets the same line (usage_log.py)
 _last = {}
 _lock = threading.Lock()
 
@@ -67,6 +68,8 @@ def record(result, what, name, protocol="", interface=None, detail="", key=None)
                     out.writerow(HEADER)
                 out.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), _cell(platform.node()), result, what, _cell(name), protocol, _cell(settings(interface)), _cell(detail)])
             _last[mark] = (same, now)
+        if also:
+            also(result, " ".join(str(t) for t in (what, name, protocol, detail) if t))
         return True
     except Exception:
         return False

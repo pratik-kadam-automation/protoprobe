@@ -36,7 +36,7 @@ from plc_reader import DriverReader, PROTOCOL_KEY   # noqa: F401  (the reader li
 READINGS_PLAN = ["find", "find", "verify", "verify"]       # the guided sequence; more verify readings can follow
 BATCH = 200
 STEPS = ("1 Machine", "2 PLC", "3 Tags", "4 Cloud data", "5 Deploy")
-PLC_QUESTIONS = ("plc_make", "plc_model", "plc_ip", "plc_port", "opcua_endpoint", "slmp_transport", "local_ip", "unit_id", "rack", "slot", "db_numbers",
+PLC_QUESTIONS = ("plc_make", "plc_model", "plc_ip", "plc_port", "opcua_endpoint", "slmp_transport", "xy_numbers", "local_ip", "unit_id", "rack", "slot", "db_numbers",
                  "byte_order_known", "hmi", "hmi_make")                                   # step 2; every other question is step 1
 MAKE_OF = {"modbus_tcp": "modbus", "modbus_rtu": "modbus_rtu", "s7comm": "siemens", "mc_protocol_3e": "mitsubishi", "opcua": "opcua", "bacnet_ip": "bacnet"}
 
@@ -58,6 +58,8 @@ def found_plcs(connections, devices, own=()):
                           ("endpoint", "opcua_endpoint")):
             if str(iface.get(key, "")).strip():
                 answers[name] = str(iface[key]).strip()
+        if make == "mitsubishi" and iface.get("xy_numbers") in ("octal", "hex"):
+            answers["xy_numbers"] = iface["xy_numbers"]
         where = f"{ip}:{port}" if port and ip else ip or str(iface.get("port", ""))
         out.append((f"{where}   {dict(cm.QUESTIONS_BY_KEY['plc_make'].choices)[make].split(' (')[0]}   ({source})", answers))
 
@@ -341,7 +343,8 @@ class CommissioningScreen(ttk.Frame):
         answers = self._found[n][1]
         self._filling = True
         try:
-            for key in ("plc_make", "plc_ip", "plc_port", "rack", "slot", "unit_id", "slmp_transport", "local_ip", "opcua_endpoint"):
+            self.answer_vars["xy_numbers"].set("")                     # never the last PLC's
+            for key in ("plc_make", "plc_ip", "plc_port", "rack", "slot", "unit_id", "slmp_transport", "xy_numbers", "local_ip", "opcua_endpoint"):
                 if key in answers:
                     self.answer_vars[key].set(answers[key])
         finally:
@@ -681,7 +684,7 @@ class CommissioningScreen(ttk.Frame):
                     region, addr, kind = c[0], c[1], "on/off"
                 else:
                     region, addr, kind = c.region, c.addr, c.datatype + (f" {c.byte_order}" if c.datatype.endswith("32") else "")
-                place = f"DB{region.db}.{addr}" if region.area == "DB" else f"{region.area}[{addr}]" if region.area in ("holding", "input", "coil") else f"{region.area}{addr}"
+                place = cm.format_address("mc", region, addr, "") if region.xy else f"DB{region.db}.{addr}" if region.area == "DB" else f"{region.area}[{addr}]" if region.area in ("holding", "input", "coil") else f"{region.area}{addr}"
                 lab = f"{place}  {kind}  ({'from the list' if self.mode == 'verify' else 'saved'})"
                 cb.configure(values=[lab]); cb.current(0)
             self.read_labels[s["key"]] = ttk.Label(self.grid_frame, text="", foreground=themes.colour("muted"))
@@ -926,13 +929,17 @@ class CommissioningScreen(ttk.Frame):
                     and (not ip or str((c.interface or {}).get("ip", "")) == ip)]
         if len(matching) != 1:                               # none, or two devices and no IP to tell them apart: do not guess
             return False
-        tags, skipped = cm.ticked_tags(protocol, matching[0].tags)
+        xy = (matching[0].interface or {}).get("xy_numbers")
+        xy = xy if xy in ("octal", "hex") else answers.get("xy_numbers")
+        tags, skipped = cm.ticked_tags(protocol, matching[0].tags, xy)
         if not tags:
             return False
+        if any(t.get("xy") for t in tags):
+            self.answer_vars["xy_numbers"].set(xy)
         self._use_imported(tags)
         self.from_ticked = True
         self.status.configure(text=f"{len(tags)} tag(s) ticked for the output JSON, from {matching[0].name}."
-                              + (" Left out: " + ", ".join(n for n, _w in skipped[:4]) if skipped else ""))
+                              + (" Left out: " + ", ".join(f"{n} ({w})" for n, w in skipped[:4]) if skipped else ""))
         return True
 
     def apply_suggested_scales(self):
@@ -1169,7 +1176,11 @@ class CommissioningScreen(ttk.Frame):
     def pack_dict(self):
         if not hasattr(self, "tags"):
             self.build_tags()
-        return cm.build_pack(self.answers, self.tags, self.who())
+        answers = self.answers
+        xy = {c[0].xy if isinstance(c, tuple) else c.region.xy for c in self.chosen.values()} - {None}
+        if xy:                                             # the tag addresses are written this way, whatever step 2 says now
+            answers = {**answers, "xy_numbers": xy.pop()}
+        return cm.build_pack(answers, self.tags, self.who())
 
     def _refresh_export(self):
         pack = self.pack_dict()

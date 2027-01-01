@@ -172,6 +172,28 @@ def parse_ip_addr_named(text):
     return out
 
 
+def traffic(runner=None, hidden_kwargs=None):
+    """{adapter: (bytes received, bytes sent)} since it came up, for the connected adapters (netsh interface ipv4 show subinterfaces)."""
+    try:
+        text = (runner or subprocess.run)(["netsh", "interface", "ipv4", "show", "subinterfaces"], capture_output=True, text=True, errors="replace", timeout=10, **(hidden_kwargs or {})).stdout or ""
+    except Exception:
+        return {}
+    rows = re.findall(r"^\s*\d+\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S.*?)\s*$", text, re.M)
+    return {name: (int(got), int(sent)) for state, got, sent, name in rows if state == "1" and "Loopback" not in name}
+
+
+def wifi(runner=None, hidden_kwargs=None):
+    """The Wi-Fi this laptop is on, in words (Windows: netsh wlan show interfaces)."""
+    try:
+        text = (runner or subprocess.run)(["netsh", "wlan", "show", "interfaces"], capture_output=True, text=True, errors="replace", timeout=10, **(hidden_kwargs or {})).stdout or ""
+    except Exception:
+        text = ""
+    found = dict(re.findall(r"^\s*([A-Za-z][\w ()/]*?)\s*:\s*(\S.*?)\s*$", text, re.M))
+    if found.get("SSID"):
+        return f"This laptop is on Wi-Fi \"{found['SSID']}\", signal {found.get('Signal', 'not known')}, {found.get('Radio type', '')}".rstrip(", ") + "."
+    return "This laptop is not on any Wi-Fi now." if found.get("State") else "Windows does not show the Wi-Fi: no Wi-Fi adapter, Wi-Fi is off, or location access is switched off in Windows settings."
+
+
 def named_adapters(runner=None, hidden_kwargs=None, platform=None):
     """This PC's network adapters with a name and a kind (Wi-Fi / Ethernet / VPN / Virtual), for the capture screen's list. [] if unreadable."""
     import sys

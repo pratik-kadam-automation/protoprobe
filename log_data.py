@@ -121,6 +121,12 @@ def moment(x):
     return None
 
 
+def values_of(item):
+    """{name: value} of one gateway message: its "data", or its own plain fields."""
+    values = item.get("data") if isinstance(item.get("data"), dict) else {k: v for k, v in item.items() if not isinstance(v, (dict, list))}
+    return {k: v for k, v in values.items() if k.lower() not in NOT_SIGNALS and k.lower() not in TIME_NAMES}
+
+
 def _rows_json(path):
     with open(path, encoding="utf-8-sig", errors="replace") as f:
         text = f.read()
@@ -132,9 +138,8 @@ def _rows_json(path):
         data = next((v for v in data.values() if isinstance(v, list)), [data])
     for item in data:
         if isinstance(item, dict):
-            values = item.get("data") if isinstance(item.get("data"), dict) else {k: v for k, v in item.items() if not isinstance(v, (dict, list))}
             when = next((moment(item[k]) for k in TIME_NAMES if k in item and moment(item[k]) is not None), None)
-            yield when, "", {k: v for k, v in values.items() if k.lower() not in NOT_SIGNALS and k.lower() not in TIME_NAMES}
+            yield when, "", values_of(item)
 
 
 def _rows_csv(path):

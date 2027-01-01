@@ -1,11 +1,14 @@
 """console_screen.py -- the Ask / commands screen: type a question or a reading command, see the answer. Commands run on a worker thread; the logic is in console.py."""
+import os
 import queue
 import threading
 import tkinter as tk
-from tkinter import ttk
+from tkinter import filedialog, ttk
 
 import console
+import logic_ai_ui
 import themes
+import problem_report
 import ui_style
 import where
 
@@ -15,7 +18,7 @@ class ConsoleScreen(ttk.Frame):
         super().__init__(parent)
         self.app, self.host = app, host
         self._q, self._stop, self.busy = queue.Queue(), threading.Event(), False
-        self.history, self._at = [], 0
+        self.history, self._at, self.next = [], 0, None             # next: what Enter on the empty line does, offered by the last answer
         head = ttk.Frame(self)
         head.pack(fill="x", padx=20, pady=(12, 4))
         ttk.Label(head, text="Ask / commands", font=(ui_style.FONT, 16)).pack(side="left")
@@ -41,7 +44,7 @@ class ConsoleScreen(ttk.Frame):
         self.out.configure(yscrollcommand=bar.set)
         bar.pack(side="right", fill="y")
         self.out.pack(side="left", fill="both", expand=True)
-        self.say("Ask a question, or type a command. help shows them.\nAnswers come from ProtoProbe's own help, not from an AI.")
+        self.say("Say what you want (scan my network, read NAME), or ask a question. help shows the commands.\nAnswers come from ProtoProbe's own help, not from an AI.")
         self.bind("<Map>", lambda e: self.entry.focus_set() if e.widget is self else None)
 
     def say(self, text):
@@ -57,8 +60,14 @@ class ConsoleScreen(ttk.Frame):
 
     def run(self, line):
         line = line.strip()
-        if not line or self.busy:
+        if self.busy or not line and not self.next:
             return
+        offered, self.next = self.next, None
+        if not line:
+            if offered.startswith("open:"):
+                self.app.show_screen(offered[5:])
+                return
+            line = offered
         self.entry.delete(0, "end")
         if not self.history or self.history[-1] != line:
             self.history.append(line)
@@ -69,11 +78,20 @@ class ConsoleScreen(ttk.Frame):
         self.busy = True
         self._stop.clear()
         self.stop_btn.configure(state="normal")
+        history, answer = getattr(self.app, "history_add", lambda *_a: None), []
+        program = line.lower().split()[0] in ("logic", "replay", "logbook", "owner")          # made from PLC programs, flows and logbooks: only the word is kept
+        history("command", line.split()[0] if program else line)
 
         def work():
+            def say(text):
+                self._q.put(("say", text))
+                if not program and len(answer) < 20:
+                    answer.append(str(text))
             try:
-                act = console.run(line, self.host, lambda t: self._q.put(("say", t)), self._stop.is_set)
+                act = console.run(line, self.host, say, self._stop.is_set)
+                history("answer", " ".join(answer))
             except Exception as exc:                      # shown, never lost in the thread
+                history("failed", f"{line.split()[0]}: {type(exc).__name__}")
                 self._q.put(("say", f"{type(exc).__name__}: {exc}"))
                 act = None
             self._q.put(("done", act))
@@ -91,8 +109,21 @@ class ConsoleScreen(ttk.Frame):
                 self.stop_btn.configure(state="disabled")
                 if value == "clear":
                     self.clear()
+                elif value == "choose:replay":
+                    self.after(10, self.choose_replay)
+                elif value == "choose:logbook":
+                    self.after(10, self.choose_book)
+                elif value and value.startswith("ai:"):
+                    self.open_logic(value[3:])
+                elif value == "replayed":
+                    got = self.host.replayed
+                    self.app.screens["log_lab"].add_replay(got.signals)
+                    self.say("Against the operator's logbook: type  logbook\nPress Enter to see it in Log lab.")
+                    self.next = "open:log_lab"
                 elif value == "report":
                     self.app.send_diagnostics()
+                elif value and value.startswith("next:"):
+                    self.next = value[5:]
                 elif value and value.startswith("open:"):
                     self.app.show_screen(value[5:])
         except queue.Empty:
@@ -101,6 +132,37 @@ class ConsoleScreen(ttk.Frame):
             return
         if self.busy:
             self.after(50, self._pump)
+
+    def choose_replay(self):
+        """Ask for the files, then run the full command, so that it stands on the screen and can be repeated."""
+        flow = filedialog.askopenfilename(parent=self, title="1 of 2: the Node-RED flow (export, JSON)", filetypes=[("Node-RED flow", "*.json"), ("All files", "*.*")])
+        logs = flow and filedialog.askopenfilenames(parent=self, title="2 of 2: the gateway logs", filetypes=[("Logs", "*.csv *.json *.jsonl"), ("All files", "*.*")])
+        if logs:
+            self.run(" ".join(f'"{p}"' if i else f'replay "{p}"' for i, p in enumerate((flow, *logs))))
+
+    def open_logic(self, rule):
+        """The window for the AI request. Names of the open job are offered to hide; they are kept nowhere."""
+        answers = getattr(self.app.screens.get("commission"), "answers", {})
+        words = [w for w in problem_report.names_of([], answers)]
+
+        def test(path, changes):
+            if self.busy:
+                return False
+            self.say("\nThe AI's answer changes:")
+            for label, sign, text in changes[:40]:
+                self.say(f"  {label} {sign} {text.strip()[:140]}")
+            if len(changes) > 40:
+                self.say(f"  ... {len(changes) - 40} more lines")
+            self.say(f"Saved as a new flow, yours is not touched: {path}")
+            self.run(" ".join(f'"{a}"' if a.count('"') == 0 and "=" not in a else a for a in ["replay", path, *self.host.replay_args[1:]]).replace('"replay"', "replay", 1))
+            return True
+        self.logic_window = logic_ai_ui.LogicWindow(self, self.host, rule, words, lambda: os.path.join(self.host.folder(), "flows"), test)
+        return self.logic_window
+
+    def choose_book(self):
+        path = filedialog.askopenfilename(parent=self, title="The operator's logbook", filetypes=[("Logbook", "*.csv *.xlsx"), ("All files", "*.*")])
+        if path:
+            self.run(f'logbook "{path}"')
 
     def _recall(self, step):
         if self.history:

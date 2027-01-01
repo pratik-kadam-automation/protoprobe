@@ -115,7 +115,8 @@ class ModbusTestScreen(ttk.Frame):
         self.port = self._entry(self.net, "", "502", 6)
         self.ser = ttk.Frame(row)
         ttk.Label(self.ser, text="COM").pack(side="left")
-        self.com = ttk.Combobox(self.ser, width=9, values=[])
+        self.com = ttk.Combobox(self.ser, width=26, values=[], postcommand=self.refresh_ports)
+        self._known_ports = self._port_timer = None
         self.com.pack(side="left", padx=(4, 6))
         self._button(self.ser, "Refresh", self.refresh_ports)
         self.serial_scan_btn = ttk.Button(row, text="Scan serial", command=self.toggle_search, style="Accent.TButton")
@@ -497,6 +498,8 @@ class ModbusTestScreen(ttk.Frame):
             self.serial_row.pack(fill="x", padx=8, pady=3, before=self.details if self.details.winfo_manager() else self.setup_row)
             self.serial_details.pack(fill="x", padx=8, pady=(3, 0))
             self.refresh_ports()
+            if self._port_timer is None:
+                self._port_timer = self.after(2000, self._watch_ports)
             if self.timeout.get() == "2":
                 self.timeout.delete(0, "end")
                 self.timeout.insert(0, "1")
@@ -609,7 +612,7 @@ class ModbusTestScreen(ttk.Frame):
             timeout, retries = float(self.scan_timeout.get()), max(0, min(int(self.scan_retries.get()), 5))
             modbus_scan.build_request(1, 1, fn, address, count)
             if serial:
-                com = self.com.get().strip()
+                com = modbus_scan.port_of(self.com.get())
                 bauds = [int(v) for v, on in self.scan_bauds.items() if on.get()]
                 parities = [v[0] for v, on in self.scan_parities.items() if on.get()]
                 stops = [int(v) for v, on in self.scan_stops.items() if on.get()]
@@ -696,13 +699,36 @@ class ModbusTestScreen(ttk.Frame):
         self.status.configure(text=text, foreground=themes.colour("fail"))
 
     def refresh_ports(self):
+        """List the ports with their names and choose the USB adapter: at the start, when it is plugged in, and when the chosen port is gone."""
         ports = modbus_scan.list_ports()
-        self.com.configure(values=[d for d, _ in ports])
-        if ports and not self.com.get():
-            self.com.set(ports[0][0])
-        if not ports:
-            self.status.configure(text="No serial port found. Plug in the USB-RS485 adapter (its driver must be installed), then press Refresh. "
-                                       "Modbus RTU also needs the pyserial package.", foreground=themes.colour("warn"))
+        names, before = dict(ports), self._known_ports
+        chosen = modbus_scan.port_of(self.com.get())
+        self.com.configure(values=[modbus_scan.port_label(*p) for p in ports])
+        plugged = [p for p in ports if before is not None and p[0] not in before and not modbus_scan.is_bluetooth(p[1])]
+        self._known_ports = set(names)
+        if "://" in chosen:
+            return
+        pick = chosen if chosen in names else ""
+        if plugged and (not pick or modbus_scan.is_bluetooth(names[pick])):
+            pick = plugged[0][0]
+        pick = pick or modbus_scan.first_wired(ports)
+        label = modbus_scan.port_label(pick, names[pick]) if pick else ""
+        if label != self.com.get():
+            self.com.set(label)
+        if not pick and (chosen or before is None or set(before) != set(names)):
+            self.status.configure(text="No USB-RS485 adapter found" + (", only Bluetooth ports" if ports else "") + ". Plug it in: it appears here by itself. Nothing appears: its driver is missing.",
+                                  foreground=themes.colour("warn"))
+        elif plugged and pick == plugged[0][0]:
+            self.status.configure(text=f"Found {label}.", foreground=themes.colour("ok"))
+
+    def _watch_ports(self):
+        """Every 2 seconds while the serial settings are on the screen: a converter that is plugged in or pulled out shows by itself."""
+        self._port_timer = None
+        if self.mode.current() != 1:
+            return
+        if self.ser.winfo_viewable():
+            self.refresh_ports()
+        self._port_timer = self.after(2000, self._watch_ports)
 
     def _params(self):
         """The settings as a dict, or None after saying what is wrong."""
@@ -714,7 +740,7 @@ class ModbusTestScreen(ttk.Frame):
                      delay=max(0, min(int(self.delay.get()), 5000)) / 1000,
                      gap=max(0, min(int(self.gap.get()), 100000)))
             if mode == 1:
-                p.update(port=self.com.get().strip(), baud=int(self.baud.get()), parity=list(modbus_scan.PARITIES)[self.parity.current()],
+                p.update(port=modbus_scan.port_of(self.com.get()), baud=int(self.baud.get()), parity=list(modbus_scan.PARITIES)[self.parity.current()],
                          stopbits=int(self.stopbits.get()), bytesize=int(self.bytesize.get()), host="",
                          flow=FLOWS[self.flow.current()], dtr=self.dtr.get(), rts=self.rts.get())
             else:
@@ -726,7 +752,7 @@ class ModbusTestScreen(ttk.Frame):
             self._fail("Port, baud, device ID, from, count, timeout, retries and delays must be numbers.")
             return None
         if mode == 1 and not p["port"]:
-            self._fail("Choose the serial port first (COM3 ...). Press Refresh to list them.")
+            self._fail("Choose the COM port first. The USB-RS485 adapter appears there when it is plugged in.")
             return None
         if mode != 1 and not p["host"]:
             self._fail("Enter the device's IP address first, or use Search IP.")
@@ -1030,7 +1056,7 @@ class ModbusTestScreen(ttk.Frame):
         data.update(flow=self.flow.current(), columns=self.columns.current(), style=self.style.current())
         data["notes"] = [[*key, *note] for key, note in sorted(self.notes.items())]
         data.update(mode=self.mode.current(), fn=self.fn.current(), fmt=self.fmt.current(), order=self.order.current(), base=self.base.get(),
-                    com=self.com.get(), baud=self.baud.get(), parity=self.parity.current(), bytesize=self.bytesize.current(), stopbits=self.stopbits.current())
+                    com=modbus_scan.port_of(self.com.get()), baud=self.baud.get(), parity=self.parity.current(), bytesize=self.bytesize.current(), stopbits=self.stopbits.current())
         return data
 
     def apply_setup(self, data):

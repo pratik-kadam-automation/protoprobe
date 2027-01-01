@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the standalone programs with PyInstaller:  dist/ProtoProbe(.exe)  and  dist/plcread(.exe).
+"""Builds the standalone programs with PyInstaller:  dist/ProtoProbe(.exe)  and  dist/plcread(.exe)  and  dist/protoprobe-connector(.exe).
 
     pip install -r requirements.txt pyinstaller
     python packaging/build.py
@@ -38,6 +38,7 @@ def main():
            "--add-data", f"edge-gateway{SEP}edge-gateway", "protoprobe.py"]
     run(COMMON + gui)
     run(COMMON + ["--onefile", "--console", "--name", "plcread", "plcread.py"])
+    run(["--noconfirm", "--clean", "--onefile", "--console", "--name", "protoprobe-connector", "protoprobe_connector.py"])        # small: it starts at once; the work is done by the open ProtoProbe
     print("built version", app_version())
 
 
