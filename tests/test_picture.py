@@ -3,6 +3,7 @@ import os
 import struct
 import sys
 import tempfile
+import time
 import unittest
 import zlib
 
@@ -45,7 +46,10 @@ class Window(unittest.TestCase):
         tk.Frame(root, width=300, height=40, background="#00ff00").pack()
         part = tk.Frame(root, width=300, height=100, background="#ff2010")
         part.pack()
-        root.update()
+        end = time.time() + 0.5                                     # Windows needs a moment to draw a new window; before that its picture is black
+        while time.time() < end:
+            root.update()
+            time.sleep(0.02)
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "a.png")
             picture.save([[part], []], path)

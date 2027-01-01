@@ -135,7 +135,9 @@ SCREENS = {
         "steps": ["Type a question, for example: how do I connect an FX5U", "Say what you want and it runs: scan my network, read all tags of press, is press connected, log press for 10 minutes.", "Type help for the commands. An answer that belongs to a screen or a command ends with Press Enter: Enter on the empty line goes there or runs it.",
                   "log NAME 600 5 file.csv reads the tags every 5 seconds for 10 minutes into a CSV file.", "Stop ends a long command. The up arrow brings back the last line.",
                   "Test a flow's logic on an old log: type replay, choose the Node-RED flow (export) and the gateway logs. It shows what the flow would have sent; nothing is sent.",
-                  "Then type logbook and choose the operator's book (CSV or Excel): every batch found, missed or extra, with the time difference. Changed the flow? Export it again and type replay again."],
+                  "Then type logbook and choose the operator's book (CSV or Excel): every batch found, missed or extra, with the time difference. Changed the flow? Export it again and type replay again.",
+                  "Need new logic? After a replay type: logic a batch starts when the current is above 500 A for 10 s. Read the request, copy it into the AI you use, paste its answer back: it is tested on the same log and compared with before. "
+                  "ProtoProbe itself calls no AI."],
         "watch": ["Answers come from ProtoProbe's own help, not from an AI, and need no network.", "Only reading commands exist: it cannot write to a PLC or run a Windows command.",
                   "A log file never overwrites an older file. An empty cell means that reading failed."],
         "skip": "Skip it if you prefer the buttons: every command has one, except log.",

@@ -43,6 +43,7 @@ Type a question and get the matching help, or type a command to read, check and 
 5. Stop ends a long command. The up arrow brings back the last line.
 6. Test a flow's logic on an old log: type replay, choose the Node-RED flow (export) and the gateway logs. It shows what the flow would have sent; nothing is sent.
 7. Then type logbook and choose the operator's book (CSV or Excel): every batch found, missed or extra, with the time difference. Changed the flow? Export it again and type replay again.
+8. Need new logic? After a replay type: logic a batch starts when the current is above 500 A for 10 s. Read the request, copy it into the AI you use, paste its answer back: it is tested on the same log and compared with before. ProtoProbe itself calls no AI.
 
 **Watch out:**
 - Answers come from ProtoProbe's own help, not from an AI, and need no network.

@@ -48,6 +48,7 @@ HELP = (
     ("raw --make modbus --ip IP --start 4X0 --count 10", "raw registers (same options as plcread)"),
     ("replay [FLOW.json LOG.csv ...]", "run the logic of a Node-RED flow over an old gateway log (asks for the files); replay again after a change"),
     ("logbook [BOOK.csv] [MACHINE]", "hold that result against the operator's logbook: found, missed, extra"),
+    ("logic THE RULE IN YOUR WORDS", "make a request for an AI to change the replayed flow, then test its answer on the same log; logic back undoes it"),
     ("events [N]", "the last lines of ProtoProbe's own log"),
     ("report", "open Report a problem"),
     ("clear", "empty the screen"),
@@ -65,7 +66,8 @@ class Host:
         self.answer, self.screens = answer, screens                # answer(question, places) -> (text, screen key); screens() -> the keys
         self.scan = self.tcp_open = self.laptop = self.port_users = self.wifi = self.traffic = self.serial = self.registers = self.node = None
         self.hidden = {}
-        self.replayed, self.replay_args, self.book_args, self.compared = None, [], [], ""      # the last replay, what it was asked with, the logbook, and its result
+        self.replayed, self.replay_args, self.book_args, self.compared = None, [], [], ""
+        self.log_columns, self.differences, self.earlier = [], "", []      # the last replay, what it was asked with, the logbook, and its result
         self.device = None                                         # (COM port or IP, ID, baud, parity) of the Modbus device that answered last
 
 
@@ -215,9 +217,11 @@ def meant(line, host):
         return "wifi"
     if re.search(r"\binternet\b", low) and re.search(r"\b(working|work|connected|ok|available|check|test|is|have|down|slow)\b", low) and not re.search(r"\b(need|needs|without|plc|what|require|requires|send)\b", low):
         return "internet"
-    if not _HOW.search(low) and not re.search(r"\b(type|typed|write|open|what|why|can)\b", low):
+    if not _HOW.search(low) and not re.search(r"\b(type|typed|write|open|what|why|can)\b", re.sub(r"^write (the |a |my |new )*logic", "", low)):
         if re.search(r"\b(compare|check|test|match|verify)\b.*\b(log ?book|operators? (book|log))\b", low):
             return "logbook"
+        if re.search(r"^(write|make|create|change|new|ai) (the |a |an |my |new )?logic\b", low):
+            return "logic " + re.sub(r"^\s*\S+\s+(?:(?:the|a|an|my|new)\s+)?logic\b[\s:,-]*(?:that|so that|for)?\s*", "", line.strip(), flags=re.I)
         if re.search(r"^(replay|run|rerun|test|check|try)\b.*\bagain\b", low) and host.replay_args:
             return "replay again"
         if re.search(r"\b(replay|run|test|try|check)\b.*\b(logic|flow|calc|calculation|node ?red)\b.*\b(logs?|old data|csv)\b|\b(test|run|try) (it )?on (the |an |a )?(old |gateway )?logs?\b|^replay\b", low):
@@ -332,6 +336,7 @@ def replay(host, args, say, stopped):
     if again and not host.replay_args:
         raise ValueError("Nothing was replayed yet. Type: replay")
     args = host.replay_args if again else args
+    same_log = bool(host.replay_args) and args[1:] == host.replay_args[1:]
     given = dict(a.replace('"', "").split("=", 1) for a in args if "=" in a and not os.path.exists(a))
     files = [a for a in args if "=" not in a or os.path.exists(a)]
     if len(files) < 2:
@@ -347,7 +352,10 @@ def replay(host, args, say, stopped):
         log_data.load(path, signals, cancelled=stopped)
     say(f"Running the logic of {os.path.basename(files[0])} ...")
     got = logic_replay.run(flow, signals, host.node(), given, stopped, hidden=host.hidden)
+    if host.replay_args and not again and same_log:
+        host.earlier = host.replay_args
     host.replayed, host.replay_args = got, list(args)
+    host.log_columns = [(s.name, log_data.show(min(s.v)), log_data.show(max(s.v)), s.step) for s in signals.values() if s.t]
     say(f"{log_data.clock(got.start)} to {log_data.clock(got.end)} replayed in {got.took:.0f} s. Nothing was sent and no PLC was read.")
     say(table(got.points.items(), ("The flow reads", "Taken from the log")))
     rows = []
@@ -357,12 +365,13 @@ def replay(host, args, say, stopped):
     say(table(rows, ("It would send", "", "Lowest", "Highest", "Last")))
     for w in got.warnings[:5]:
         say("The flow says: " + w)
-    if again and host.book_args:
+    if same_log and host.book_args:
         before = host.compared
         try:
             book(host, host.book_args, say, before.split(":")[0])
         except ValueError as exc:
             say(str(exc))
+            host.compared, host.differences = str(exc), ""
         say("Before: " + before)
     return "replayed"
 
@@ -389,6 +398,8 @@ def book(host, args, say, same=""):
     best = next((c for c in found if c.signal == same), None if same else found[0])
     if best is None:
         raise ValueError(f"{same}: no batch of the logbook found any more.")
+    odd = [r for r in logic_replay.table_rows(best) if r[-1] in ("MISSED", "EXTRA")][:12]
+    host.differences = "\n".join(f"- {r[-1]}: " + (f"logbook {r[0]} to {r[1]}" if r[-1] == "MISSED" else "flow " + (" to ".join(x for x in r[2:4] if x))) for r in odd)
     say(table(logic_replay.table_rows(best), ("Logbook on", "Logbook off", "Flow start" if best.kind == "run" else "", "Flow end" if best.kind == "run" else "Flow counted", "Difference")))
     host.compared, host.book_args = logic_replay.summary(best), list(args)
     for c in [best] + [c for c in found if c is not best][:2]:
@@ -564,6 +575,7 @@ def run(line, host, say, stopped=lambda: False):
         names = {n.lower() for n in host.connections()}
         exact = cmd in known and line.strip()[-1] != "?" and (cmd != "who" or len(args) == 1 and args[0].isdigit()) and (cmd not in NAMED or bool(args) and (args[0].lower() in names or bool(IP.fullmatch(args[0])))) and (
             cmd != "log" or len(args) < 2 or args[1][0].isdigit()) and (
+            cmd != "logic" or not args or len(args) >= 3 and args[0].lower() not in ("is", "test", "how", "what", "why", "analyzer") or args[0].lower() == "back") and (
             cmd not in ("replay", "logbook") or not args or args[0].lower() == "again" or "." in args[0]) and (
             cmd != "serial" or len(args) < 2 and (not args or args[0].lower().startswith("com"))) and (
             cmd not in ("scan", "ip", "com", "wifi", "traffic", "internet", "status", "list", "events", "report", "clear", "help") or not args or cmd == "events" or cmd == "scan" and args[0][0].isdigit())
@@ -573,7 +585,7 @@ def run(line, host, say, stopped=lambda: False):
             if wish and wish != line.strip():
                 say("> " + wish)
                 return run(wish, host, say, stopped)
-            if cmd in ("who", "scan", "ip", "com", "wifi", "traffic", "serial", "regs", "internet", "status", "list", "report", "clear", "help") and args and not screen or line.strip().endswith("?") and len(words) > 1:
+            if cmd in ("who", "logic", "scan", "ip", "com", "wifi", "traffic", "serial", "regs", "internet", "status", "list", "report", "clear", "help") and args and not screen or line.strip().endswith("?") and len(words) > 1:
                 return reply(line, host, say)
             if cmd == "check" and args and args[0].lower() not in names and not IP.fullmatch(args[0]):           # "check parity": not a connection, but the help may know it
                 text, _key = host.answer(line, host.places)
@@ -620,6 +632,15 @@ def run(line, host, say, stopped=lambda: False):
             serial(host, args[0] if args else "", say, stopped)
         elif cmd == "replay":
             return replay(host, args, say, stopped) if args else "choose:replay"
+        elif cmd == "logic":
+            if [a.lower() for a in args] == ["back"]:
+                if not host.earlier:
+                    raise ValueError("There is no earlier flow to go back to.")
+                back, host.earlier = host.earlier, []
+                return replay(host, back, say, stopped)
+            if host.replayed is None:
+                raise ValueError("First choose the flow and a log, so that the answer can be tested. Type: replay")
+            return "ai:" + line.strip()[len(words[0]):].strip().strip('"')
         elif cmd == "logbook":
             if not args and host.replayed is None:
                 raise ValueError("First run the logic over a log. Type: replay")

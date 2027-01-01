@@ -1,11 +1,14 @@
 """console_screen.py -- the Ask / commands screen: type a question or a reading command, see the answer. Commands run on a worker thread; the logic is in console.py."""
+import os
 import queue
 import threading
 import tkinter as tk
 from tkinter import filedialog, ttk
 
 import console
+import logic_ai_ui
 import themes
+import problem_report
 import ui_style
 import where
 
@@ -101,6 +104,8 @@ class ConsoleScreen(ttk.Frame):
                     self.after(10, self.choose_replay)
                 elif value == "choose:logbook":
                     self.after(10, self.choose_book)
+                elif value and value.startswith("ai:"):
+                    self.open_logic(value[3:])
                 elif value == "replayed":
                     got = self.host.replayed
                     self.app.screens["log_lab"].add_replay(got.signals)
@@ -125,6 +130,25 @@ class ConsoleScreen(ttk.Frame):
         logs = flow and filedialog.askopenfilenames(parent=self, title="2 of 2: the gateway logs", filetypes=[("Logs", "*.csv *.json *.jsonl"), ("All files", "*.*")])
         if logs:
             self.run(" ".join(f'"{p}"' if i else f'replay "{p}"' for i, p in enumerate((flow, *logs))))
+
+    def open_logic(self, rule):
+        """The window for the AI request. Names of the open job are offered to hide; they are kept nowhere."""
+        answers = getattr(self.app.screens.get("commission"), "answers", {})
+        words = [w for w in problem_report.names_of([], answers)]
+
+        def test(path, changes):
+            if self.busy:
+                return False
+            self.say("\nThe AI's answer changes:")
+            for label, sign, text in changes[:40]:
+                self.say(f"  {label} {sign} {text.strip()[:140]}")
+            if len(changes) > 40:
+                self.say(f"  ... {len(changes) - 40} more lines")
+            self.say(f"Saved as a new flow, yours is not touched: {path}")
+            self.run(" ".join(f'"{a}"' if a.count('"') == 0 and "=" not in a else a for a in ["replay", path, *self.host.replay_args[1:]]).replace('"replay"', "replay", 1))
+            return True
+        self.logic_window = logic_ai_ui.LogicWindow(self, self.host, rule, words, lambda: os.path.join(self.host.folder(), "flows"), test)
+        return self.logic_window
 
     def choose_book(self):
         path = filedialog.askopenfilename(parent=self, title="The operator's logbook", filetypes=[("Logbook", "*.csv *.xlsx"), ("All files", "*.*")])
