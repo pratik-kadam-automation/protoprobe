@@ -532,10 +532,15 @@ class Work:
                 text = text.replace(one, "(ID hidden)")
             return text
         say("Compared with: " + (against if expected else "the general rules only: give a connection, or the engineer chooses the pack or the receiver's tag list on that screen") + (", and the IDs given" if given else ""))
-        for f in found[:80]:
+        lines = send_check.grouped(found)
+        for label, some in lines[:80]:
+            f = some[0]
+            if len(some) > 1:
+                say(f"{f.level.upper()}  {label}: " + ("nothing to do" if f.level == "ok" else shown(f.text) + (f" -> {shown(f.fix)}" if f.fix else "") + " Tags: " + ", ".join(x.tag for x in some[:60]) + (" ..." if len(some) > 60 else "")))
+                continue
             say(f"{f.level.upper()}  {f.tag}: {shown(f.text) if f.tag in send_check.IDS else f.text}" + (f" -> {shown(f.fix) if f.tag in send_check.IDS else f.fix}" if f.fix else ""))
-        if len(found) > 80:
-            say(f"... and {len(found) - 80} more on the screen.")
+        if len(lines) > 80:
+            say(f"... and {len(lines) - 80} more on the screen.")
         n = {level: len({f.tag for f in found if f.level == level}) for level in ("wrong", "check", "ok")}
         say(f"{n['wrong']} wrong, {n['check']} to check, {n['ok']} fine. CHECK can also be right: ask the engineer. This is what left the gateway, not what the receiver did with it.")
         self.saw(f"Sent data checked: {n['wrong']} wrong, {n['check']} to check, {n['ok']} fine")

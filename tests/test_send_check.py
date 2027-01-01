@@ -8,6 +8,7 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import receiver_export as rx  # noqa: E402
 import send_check as sc  # noqa: E402
 
 PACK = {"site": {"deployment_id": "DP_ACME_001", "gateway_id": "GW_ACME_001"},
@@ -162,6 +163,82 @@ class Reading(unittest.TestCase):
         self.assertEqual(sc.load_expected(f.name)["tags"]["Speed"]["max"], 100)
 
 
+def export(messages=True, hours=True):
+    """A browser export like a receiver's page makes: its list, the messages of two gateways (asked twice, newest first) and the totals per hour."""
+    lists = {"items": [{"gateway_id": "GW_A", "parameters": [{"name": n, "calculation_type": k, "title": t, "unit": ""} for n, k, t in (
+        ("M1_kWh", "CUMULATIVE", "Energy"), ("M1_Parts", "CUMULATIVE", "Parts"), ("M1_LkWh", "INSTANTANEOUS", "Last Batch Energy"), ("M1_Width", "INSTANTANEOUS", "Width"),
+        *((f"M3_I{i}", "INSTANTANEOUS", "Current") for i in range(6)))]}, {"gateway_id": "GW_B", "parameters": [{"name": "S1_Speed", "calculation_type": "INSTANTANEOUS"}]}]}
+    logs = [{"gateway_id": "GW_A", "timestamp": (1_700_000_000 + 30 * i) * 1000, "ttl": 9, "data": {"M1_kWh": 0 if i in (8, 14) else 5000 + 4 * i, "M1_Parts": i, "M1_LkWh": 812, "M1_Extra": 1, **{f"M3_I{k}": "error" for k in range(6)}}} for i in range(20)][::-1]
+    totals = {"breakdownData": [{"timeframe": f"H-2026-01-05-{h}", "M1_kWh": {"reading": 5000, "value": 15100 if h == "1PM" else 100}, **({"M3_I0": {"avg": 5, "count": 120}} if h in ("9AM", "10AM") else {})} for h in ("10AM", "1PM", "11AM", "12PM", "9AM")]}
+    entry = lambda path, body: {"request": {"url": "https://receiver.example/" + path, "headers": [{"name": "Authorization", "value": "Bearer SECRET"}]}, "response": {"content": {"text": body if isinstance(body, str) else json.dumps(body)}}}
+    entries = [entry("me", {"email": "x", "token": "SECRET"}), entry("page", "<html>"), entry("gateways", lists)] + [entry("logs?gateway_id=GW_A", logs)] * 2 * messages + [entry("sum?gateway_id=GW_A", totals)] * hours
+    return json.dumps({"log": {"entries": entries}})
+
+
+class BrowserExport(unittest.TestCase):
+    def test_only_the_three_shapes_are_taken(self):
+        got = rx.read(export())
+        self.assertEqual((len(got.messages), sorted(got.lists), [l for l, _t in got.hours["GW_A"]]), (20, ["GW_A", "GW_B"], ["09:00", "10:00", "11:00", "12:00", "13:00"]))
+        self.assertLess(sc.time_of(got.messages[0]), sc.time_of(got.messages[-1]))
+        self.assertNotIn("SECRET", repr(got))
+        self.assertIsNone(rx.read('{"data": {"A": 1}}'))
+        self.assertIsNone(rx.read('{"data": {"A": 1}}\n{"data": {"A": 2}}'))
+        self.assertIsNone(rx.read("not json"))
+        for bad in ('{"log": {"entries": []}}', '{"log": {"entries": [{"re'):
+            with self.assertRaises(ValueError):
+                rx.read(bad)
+
+    def test_the_findings(self):
+        got = rx.read(export())
+        found = sc.check(got.messages, rx.expected(got), now=1_700_001_000)
+        level, text = of(found, "M1_kWh")[0]
+        self.assertEqual(level, "wrong")
+        self.assertIn("falls to 0", text)
+        self.assertIn("(2 times, ", text)
+        self.assertEqual(len(of(found, "M1_kWh")), 1)
+        self.assertEqual(of(found, "M1_LkWh")[0][0], "ok")                       # the energy of the last batch is no running total
+        self.assertEqual(of(found, "M1_Width")[0][0], "wrong")
+        self.assertEqual(of(found, "M1_Extra")[0][0], "check")
+        self.assertEqual([f.gateway for f in found if "No message of" in f.text], ["GW_B"])
+        self.assertFalse(of(found, "S1_Speed"))
+        lines = sc.grouped(found)
+        errors = next(some for label, some in lines if label == "6 tags (M3)")
+        self.assertEqual(errors[0].level, "check")                              # all of a meter: it may be switched off
+        self.assertIn("20 of 20 times, ", errors[0].text)
+        self.assertEqual(sum(len(some) for _l, some in lines), len(found))
+        self.assertIn("M3_I0, M3_I1", sc.report(found, got.messages, None))
+
+    def test_one_value_that_fails_now_and_then(self):
+        """Not the same as a meter that is switched off, also when both happen."""
+        def value(i, k):
+            return "error" if i in (10, 11) or k == 2 and i in (3, 7) else 400 + i % 4
+        rows = [sc.Message(None, "", {"data": {f"P1_M1_V{k}": value(i, k) for k in range(5)}}) for i in range(20)]
+        found = sc.check(rows, {"ids": {}, "tags": {f"P1_M1_V{k}": {"type": "instantaneous"} for k in range(5)}})
+        self.assertEqual([(f.level, f.text) for f in found if f.tag == "P1_M1_V2"], [("wrong", 'Text instead of a number: "error" (2 of 20 times).'), ("check", "Failed together with the rest of its meter: 2 of 20 times.")])
+        self.assertIn("single replies get lost", next(f.fix for f in found if f.level == "wrong"))
+        self.assertEqual({f.level for f in found if f.tag == "P1_M1_V0"}, {"check"})
+
+    def test_a_real_reset_is_no_false_zero(self):
+        self.assertEqual(sc.back_again([90, 95, 100, 0, 5, 10, 15, 20, 25, 30]), [])
+        self.assertEqual(sc.back_again([1, 0, 1, 0, 1]), [])
+        self.assertEqual(sc.back_again([500, 0, 0, 501]), [1])
+
+    def test_the_hours(self):
+        found = list(rx.check_hours(rx.read(export()).hours))
+        self.assertIn("from 13:00 the receiver added", of(found, "M1_kWh")[0][1])
+        self.assertIn("3 times the whole counter", of(found, "M1_kWh")[0][1])
+        self.assertIn("from 10:00; none in the 3 hours after", of(found, "M3_I0")[0][1])
+
+    def test_the_answers_pasted_or_used_as_the_list(self):
+        answers = [e["response"]["content"]["text"] for e in json.loads(export())["log"]["entries"][2:4]]
+        got = rx.read("\n".join(answers))
+        self.assertEqual((len(got.messages), len(got.lists)), (20, 2))
+        path = os.path.join(tempfile.mkdtemp(), "list.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(answers[0])
+        self.assertEqual(sc.load_expected(path)["tags"]["M1_kWh"]["type"], "cumulative")
+
+
 class Screen(unittest.TestCase):
     def setUp(self):
         import tkinter as tk
@@ -230,6 +307,34 @@ class Screen(unittest.TestCase):
         plain = lab_mqtt_view.MqttViewer(self.app)
         self.assertFalse([w for f in plain.win.winfo_children() for w in f.winfo_children() if w.winfo_class() == "TButton" and w.cget("text") == "Check these messages"])
         plain.close()
+
+    def test_a_browser_export(self):
+        s, folder = self.s, tempfile.mkdtemp()
+        for name, text in (("full.har", export()), ("empty.har", export(messages=False))):
+            with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        s.open(os.path.join(folder, "full.har"))
+        self.wait()
+        self.assertIn("20 messages", s.status.cget("text"))
+        self.assertIn("11 tags, 11 with a type", s.want_note.cget("text"))
+        line = next(i for i in s.table.get_children() if s.table.item(i, "values")[1] == "6 tags (M3)")
+        self.assertEqual(len(s.table.get_children(line)), 6)
+        for one in (line, s.table.get_children(line)[2]):
+            s.table.selection_set(one)
+            self.app.update()
+            self.assertIn("switched off", s.fix.cget("text"))
+        self.assertTrue([r for r in self.rows() if "the receiver added" in r[2]])
+        s.open(os.path.join(folder, "empty.har"))
+        self.wait()
+        self.assertIn("No messages in it", s.status.cget("text"))
+        self.assertIn("open a machine page", s.text.get("1.0", "end"))
+        self.assertNotIn("SECRET", s.text.get("1.0", "end"))
+        s.text.delete("1.0", "end")
+        s.text.insert("1.0", export())
+        self.app.update()
+        s.check()
+        self.wait()
+        self.assertIn("20 messages", s.status.cget("text"))
 
     def test_no_job_yet_and_a_bad_file(self):
         self.s.use_job()

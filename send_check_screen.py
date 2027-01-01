@@ -8,6 +8,7 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 import lab_mqtt_view
+import receiver_export
 import send_check as sc
 import themes
 import ui_style
@@ -21,7 +22,7 @@ class SendCheckScreen(ttk.Frame):
         super().__init__(parent)
         self.app, self.viewer = app, None
         self.messages, self.source, self.live = None, "", False       # messages of an opened file or the MQTT viewer; None: read the text box
-        self.expected, self.findings = None, []
+        self.expected, self.findings, self.hours = None, [], {}           # hours: the receiver's totals for each hour, from its web page
         self.last = None                                              # the messages of the last Check, for the AI connector; plain data, because it asks from another thread
         self._q, self.busy = queue.Queue(), False
         head = ttk.Frame(self)
@@ -34,7 +35,7 @@ class SendCheckScreen(ttk.Frame):
         ttk.Label(sent, text="1. What is sent", width=22).pack(side="left")
         ttk.Button(sent, text="Listen to MQTT...", command=self.listen).pack(side="left")
         ttk.Button(sent, text="Open message or log...", command=self.choose).pack(side="left", padx=6)
-        ttk.Label(sent, text="or paste a message or webhook request below", foreground=themes.colour("muted")).pack(side="left", padx=6)
+        ttk.Label(sent, text="or paste below. A browser export (.har) of the receiver's page works too", foreground=themes.colour("muted")).pack(side="left", padx=6)
         want = ttk.Frame(self)
         want.pack(fill="x", padx=20, pady=2)
         ttk.Label(want, text="2. What is expected", width=22).pack(side="left")
@@ -64,10 +65,11 @@ class SendCheckScreen(ttk.Frame):
         self.text.tag_configure("here", background=themes.colour("accent"), foreground="#000000")
         self.text.bind("<<Modified>>", self._typed)
         self.text.bind("<Control-Return>", lambda _e: (self.check(), "break")[1])
-        self.table = ttk.Treeview(right, columns=("level", "tag", "text"), show="headings", selectmode="browse", height=8)
+        self.table = ttk.Treeview(right, columns=("level", "tag", "text"), show="tree headings", selectmode="browse", height=8)
         for c, t, w, stretch in (("level", "Result", 65, False), ("tag", "Tag", 150, False), ("text", "What was seen", 420, True)):
             self.table.heading(c, text=t, anchor="w")
             self.table.column(c, width=w, stretch=stretch, anchor="w")
+        self.table.column("#0", width=24, minwidth=24, stretch=False)                                  # the + of a line that stands for many tags
         for level, role in (("wrong", "fail"), ("check", "warn"), ("ok", "ok")):
             self.table.tag_configure(level, foreground=themes.colour(role))
         scroll = ttk.Scrollbar(right, orient="vertical", command=self.table.yview)
@@ -79,7 +81,7 @@ class SendCheckScreen(ttk.Frame):
     # ---- what is sent
     def _typed(self, _e=None):
         if self.text.edit_modified():
-            self.messages, self.source, self.live = None, "", False            # the text was changed by hand: that is what is checked now
+            self.messages, self.source, self.live, self.hours = None, "", False, {}            # the text was changed by hand: that is what is checked now
             self.last = None
             self.text.tag_remove("bad", "1.0", "end")
             self.text.edit_modified(False)
@@ -110,24 +112,45 @@ class SendCheckScreen(ttk.Frame):
             return
         self._show("\n".join(json.dumps(m.body, ensure_ascii=False) for m in messages[-300:]) if len(messages) > 1 else json.dumps(messages[0].body, indent=2, ensure_ascii=False))
         topics = sorted({m.topic for m in messages})
-        self.messages, self.live = messages, True
+        self.messages, self.live, self.hours = messages, True, {}
         self.source = f"MQTT: {', '.join(topics[:3])}{' ...' if len(topics) > 3 else ''}" + (f" ({skipped} without JSON left out)" if skipped else "")
         self.winfo_toplevel().lift()
         self.app.show_screen("send_check")
         self.check()
 
     def choose(self):
-        path = filedialog.askopenfilename(parent=self, title="Open what was sent", filetypes=[("Messages and logs", "*.json *.jsonl *.ndjson *.csv *.txt *.log"), ("All files", "*.*")])
+        path = filedialog.askopenfilename(parent=self, title="Open what was sent", filetypes=[("Messages and logs", "*.json *.jsonl *.ndjson *.csv *.txt *.log *.har"), ("All files", "*.*")])
         if path:
             self.open(path)
 
     def open(self, path):
         def done(result):
+            if isinstance(result, receiver_export.Export):
+                self.take_export(result, os.path.basename(path))
+                return
             messages, text = result
             self._show(text)
-            self.messages, self.source, self.live = messages, os.path.basename(path), False
+            self.messages, self.source, self.live, self.hours = messages, os.path.basename(path), False, {}
             self.check()
-        self._work(lambda: sc.load(path), done, f"Reading {os.path.basename(path)}...", path)
+
+        def job():
+            if not path.lower().endswith(".csv"):
+                with open(path, encoding="utf-8-sig", errors="replace") as f:
+                    export = receiver_export.read(f.read())
+                if export:
+                    return export
+            return sc.load(path)
+        self._work(job, done, f"Reading {os.path.basename(path)}...", path)
+
+    def take_export(self, export, name):
+        """What the receiver's own page loaded: its tag list is then what is expected."""
+        self._show("\n".join(json.dumps(m.body, ensure_ascii=False) for m in export.messages[-300:]) or "This file has no messages. Keep Inspect > Network open, open a machine page of each gateway in the receiver, then save it again.")
+        self.messages, self.source, self.live, self.hours = export.messages, name, False, export.hours
+        want = receiver_export.expected(export)
+        if want:
+            self.set_expected(want, name)                                        # checks too
+        else:
+            self.check()
 
     # ---- what is expected
     def use_job(self):
@@ -151,7 +174,7 @@ class SendCheckScreen(ttk.Frame):
         self.expected = expected
         typed = sum(bool(t["type"]) for t in expected["tags"].values())
         self.want_note.configure(text=f"{name}: {len(expected['tags'])} tags, {typed} with a type", foreground=themes.colour("ok"))
-        if self.messages or self.text.get("1.0", "end").strip():
+        if self.messages is not None or self.text.get("1.0", "end").strip():
             self.check()
 
     # ---- checking
@@ -173,21 +196,28 @@ class SendCheckScreen(ttk.Frame):
         messages = self.messages
         if messages is None:
             try:
-                messages = sc.parse(self.text.get("1.0", "end"))
-            except sc.BadJson as exc:
+                text = self.text.get("1.0", "end")
+                export = receiver_export.read(text)
+                if export:
+                    self.take_export(export, "pasted")
+                    return
+                messages = sc.parse(text)
+            except ValueError as exc:
                 self._fill([])
                 self.say(str(exc), "fail")
+                if not isinstance(exc, sc.BadJson):
+                    return
                 self.text.tag_add("bad", f"{exc.line}.0", f"{exc.line}.end+1c")
                 self.text.see(f"{exc.line}.0")
                 return
-        expected, plc = self.expected, self.plc_values()
+        expected, plc, hours = self.expected, self.plc_values(), self.hours
 
         def done(findings):
             self.checked = self.last = messages
             self._fill(findings)
             wrong = any(f.level == "wrong" for f in findings)
             self.say((self.source + ".  " if self.source else "") + sc.summary(findings, messages, expected), "fail" if wrong else "ok")
-        self._work(lambda: sc.check(messages, expected, plc), done, "Checking...")
+        self._work(lambda: sc.by_level((sc.check(messages, expected, plc) if messages or not expected else []) + list(receiver_export.check_hours(hours))), done, "Checking...")
 
     def _work(self, job, done, note, path=""):
         if self.busy:
@@ -222,16 +252,21 @@ class SendCheckScreen(ttk.Frame):
     def _fill(self, findings):
         self.findings = findings
         self.table.delete(*self.table.get_children())
-        for i, f in enumerate(findings):
-            self.table.insert("", "end", iid=str(i), values=(WORDS[f.level], f.tag, f.text), tags=(f.level,))
+        number = {id(f): str(i) for i, f in enumerate(findings)}
+        for label, some in sc.grouped(findings):
+            f, parent = some[0], ""
+            if len(some) > 1:
+                parent = self.table.insert("", "end", iid="g" + number[id(f)], values=(WORDS[f.level], label, "Nothing to do" if f.level == "ok" else f.text), tags=(f.level,))
+            for f in some:
+                self.table.insert(parent, "end", iid=number[id(f)], values=(WORDS[f.level], f.tag, f.text), tags=(f.level,))
         self.fix.configure(text="Click a line: what to do about it is shown here, and the tag is marked in the message." if findings else "")
 
     def picked(self):
         chosen = self.table.selection()
         if not chosen:
             return
-        f = self.findings[int(chosen[0])]
-        self.fix.configure(text=f"{f.tag}: {f.text}" + (f"\n{f.fix}" if f.fix else ""))
+        f = self.findings[int(chosen[0].lstrip("g"))]
+        self.fix.configure(text=f"{self.table.item(chosen[0], 'values')[1]}: {self.table.item(chosen[0], 'values')[2]}" + (f"\n{f.fix}" if f.fix else ""))
         self.text.tag_remove("here", "1.0", "end")
         at = self.text.search(f'"{f.tag}"', "1.0", "end")
         if at:

@@ -15,14 +15,16 @@ from collections import namedtuple
 import log_data
 
 Message = namedtuple("Message", "when topic body")
-Finding = namedtuple("Finding", "level tag text fix")             # level: wrong / check / ok
+Finding = namedtuple("Finding", "level tag text fix gateway", defaults=("",))             # level: wrong / check / ok; gateway: only when more than one is checked
 IDS = ("deployment_id", "gateway_id", "machine_id")
 TYPES = {"inst": "instantaneous", "instantaneous": "instantaneous", "gauge": "instantaneous", "cum": "cumulative", "cumulative": "cumulative", "commulative": "cumulative", "cumm": "cumulative", "total": "cumulative",
          "delta": "delta", "inc": "delta", "increment": "delta", "bool": "boolean", "boolean": "boolean", "string": "string", "text": "string", "str": "string"}
 TOTAL_NAME = re.compile(r"kwh|kvah|kvarh|energy|total|count|cumul|runhour|run_hour|odometer", re.I)
 DELTA_NAME = re.compile(r"delta|^d_?k(wh|vah)|_inc$|increment", re.I)
+PER_BATCH = re.compile(r"\b(last|previous|batch|heat|cycle)\b|\bcurrent (heat|batch|cycle|shift|job)\b", re.I)            # the energy of one batch is no running total
 MAX_MESSAGES = 50000
 FAILED = {"error", "err", "null", "none", "nan", "undefined", "timeout", "bad", "#ref!", "#n/a", "inf", "infinity"}          # no operator's text: a reading that failed
+MANY = 4                                # so many tags with the same finding become one line; so many make a meter
 FEW = 10                                # fewer readings than this cannot show how a value behaves
 
 
@@ -176,7 +178,13 @@ def from_list(text):
 def load_expected(path):
     with open(path, encoding="utf-8-sig", errors="replace") as f:
         text = f.read()
-    return from_pack(json.loads(text)) if text.lstrip()[:1] == "{" else from_list(text)
+    if text.lstrip()[:1] in ("{", "["):
+        import receiver_export                                            # it uses this module
+        export = receiver_export.read(text)
+        if export and export.lists:
+            return receiver_export.expected(export)
+        return from_pack(json.loads(text))
+    return from_list(text)
 
 
 # --- the checks -----------------------------------------------------------------------------------------------------------------
@@ -196,6 +204,44 @@ def behaviour(values):
     if downs == resets and ups >= 5 and resets <= max(1, ups // 5):
         return "rises"
     return "falls and rises"
+
+
+def back_again(numbers):
+    """Places where a running total falls to (almost) zero and is back at its old level a few readings later: a failed reading sent as 0, not a reset."""
+    return [i for i in range(1, len(numbers) - 1) if numbers[i - 1] >= 20 and 0 <= numbers[i] <= 0.1 * numbers[i - 1] and any(0.99 * numbers[i - 1] <= x <= 1.5 * numbers[i - 1] for x in numbers[i + 1:i + 6])]
+
+
+def _units(names):
+    """{tag: its meter or machine, by the start of its name (F3_M1_kWh: F3_M1, else F3)}; only where at least MANY tags start the same."""
+    starts = lambda n: ["_".join(n.split("_")[:k]) for k in (2, 1)] if "_" in n else []
+    size = {}
+    for name in names:
+        for s in starts(name):
+            size[s] = size.get(s, 0) + 1
+    return {n: next((s for s in starts(n) if size[s] >= MANY), "") for n in names}
+
+
+def _failed(value):
+    return isinstance(value, str) and value.strip().lower() in FAILED
+
+
+def _all_failed(values, units):
+    """The meters of which (almost) all values of one message failed: switched off, or no answer at all. One value alone is another matter."""
+    some = {}
+    for name, (value, _t, _u) in values.items():
+        if units.get(name):
+            some.setdefault(units[name], []).append(_failed(value))
+    return {u for u, bad in some.items() if sum(bad) >= MANY and sum(bad) >= 0.8 * len(bad)}
+
+
+def _clock(times):
+    """Times -> ', 21:15 to 22:11', or '' when they are not known."""
+    known = [t for t in times if t is not None]
+    if not known:
+        return ""
+    form = "%H:%M" if time.localtime(known[0])[:3] == time.localtime(known[-1])[:3] else "%d %b %H:%M"
+    first, last = (time.strftime(form, time.localtime(t)) for t in (known[0], known[-1]))
+    return f", {first}" + (f" to {last}" if last != first else "")
 
 
 def _same(a, b):
@@ -256,8 +302,9 @@ def _check_names(seen, expected):
         yield Finding("check", name, "Sent, but not in the expected list.", "The receiver may ignore it. Add it there, or stop sending it.")
 
 
-def _check_tag(name, rows, want):
-    """rows: [(value, sent type, sent unit)] in time order."""
+def _check_tag(name, rows, want, times=None, off=None):
+    """rows: [(value, sent type, sent unit)] in time order; times: when each was made, or None; off: for each, whether its whole meter failed."""
+    times, off = times or [None] * len(rows), off or [False] * len(rows)
     want = want or {}
     kind, found = want.get("type", ""), []
     sent_type = next((t for _v, t, _u in reversed(rows) if t), "")
@@ -276,9 +323,13 @@ def _check_tag(name, rows, want):
         quoted = [v for v in words if log_data.number(v) is not None]
         if quoted:
             add("check", f'A number sent as text: "{quoted[-1]}".', "Send it without quotation marks; some receivers do not add up or average text.")
-        other = [v for v in words if log_data.number(v) is None]
+        whole = [t for t, v, gone in zip(times, values, off) if gone and _failed(v)]
+        if whole:
+            add("check", f"Failed together with the rest of its meter: {len(whole)} of {len(values)} times{_clock(whole)}.", "Right when that meter or machine was switched off. Better leave the tag out than send a word. If it was running: power, cable or address of that meter.")
+        other = [v for v, gone in zip(values, off) if isinstance(v, str) and v and log_data.number(v) is None and not (gone and _failed(v))]
         if other and (kind or len(other) < len(values) or other[-1].strip().lower() in FAILED):
-            add("wrong", f'Text instead of a number: "{other[-1][:40]}" ({len(other)} times).', "Leave the tag out when the reading failed.")
+            add("wrong", f'Text instead of a number: "{other[-1][:40]}" ({len(other)} of {len(values)} times{_clock([t for t, v, gone in zip(times, values, off) if isinstance(v, str) and v in other and not (gone and _failed(v))])}).',
+                "Leave the tag out when the reading failed." + (" The rest of its meter did answer, so single replies get lost: look at its cable, terminals, earthing and the reply timeout." if len(other) < len(values) and _failed(other[-1]) else ""))
     numbers = [n for n in (log_data.number(v) for v in values if v is not None) if n is not None]
     if not numbers or kind == "string":
         return found or [Finding("ok", name, f"Last: {values[-1]}", "")]
@@ -288,10 +339,19 @@ def _check_tag(name, rows, want):
         add("wrong", f"Outside {log_data.show(low) if low is not None else '...'} to {log_data.show(high) if high is not None else '...'}: {log_data.show(beyond[-1])} ({len(beyond)} times).", "Check the scale, the data type and the byte order.")
     if kind == "boolean" and any(n not in (0, 1) for n in numbers):
         add("wrong", f"An on / off value must be 0 or 1. Sent: {log_data.show(next(n for n in numbers if n not in (0, 1)))}", "A whole word is sent instead of one bit?")
-    how, kind = behaviour(numbers), kind or sent_type
-    span = f"{log_data.show(numbers[0])} to {log_data.show(numbers[-1])}"
+    kind = kind or sent_type
     total_name = bool(TOTAL_NAME.search(name)) and not DELTA_NAME.search(name)
-    if kind == "instantaneous":
+    fallen = back_again(numbers) if kind == "cumulative" or total_name and kind != "delta" else []
+    if fallen:
+        when = [t for t, v in zip(times, values) if v is not None and log_data.number(v) is not None]
+        add("wrong", f"A running total that falls to {log_data.show(numbers[fallen[0]])} and is back at {log_data.show(numbers[fallen[0] - 1])} or more soon after ({len(fallen)} time{'s' if len(fallen) > 1 else ''}{_clock([when[i] for i in fallen])}).",
+            "The receiver takes each fall for a new start and adds the whole counter again. Leave the tag out when the meter gives no reading.")
+        top = 0
+        numbers = [top := n for n in numbers if n > 0.1 * top]                         # without the false zeros: how it moves otherwise
+    how = behaviour(numbers)
+    span = f"{log_data.show(numbers[0])} to {log_data.show(numbers[-1])}"
+    label = f"{name} {want.get('title') or ''}".replace("_", " ")
+    if kind == "instantaneous" and not (PER_BATCH.search(label) and not re.search("count", label, re.I)):
         if total_name and how in ("rises", "", "constant"):
             add("wrong", f"Set as instantaneous, but this is a running total by its name{' and it only goes up: ' + span if how == 'rises' else ''}.", "The receiver averages it, and an average of a total means nothing. Set it to cumulative, or send what was added (delta).")
         elif how == "rises":
@@ -358,15 +418,22 @@ def _check_plc(latest, plc, expected):
 def check(messages, expected=None, plc=None, now=None):
     """-> [Finding], the wrong ones first. plc: {sent name: value ProtoProbe reads now}."""
     now = time.time() if now is None else now
+    if expected and expected.get("gateways"):
+        return _by_gateway(messages, expected, plc, now)
     when = [time_of(m) for m in messages]
     if all(w is not None for w in when) and when != sorted(when):
         ordered = [m for _w, _i, m in sorted((w, i, m) for i, (w, m) in enumerate(zip(when, messages)))]
     else:
         ordered = messages
-    rows = {}
-    for m in ordered:
-        for name, cell in values_of(m).items():
+    rows, times, off = {}, {}, {}
+    sent = [values_of(m) for m in ordered]
+    units = _units(dict.fromkeys(n for v in sent for n in v))
+    for m, values in zip(ordered, sent):
+        made, gone = time_of(m) or m.when, _all_failed(values, units)
+        for name, cell in values.items():
+            off.setdefault(name, []).append(units[name] in gone)
             rows.setdefault(name, []).append(cell)
+            times.setdefault(name, []).append(made)
     out = []
     if not rows:
         out.append(Finding("wrong", "data", "No values found in the message.", 'The standard form is {"deployment_id": ..., "gateway_id": ..., "data": {name: value}}.'))
@@ -374,22 +441,64 @@ def check(messages, expected=None, plc=None, now=None):
         out += _check_ids(messages, expected)
         out += _check_names(rows, expected)
     for name, cells in rows.items():
-        out += _check_tag(name, cells, (expected or {"tags": {}})["tags"].get(name))
+        out += _check_tag(name, cells, (expected or {"tags": {}})["tags"].get(name), times[name], off[name])
     out += _check_time(messages, now)
     if plc:
         out += _check_plc({n: c[-1][0] for n, c in rows.items()}, plc, expected)
     bad = {f.tag for f in out if f.level != "ok"}
     out = [f for f in out if f.level != "ok" or f.tag not in bad]
-    return sorted(out, key=lambda f: ("wrong", "check", "ok").index(f.level))
+    return by_level(out)
+
+
+def by_level(findings):
+    return sorted(findings, key=lambda f: ("wrong", "check", "ok").index(f.level))
+
+
+def _by_gateway(messages, expected, plc, now):
+    """The receiver keeps one list for each gateway: each gateway's messages against its own list."""
+    lists, sent = expected["gateways"], {}
+    for m in messages:
+        sent.setdefault(str(m.body.get("gateway_id") or ""), []).append(m)
+    out = []
+    for gateway, rows in sent.items():
+        known = lists.get(gateway) or (next(iter(lists.values())) if len(lists) == 1 and not gateway else None)
+        if known is None:
+            out.append(Finding("wrong", "gateway_id", f'"{gateway}" is not in the receiver\'s list. It knows: {", ".join(lists)}', "They must be exactly equal.", gateway))
+        out += [f._replace(gateway=gateway) for f in check(rows, {"ids": {}, "tags": known} if known else None, plc, now)]
+    for gateway in lists:
+        if sent and gateway not in sent and "" not in sent:
+            out.append(Finding("check", "gateway_id", f"No message of {gateway} here, so its {len(lists[gateway])} tags were not checked.", "Open a page of one of its machines too before you save.", gateway))
+    return by_level(out)
+
+
+def grouped(findings):
+    """-> [(label, [Finding])]: tags with the same result, text and gateway together, in the same order. All fine tags of a gateway are one line."""
+    sets = {}
+    for f in findings:
+        sets.setdefault((f.level, f.gateway) if f.level == "ok" else f[:1] + f[2:], []).append(f)
+    out = []
+    for some in sets.values():
+        if len(some) < MANY:
+            out += [(f.tag, [f]) for f in some]
+            continue
+        first = list(dict.fromkeys(f.tag.split("_")[0] for f in some))
+        out.append((f"{len(some)} tags" + (f" ({', '.join(first)})" if len(first) <= 4 and all("_" in f.tag for f in some) else ""), some))
+    return out
 
 
 def summary(findings, messages, expected):
     n = {level: len({f.tag for f in findings if f.level == level}) for level in ("wrong", "check", "ok")}
+    if not messages and findings:
+        return f"No messages in it, only the receiver's own data: {n['wrong']} wrong, {n['check']} to check."
     return f"{len(messages)} message{'s' if len(messages) != 1 else ''}: {n['wrong']} wrong, {n['check']} to check, {n['ok']} fine." + ("" if expected else " Nothing to compare with yet: choose what the receiver expects.")
 
 
 def report(findings, messages, expected, source=""):
     lines = ["Check sent data, " + time.strftime("%Y-%m-%d %H:%M"), *([source] if source else []), summary(findings, messages, expected), ""]
-    for f in findings:
-        lines.append(f"{f.level.upper():6} {f.tag}: {f.text}" + (f"\n       {f.fix}" if f.fix else ""))
+    for label, some in grouped(findings):
+        f = some[0]
+        if len(some) > 1 and f.level == "ok":
+            lines.append(f"OK     {label}: nothing to do.")
+            continue
+        lines.append(f"{f.level.upper():6} {label}: {f.text}" + (f"\n       {f.fix}" if f.fix else "") + (f"\n       {', '.join(x.tag for x in some)}" if len(some) > 1 else ""))
     return "\n".join(lines)

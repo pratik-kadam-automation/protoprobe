@@ -260,10 +260,11 @@ Holds the messages a gateway sends against what the receiver expects, and names 
 **Steps:**
 1. What is sent: press Listen to MQTT, connect, wait for some messages and press Check these messages. Or open a log, or paste a message or a webhook request with its headers.
 2. What is expected: press This job's pack, or open a pack or the receiver's tag list.
-3. Press Check. Wrong is a mistake, Check can also be right, Fine needs nothing.
-4. Click a line: what to do is shown below, and the tag is marked in the message. Broken JSON is marked at its line.
-5. Copy report puts the whole list on the clipboard for a mail.
-6. Your own AI (the AI button) can run the same check: paste the message in its chat, or press Check here first and ask it.
+3. Press Check. Wrong is a mistake, Check can also be right, Fine needs nothing. Tags with the same mistake are one line: press + to see them.
+4. Or check at the receiver's web page: press F12, open Network, tick Keep log, open one machine page of each gateway, then press the down arrow (Export HAR, sanitized). Open that file under What is sent: its messages, tag list and hourly totals are read, the rest is left alone.
+5. Click a line: what to do is shown below, and the tag is marked in the message. Broken JSON is marked at its line.
+6. Copy report puts the whole list on the clipboard for a mail.
+7. Your own AI (the AI button) can run the same check: paste the message in its chat, or press Check here first and ask it.
 
 **Watch out:**
 - It shows what left your side, not what the receiver does with it afterwards.
