@@ -22,6 +22,7 @@ TYPES = {"inst": "instantaneous", "instantaneous": "instantaneous", "gauge": "in
 TOTAL_NAME = re.compile(r"kwh|kvah|kvarh|energy|total|count|cumul|runhour|run_hour|odometer", re.I)
 DELTA_NAME = re.compile(r"delta|^d_?k(wh|vah)|_inc$|increment", re.I)
 MAX_MESSAGES = 50000
+FAILED = {"error", "err", "null", "none", "nan", "undefined", "timeout", "bad", "#ref!", "#n/a", "inf", "infinity"}          # no operator's text: a reading that failed
 FEW = 10                                # fewer readings than this cannot show how a value behaves
 
 
@@ -269,7 +270,7 @@ def _check_tag(name, rows, want):
         if quoted:
             add("check", f'A number sent as text: "{quoted[-1]}".', "Send it without quotation marks; some receivers do not add up or average text.")
         other = [v for v in words if log_data.number(v) is None]
-        if other and (kind or len(other) < len(values)):
+        if other and (kind or len(other) < len(values) or other[-1].strip().lower() in FAILED):
             add("wrong", f'Text instead of a number: "{other[-1][:40]}" ({len(other)} times).', "Leave the tag out when the reading failed.")
     numbers = [n for n in (log_data.number(v) for v in values if v is not None) if n is not None]
     if not numbers or kind == "string":

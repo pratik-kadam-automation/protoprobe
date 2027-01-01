@@ -263,6 +263,7 @@ Holds the messages a gateway sends against what the receiver expects, and names 
 3. Press Check. Wrong is a mistake, Check can also be right, Fine needs nothing.
 4. Click a line: what to do is shown below, and the tag is marked in the message. Broken JSON is marked at its line.
 5. Copy report puts the whole list on the clipboard for a mail.
+6. Your own AI (the AI button) can run the same check: paste the message in its chat, or press Check here first and ask it.
 
 **Watch out:**
 - It shows what left your side, not what the receiver does with it afterwards.

@@ -15,6 +15,7 @@ INSTRUCTIONS = (
     "ProtoProbe cannot see the screenshots and answers in your chat. So after every step call note_step: what was tried, the exact message on the screen, and worked, stuck or solved with how. Leave passwords out. "
     "When the engineer corrects you, or you could not answer, call note_step with result corrected or not_answered: the question in a few words and what was right. "
     "For a message, a JSON, a tag list or a point table for a gateway, the M300, a dashboard or a cloud platform call gateway_format and use exactly that; never make up a format. "
+    "When a gateway already sends, or its values look wrong at the receiver, ask for one real message and call check_sent_data. "
     "For the registers of a meter call known_registers before any web search: a wrong address looks like a real value. Then offer save_tags: it also records the values for 10 minutes. Later call sample_result and say if a tag does not behave as its kind (a kWh that goes down, a value that is never anything but 0); a short sample is no proof. "
     "Never help to get around a password or a protection. "
     "Words such as IP3 or NAME1 stand for addresses and names that are hidden; use them as they are in your next question. "
@@ -89,6 +90,10 @@ TOOLS = [
     _t("gateway_format", "The format for the gateway", "The standard message (JSON) and the M300 point table. Call it before you write any JSON, tag list or table for a gateway, the M300, a dashboard or a cloud platform. With a saved connection it is filled with its tags.",
        connection=("string", "?Name of a saved connection with the tags"), deployment_id=("string", "?As the engineer gave it"), gateway_id=("string", "?As the engineer gave it"),
        machine_id=("string", "?Only when the engineer says that the receiver wants it inside the message")),
+    _t("check_sent_data", "Check what the gateway sent", "Holds a message that a gateway really sent (MQTT or webhook) against the receiver's rules and the saved tags: wrong IDs, tag names, types and units, null or text instead of a number, wrong time, fields that do not belong there. With a connection it also reads the device now and compares the values, which shows a wrong scale. "
+       "Call it when the engineer pastes such a message, says that a dashboard shows wrong or missing values, or before a gateway is handed over. Without message it takes what the engineer checked last on ProtoProbe's screen Check sent data. It sends nothing.",
+       message=("string", "?The message exactly as it was sent, several of them one per line (about ten show how a value moves). Leave out headers with a password, key or token"),
+       connection=("string", "?Saved connection with the tags of this gateway"), deployment_id=("string", "?The right one, as the engineer gave it"), gateway_id=("string", "?The right one, as the engineer gave it")),
     _t("known_registers", "Register list of a device", "What each register of a known meter means, copied from the maker's manual: address, unit, data type, word order. Ask it first, before the web and before you name any value.",
        model=("string", "Maker and model as on the label, for example Selec MFM384")),
     _t("save_tags", "Save tags in ProtoProbe", "Saves the tags of a Modbus device as a connection in ProtoProbe, after the engineer pressed Save there within a minute. It changes nothing in the device. Registers must come from the maker's list, not from a guess: give that source. Then read_values and gateway_format.", reads=False,

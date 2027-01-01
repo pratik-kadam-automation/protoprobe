@@ -35,6 +35,11 @@ class Checks(unittest.TestCase):
     def run_(self, messages, want="pack", **kw):
         return sc.check(messages, self.want if want == "pack" else want, now=1_700_010_000, **kw)
 
+    def test_a_lone_error_word_is_wrong_and_a_recipe_is_not(self):
+        for text, level in (("error", "wrong"), ("NaN", "wrong"), ("Recipe 7B", "ok")):
+            found = self.run_(sc.parse(json.dumps({"data": {"X": text}})), None)
+            self.assertEqual(found[0].level, level, text)
+
     def test_a_total_set_as_instantaneous_is_wrong(self):
         """The real case: kWh sent as inst, the receiver averaged it."""
         level, text = of(self.run_(msgs(kWh=lambda i: 1500 + i * 0.4, **GOOD)), "kWh")[0]
@@ -185,6 +190,7 @@ class Screen(unittest.TestCase):
         s.text.insert("1.0", '{\n "deployment_id": "DP_ACME_001",\n "data": {"kWh": 1500.5}\n}')
         s.check()
         self.wait()
+        self.assertEqual(s.last[0].body["data"], {"kWh": 1500.5})              # what the AI connector may ask about
         row = next(i for i, r in enumerate(self.rows()) if r[1] == "kWh")
         self.assertEqual(self.rows()[row][0], "Wrong")
         s.table.selection_set(str(row))
@@ -195,6 +201,8 @@ class Screen(unittest.TestCase):
         self.assertIn("WRONG", self.app.clipboard_get())
         s.text.delete("1.0", "end")
         s.text.insert("1.0", '{\n "a": \n}')
+        self.app.update()
+        self.assertIsNone(s.last)
         s.check()
         self.assertEqual(str(s.text.tag_ranges("bad")[0]), "3.0")
         self.assertIn("Line 3", s.status.cget("text"))

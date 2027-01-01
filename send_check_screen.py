@@ -22,6 +22,7 @@ class SendCheckScreen(ttk.Frame):
         self.app, self.viewer = app, None
         self.messages, self.source, self.live = None, "", False       # messages of an opened file or the MQTT viewer; None: read the text box
         self.expected, self.findings = None, []
+        self.last = None                                              # the messages of the last Check, for the AI connector; plain data, because it asks from another thread
         self._q, self.busy = queue.Queue(), False
         head = ttk.Frame(self)
         head.pack(fill="x", padx=20, pady=(12, 4))
@@ -79,6 +80,7 @@ class SendCheckScreen(ttk.Frame):
     def _typed(self, _e=None):
         if self.text.edit_modified():
             self.messages, self.source, self.live = None, "", False            # the text was changed by hand: that is what is checked now
+            self.last = None
             self.text.tag_remove("bad", "1.0", "end")
             self.text.edit_modified(False)
 
@@ -181,7 +183,7 @@ class SendCheckScreen(ttk.Frame):
         expected, plc = self.expected, self.plc_values()
 
         def done(findings):
-            self.checked = messages
+            self.checked = self.last = messages
             self._fill(findings)
             wrong = any(f.level == "wrong" for f in findings)
             self.say((self.source + ".  " if self.source else "") + sc.summary(findings, messages, expected), "fail" if wrong else "ok")

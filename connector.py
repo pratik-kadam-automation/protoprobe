@@ -62,6 +62,20 @@ ASKS = (("password|know.?how|protect|kennwort|security key", "It is protected. O
         ("damaged|corrupt|cannot be read|invalid|not a valid", "The copy may be incomplete. Copy the whole project folder again, or ask for an archive made by the software itself."))
 
 
+_HEADER = re.compile(r"(?im)^([ \t]*[\w-]*(?:authorization|cookie|token|api-?key|secret|password|signature)[\w-]*[ \t]*:[ \t]*)(?![ \t]*$)[^\r\n]+")
+_FIELD = re.compile(r"(?i)(\"[^\"\n]*(?:password|passwd|pwd|token|secret|api_?-?key|private_?key|authorization)[^\"\n]*\"\s*:\s*)(\"(?:[^\"\\\n]|\\.)*\"|[^\s,}\]]+)")
+_LINK = re.compile(r"(?i)([?&][\w-]*(?:token|key|secret|password|sig|signature)[\w-]*=)[^&\s\"]+")
+
+
+def no_secrets(value):
+    """For the log: passwords, keys and tokens in a pasted webhook request become ***."""
+    if isinstance(value, dict):
+        return {k: no_secrets(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [no_secrets(v) for v in value]
+    return _LINK.sub(r"\1***", _FIELD.sub(r'\1"***"', _HEADER.sub(r"\1***", value))) if isinstance(value, str) else value
+
+
 class Mask:
     """Addresses and names out, and back in."""
 
@@ -99,7 +113,7 @@ class Mask:
         return value
 
 
-READERS = {"read_registers", "read_values", "find_serial_device", "diagnose"}          # these ask a device themselves; a recording waits for them
+READERS = {"check_sent_data", "read_registers", "read_values", "find_serial_device", "diagnose"}          # these ask a device themselves; a recording waits for them
 
 
 class Work:
@@ -486,6 +500,55 @@ class Work:
         elif not conn:
             say("M300 POINT TABLE, one line per tag, apart from the message: Name | Slave | Function (03 holding, 04 input, 01 coil) | Address from 0 | Data type | Word order | Unit | Kind (instantaneous, cumulative, boolean, delta).")
 
+    # ---- what the gateway sent ----
+    def do_check_sent_data(self, say, stopped, message="", connection="", deployment_id="", gateway_id=""):
+        screen = self.app().get("sent") or {}
+        messages, conn = send_check.parse(message) if message else screen.get("messages"), console.find(self.host, connection) if connection else None
+        if not messages:
+            raise ValueError("No message yet. Ask the engineer to paste one that the gateway really sent, or to open ProtoProbe > Files and logs > Check sent data, press Listen to MQTT (or open a log) and Check. Then call this again.")
+        say("Message: " + ("as given" if message else "the one last checked on ProtoProbe's screen") + f" ({len(messages)})")
+        expected, against = screen.get("expected"), "the pack or tag list chosen on the screen Check sent data"
+        if not expected and conn and conn.tags:
+            expected = {"ids": {}, "tags": {(t.get("output") or t["name"]): {"type": send_check.TYPES.get(str(t.get("calc") or "").lower(), ""), "unit": t.get("unit") or "", "min": None, "max": None} for t in conn.tags}}
+            against = f"the saved tags of {conn.name}"
+        given = {k: v.strip() for k, v in (("deployment_id", deployment_id), ("gateway_id", gateway_id)) if v.strip()}
+        ids = {**(expected["ids"] if expected else {}), **given}
+        latest = {n: v for m in messages for n, (v, _t, _u) in send_check.values_of(m).items()}
+        plc = {}
+        if conn:
+            self._target(conn.name)
+            kinds = {n: w.get("type") for n, w in (expected or {"tags": {}})["tags"].items()}
+            chosen = [t for t in conn.tags if (t.get("output") or t["name"]) in latest and kinds.get(t.get("output") or t["name"]) != "delta"][:60]
+            values, error = self.host.read(conn, chosen) if chosen else ({}, "")
+            plc = {(t.get("output") or t["name"]): values[t["name"]] for t in chosen if values.get(t["name"]) is not None}
+            say(f"Device: {len(plc)} of {len(chosen)} tags of this message read now at {time.strftime('%H:%M:%S')}." + (f" {error}" if error else ""))
+        found = send_check.check(messages, {"ids": ids, "tags": expected["tags"]} if expected else None, plc)
+        if not expected and ids:
+            found += list(send_check._check_ids(messages, {"ids": ids}))
+        shape = [(k, sum(k in m.body for m in messages)) for k in dict.fromkeys(k for m in messages for k in m.body) if k not in send_check.IDS + ("data",)]
+        if shape:
+            found.append(send_check.Finding("check", "form", "Fields outside the standard form: " + ", ".join(k for k, _n in shape[:12]) + ".", "The standard has deployment_id, gateway_id and data {name: value} only. Right only when this receiver asks for them."))
+        if any(not isinstance(m.body.get("data"), dict) for m in messages):
+            found.append(send_check.Finding("check", "form", "There is no data {name: value} in it.", "Right only when this receiver asks for another form. gateway_format shows the standard."))
+        elif any(isinstance(v, dict) for m in messages for v in m.body["data"].values()):
+            found.append(send_check.Finding("check", "form", "data holds more than name and value (an object for each tag).", "In the standard the type, unit and address are not in the message."))
+        found.sort(key=lambda f: ("wrong", "check", "ok").index(f.level))
+        known = message + deployment_id + gateway_id                       # an ID the AI did not give itself stays here: it can hold the client's name
+        hide = sorted({str(x) for k in send_check.IDS for x in [*(m.body.get(k) for m in messages), *([ids[k]] if isinstance(ids.get(k), str) else ids.get(k) or [])] if x and str(x) not in known}, key=len, reverse=True)
+
+        def shown(text):
+            for one in hide:
+                text = text.replace(one, "(ID hidden)")
+            return text
+        say("Compared with: " + (against if expected else "the general rules only: give a connection, or the engineer chooses the pack or the receiver's tag list on that screen") + (", and the IDs given" if given else ""))
+        for f in found[:80]:
+            say(f"{f.level.upper()}  {f.tag}: {shown(f.text) if f.tag in send_check.IDS else f.text}" + (f" -> {shown(f.fix) if f.tag in send_check.IDS else f.fix}" if f.fix else ""))
+        if len(found) > 80:
+            say(f"... and {len(found) - 80} more on the screen.")
+        n = {level: len({f.tag for f in found if f.level == level}) for level in ("wrong", "check", "ok")}
+        say(f"{n['wrong']} wrong, {n['check']} to check, {n['ok']} fine. CHECK can also be right: ask the engineer. This is what left the gateway, not what the receiver did with it.")
+        self.saw(f"Sent data checked: {n['wrong']} wrong, {n['check']} to check, {n['ok']} fine")
+
     # ---- a sample of the values ----
     def record(self, conn, tags, minutes=sample_record.MINUTES):
         now = self.samples.get(conn.name)
@@ -725,7 +788,7 @@ class Connector:
             if mine:
                 self.cancel.clear()
             self.count += 1
-            shown = tool + (" " + json.dumps(args, ensure_ascii=False) if args else "")
+            shown = tool + (" " + json.dumps(no_secrets(args), ensure_ascii=False) if args else "")
             self.on_event("ask", shown)
             self._write(f"[{time.strftime('%H:%M:%S')}] {client or 'AI'} asks: {shown}")
             out, failed, t0 = [], False, time.time()

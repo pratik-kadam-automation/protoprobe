@@ -24,6 +24,7 @@ import help_content  # noqa: E402
 import project_files as pf  # noqa: E402
 import protoprobe_connector as pc  # noqa: E402
 import sample_record as sr  # noqa: E402
+import send_check as sc  # noqa: E402
 import test_logic_replay as made  # noqa: E402
 
 PLC, PC = "192.168.1.50", "192.168.1.70"
@@ -451,6 +452,45 @@ class Tools(Case):
             self.assertIn("solved by: Connection via HUB", f.read())
 
     @unittest.skipUnless(made.NODE, "Node.js is not installed")
+    def sent(self, data, **more):
+        return json.dumps({"deployment_id": "DP_1", "gateway_id": "GW_1", "data": data, **more})
+
+    def test_sent_data_against_the_saved_tags_and_the_device(self):
+        conns = {"Meter": Conn("Meter")}
+        conns["Meter"].tags = [{"name": "V1", "output": "Voltage", "unit": "V", "calc": "instantaneous"}, {"name": "Total_kWh", "calc": "cumulative", "unit": "kWh"}, {"name": "Current", "unit": "A"}]
+        self.host.connections, self.host.read = lambda: conns, lambda c, tags: ({"V1": 230.0, "Total_kWh": 1250.0}, None)
+        text, failed = self.ask("check_sent_data", message=self.sent({"voltage": 23.0, "Total_kWh": 12.5, "Current": None}, timestamp=1), connection="Meter", deployment_id="DP_1", gateway_id="GW_2")
+        self.assertFalse(failed, text)
+        for part in ('Sent as "voltage", expected "Voltage"', 'WRONG  gateway_id: Sent "GW_1", expected "GW_2"', "100 times different", "Empty in 1 of 1", "outside the standard form: timestamp".replace("outside", "Fields outside"), "OK  deployment_id", "the saved tags of Meter"):
+            self.assertIn(part, text)
+        text, failed = self.ask("check_sent_data", message=self.sent({"Voltage": 230.2, "Total_kWh": 1250.0, "Current": 4.1}), connection="Meter")
+        self.assertFalse(failed, text)
+        self.assertIn("0 wrong, 0 to check", text)
+        self.assertIn("Sent data checked", self.link.work.steps_text())
+
+    def test_sent_data_of_the_screen_hides_its_ids(self):
+        self.assertIn("No message yet", self.ask("check_sent_data")[0])
+        self.now["sent"] = {"messages": sc.parse(self.sent({"Speed": "error"})), "expected": {"ids": {"deployment_id": "DP_1", "gateway_id": "GW_SECRET", "machine_id": ["M_SECRET"]}, "tags": {"Speed": {"type": "", "unit": "", "min": None, "max": None}}}}
+        text, failed = self.ask("check_sent_data")
+        self.assertFalse(failed, text)
+        self.assertIn("WRONG  gateway_id", text)
+        self.assertIn("Text instead of a number", text)
+        for never in ("GW_1", "DP_1", "SECRET"):
+            self.assertNotIn(never, text)
+
+    def test_a_token_of_a_pasted_request_is_not_in_the_log(self):
+        seen = []
+        self.link.on_event = lambda kind, text: seen.append(text)
+        body = "POST /in?token=LEAK1 HTTP/1.1\nAuthorization: Bearer LEAK2\nX-Api-Key: LEAK3\nContent-Type: application/json\n\n" + self.sent({"V": 1}, password="LEAK4 x", api_key=555123)
+        text, failed = self.ask("check_sent_data", message=body)
+        self.assertFalse(failed, text)
+        with open(self.link.log_path, encoding="utf-8") as f:
+            log = f.read()
+        for never in ("LEAK", "555123"):
+            self.assertNotIn(never, log + text + "".join(seen))
+        self.assertIn("application/json", log)
+        self.assertTrue(self.ask("check_sent_data", message="{ not json")[1])
+
     def test_the_gateway_flow_without_its_code(self):
         self.now["flow"] = os.path.join(self.folder, "flow.json")
         with open(self.now["flow"], "w") as f:
