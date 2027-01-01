@@ -36,14 +36,14 @@ Type a question and get the matching help, or type a command to read, check and 
 **Use it:** When you do not know where to go, or when someone helps you over remote desktop and wants quick checks.
 
 **Steps:**
-1. Type a question, for example: how do I connect an FX5U
+1. Press >_ at the top right. Type a question, for example: how do I connect an FX5U
 2. Say what you want and it runs: scan my network, read all tags of press, is press connected, log press for 10 minutes.
 3. Type help for the commands. An answer that belongs to a screen or a command ends with Press Enter: Enter on the empty line goes there or runs it.
 4. log NAME 600 5 file.csv reads the tags every 5 seconds for 10 minutes into a CSV file.
 5. Stop ends a long command. The up arrow brings back the last line.
 6. Test a flow's logic on an old log: type replay, choose the Node-RED flow (export) and the gateway logs. It shows what the flow would have sent; nothing is sent.
 7. Then type logbook and choose the operator's book (CSV or Excel): every batch found, missed or extra, with the time difference. Changed the flow? Export it again and type replay again.
-8. Let your own AI help: the AI button at the top right. It can search the network, find out why a PLC does not connect, look for tags and read values, but never write. Program code stays in ProtoProbe.
+8. Let your own AI help: the AI button at the top right. It can search the network, find out why a PLC does not connect, look for tags, read values and give the gateway's message format and point table, but never write to a PLC. It saves tags only after you press Save. Program code stays in ProtoProbe.
 9. It also says which PLC software and version you need, opens it after you press Open, and gives the steps for GX Works3 and TIA Portal. What worked and where you were stuck is kept: Report a problem sends it.
 
 **Watch out:**

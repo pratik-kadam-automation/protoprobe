@@ -69,6 +69,7 @@ class Host:
         self.owner = lambda on=None: False                         # the owner's own commands (logic): owner() = shown here, owner(True/False) switches them
         self.replayed, self.replay_args, self.book_args, self.compared = None, [], [], ""
         self.log_columns, self.differences, self.earlier = [], "", []      # the last replay, what it was asked with, the logbook, and its result
+        self.word_order = {}                                       # (COM port or IP, ID) -> "ABCD" or "CDAB", seen in its registers
         self.device = None                                         # (COM port or IP, ID, baud, parity) of the Modbus device that answered last
 
 
@@ -497,9 +498,19 @@ def regs(host, args, say, stopped):
         say(f"{where_}, ID {unit}, {kind} registers {min(words)}-{max(words)}: {sum(1 for v in words.values() if v)} of {len(words)} are not 0." + (f" Some did not answer: {error}" if error else ""))
         if rows:
             say(table(rows, (kind, "Number", "32-bit ABCD", "32-bit CDAB")))
+            order = order_of(rows)
+            if order:
+                host.word_order[where_.upper(), unit] = order
+                say(f"Word order of decimal numbers (Float32) in this device: {order}{' (low word first)' if order == 'CDAB' else ''}. Seen here: the other order gives no sensible number.")
     if shown:
         host.device = (where_, unit, baud, parity)
         say("These are register numbers as the device sends them. Which one is voltage or kWh is in the maker's register list. To keep and name them: Modbus test > add as tags.")
+
+
+def order_of(rows):
+    """Which word order the decimal numbers have: at least 2 pairs that make sense in one order only, and hardly any in the other. '' when it does not show."""
+    high, low = sum(bool(r[2]) and not r[3] for r in rows), sum(bool(r[3]) and not r[2] for r in rows)
+    return "CDAB" if low >= 2 and low >= 4 * high else "ABCD" if high >= 2 and high >= 4 * low else ""
 
 
 def _real(high, low):

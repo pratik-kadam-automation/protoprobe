@@ -73,7 +73,7 @@ class Case(unittest.TestCase):
 class Tools(Case):
     def test_every_tool_is_there_and_only_reads(self):
         self.assertEqual({n[3:] for n in dir(cn.Work) if n.startswith("do_")}, ct.NAMES)
-        self.assertEqual({t["name"] for t in ct.TOOLS if not t["annotations"]["readOnlyHint"]}, {"open_software", "note_step"})      # both stay on the laptop
+        self.assertEqual({t["name"] for t in ct.TOOLS if not t["annotations"]["readOnlyHint"]}, {"open_software", "note_step", "save_tags"})      # both stay on the laptop
         for t in ct.TOOLS:
             self.assertFalse(t["annotations"]["destructiveHint"], t["name"])
             self.assertFalse(t["inputSchema"]["additionalProperties"])
@@ -249,7 +249,7 @@ class Tools(Case):
 
     def test_the_first_240_characters_say_what_it_can_do(self):
         first = ct.INSTRUCTIONS[:240]
-        for word in ("RS485", "live values", "opens PLC software", "does not connect", "Look at these tools"):
+        for word in ("RS485", "live values", "opens PLC software", "does not connect", "register lists", "JSON format", "Use it first"):
             self.assertIn(word, first)
         self.assertNotIn("only read", ct.INSTRUCTIONS)
 
@@ -258,6 +258,79 @@ class Tools(Case):
         cn.modbus_scan.list_ports = lambda: [("COM5", "USB-SERIAL CH340"), ("COM11", "Bluetooth")]
         self.assertIn("find_serial_device (com_port COM5)", self.ask("overview")[0])
         self.assertIn("find_serial_device", self.ask("check_ports", target="127.0.0.1")[0])
+
+    def test_save_tags_only_after_the_button_and_only_what_can_be_read(self):
+        work, kept, asked = self.link.work, [], []
+        conns = self.host.connections()
+        self.host.connections = lambda: conns
+
+        def save(p, tags):
+            kept.append((p, tags))
+            c = Conn("modbus_COM5")
+            c.interface, c.tags, c.latest_values = {"port": "COM5", "unit_id": 1}, tags, {"Voltage_L1_N": 230.5, "Total_kWh": 12.0}
+            conns["modbus_COM5"] = c
+            return "modbus_COM5", len(tags)
+        work.save = save
+        good = [{"name": "Voltage_L1_N", "register": "input", "address": 0, "data_type": "float32", "word_order": "CDAB", "unit": "V", "kind": "instantaneous"},
+                {"name": "Total_kWh", "register": "input", "address": 58, "data_type": "float32", "word_order": "CDAB", "unit": "kWh", "kind": "cumulative"}]
+        model = ["not known"]
+        call = lambda tags: self.ask("save_tags", where="COM5", device_id=1, model=model[0], source="maker's manual", tags=tags)
+        self.assertIn("find_serial_device", call(good)[0])
+        self.host.device = ("COM5", 1, 9600, "N")
+        self.assertIn("did not answer", call(good)[0])
+        work.allow = lambda q, stopped, yes="", run=None: asked.append((q, yes)) or False
+        self.assertIn("said no", call(good)[0])
+        self.assertEqual(asked[0][1], "Save")
+        self.assertIn("Voltage_L1_N", asked[0][0])
+        work.allow = lambda q, stopped, yes="", run=None: run() or True
+        for bad in ({**good[0], "name": "a b"}, {**good[0], "address": 70000}, {**good[0], "data_type": "int32"}, {**good[0], "value": 1}, {"name": "x"}, "x"):
+            self.assertTrue(call([bad])[1], bad)
+        self.assertFalse(kept)
+        self.assertIn("missing", call([{k: v for k, v in good[0].items() if k != "word_order"}])[0])
+        rows = [(48, 0, "", "1"), (49, 16256, "", ""), (50, 0, "", "1")]
+        self.assertEqual([console.order_of(rows), console.order_of(rows[:1]), console.order_of([(0, 17254, "230.5", "")] * 2)], ["CDAB", "", "ABCD"])
+        self.host.word_order["COM5", 1] = "CDAB"
+        self.assertIn("must be CDAB", call([{**good[0], "word_order": "ABCD"}])[0])                 # an AI guessed it with a real meter
+        model[0] = "Selec MFM384"
+        text, failed = call([{"name": "Total_kW", "register": "input", "address": 48, "data_type": "float32", "word_order": "CDAB", "unit": "kW"}])         # an AI took the power factor for kW
+        self.assertTrue(failed)
+        self.assertIn("48 is PF1", text)
+        self.assertIn("42 = Total kW", text)
+        self.assertFalse(kept)
+        text, failed = call(good)
+        self.assertFalse(failed, text)
+        self.assertRegex(text, r"Total_kWh +58 +kWh")
+        self.assertEqual(kept[0][0]["baud"], 9600)
+        self.assertEqual([t["data_type"] for t in kept[0][1]], ["float32_le", "float32_le"])
+        text, failed = self.ask("gateway_format", connection="modbus_COM5", deployment_id="D1", gateway_id="G1")
+        self.assertFalse(failed, text)
+        body = json.loads(text[text.index("{"):text.index("}\n}") + 3])
+        self.assertEqual(body, {"deployment_id": "D1", "gateway_id": "G1", "data": {"Voltage_L1_N": 230.5, "Total_kWh": 12.0}})
+        self.assertRegex(text, r"Total_kWh +1 +04 +58 +Float32 +CDAB +kWh +cumulative")
+        self.assertIn('"machine_id": "M1"', self.ask("gateway_format", machine_id="M1")[0])
+
+    def test_register_lists_come_from_the_manual(self):
+        text, failed = self.ask("known_registers", model="selec mfm384-c")
+        self.assertFalse(failed, text)
+        self.assertRegex(text, r"(?m)^42 +Total kW +kW +instantaneous$")
+        self.assertIn("no register list", self.ask("known_registers", model="Other 99")[0])
+        reg = cn.device_registers
+        for label, address, what, unit in (("Schneider EM6400NG", 3059, "Active Power Total", "kW"), ("PM2230", 3109, "Frequency", "Hz"), ("PM2120", 3075, "Apparent Power Total", "kVA"), ("PM2120", 3025, "Voltage L-L Avg", "V"),
+                                           ("Delta DPM-C520", 0x10E, "Voltage L-L Avg", "V"), ("DPM-C520", 0x126, "Current Avg", "A"), ("DPM-C520", 0x154, "Apparent power total", "kVA"), ("DPM-C520", 0x15A, "Apparent power C", "kVA"),
+                                           ("Delta DTB4848", 4096, "Process value (PV)", None), ("Omron E5CC", 8192, "PV", None), ("Fuji PXR4", 1000, "Process value (PV)", None),
+                                           ("Rish Master 3440", 0x1A, "VAR2", "VAr"), ("RM3440", 0x22, "PF3", ""), ("Siemens PAC3200", 29, "Active Power c", "W"), ("PAC3200", 41, "Power Factor c", ""), ("PAC3200", 11, "Voltage Vc-a", "V"),
+                                           ("Autonics TK4S", 1003, "Set value (SV)", None), ("Autonics TM4", 1018, "CH4 Present value (PV)", None), ("TM2", 1006, "CH2 Present value (PV)", None),
+                                           ("Autonics CT6M", 1003, "Present value of counter / timer", ""), ("Yokogawa UT35A", 2002, "PV_L1, process value", None)):
+            self.assertEqual(reg.find(label).rows[address][:2], (what, unit), label)
+        self.assertEqual(reg.wrong(reg.find("E5CC"), "holding", 8192, "int16", "C"), "")
+        self.assertIsNone(reg.find("EM6400"))                                       # the old EM6400 has another list
+        self.assertIn("45 to 65 Hz", self.ask("known_registers", model="EM6400NG")[0])
+        for d in reg.DEVICES:
+            self.assertIn("https://", d.source)
+
+    def test_a_correction_by_the_engineer_is_kept(self):
+        self.ask("note_step", step="JSON for the gateway", result="corrected", how_solved="data instead of parameters")
+        self.assertIn("CORRECTED  JSON for the gateway | right: data instead of parameters", self.link.work.steps_text())
 
     def test_a_serial_device_counts_as_seen(self):
         self.addCleanup(setattr, console, "serial", console.serial)

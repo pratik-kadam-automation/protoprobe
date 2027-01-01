@@ -5350,6 +5350,7 @@ class App(tk.Tk):
                 return {"capture": self.last_capture, "reader": None if files._busy else files.reader, "folder": files.folder, "devices": list(self.screens["network"].scanner.devices),
                         "flow": self.connector_flow}
             self.connector = connector.Connector(connector.Work(host, now), connector.KEY_FILE(), os.path.join(os.path.dirname(workspace.default_path()), "logs"))
+            self.connector.work.save = self.add_modbus_tags
         return self.connector
 
     def show_connector_state(self):
@@ -5577,7 +5578,7 @@ class App(tk.Tk):
             ttk.Label(sidebar, text=group_title.upper(), style="Group.TLabel").pack(anchor="w", padx=14, pady=(10, 2))
             entries = [(name, group) for name, group in help_content.MENU_GROUPS if group[0] in keys]
             grouped = {k for _name, group in entries for k in group}
-            for text, group in entries + [(labels[k], (k,)) for k in keys if k not in grouped]:
+            for text, group in entries + [(labels[k], (k,)) for k in keys if k not in grouped and k != "console"]:          # Ask / commands is the >_ button at the top
                 btn = ttk.Button(sidebar, text=text, command=lambda k=group[0]: self.show_screen(k))
                 btn.pack(fill="x", padx=10, pady=2)
                 for k in group:
@@ -5593,6 +5594,9 @@ class App(tk.Tk):
         ttk.Button(top_bar, text="Report a problem", command=self.send_diagnostics).pack(side="right", padx=6, pady=4)
         self.ai_button = ttk.Button(top_bar, text="\u2726 AI", command=self.show_connector)
         self.ai_button.pack(side="right", padx=(6, 0), pady=4)
+        self.nav_buttons["console"] = ttk.Button(top_bar, text=">_", width=4, command=lambda: self.show_screen("console"))
+        self.nav_buttons["console"].pack(side="right", padx=(6, 0), pady=4)
+        help_ui.Tooltip(self.nav_buttons["console"], "Ask / commands: type a question or a command")
         ttk.Separator(content_outer).pack(side="top", fill="x")
         self.sub_bar = ttk.Frame(content_outer)          # the screens of one sidebar entry
         self.sub_labels = labels

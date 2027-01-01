@@ -45,7 +45,7 @@ class ConnectorWindow(tk.Toplevel):
         setup.pack(side="right", padx=6)
         ttk.Button(row, text="Report a problem", command=app.send_diagnostics).pack(side="right")
         ttk.Label(self, wraplength=860, justify="left", foreground=themes.colour("muted"), text=(
-            "Your own AI can then search the network, find out why a PLC does not connect, look for tags and read values. It cannot write to a PLC or change a setting, and opens PLC software only after you press Open here. "
+            "Your own AI can then search the network, find out why a PLC does not connect, look for tags and read values. It cannot write to a PLC or change a setting. It opens PLC software or saves tags only after you press the button here. "
             "PLC programs, Node-RED code and captures stay in ProtoProbe: only findings go out. Tag names, comments and values do go to the company of that AI, so the client should agree. "
             "An AI that can open files on this laptop by itself can still read them without ProtoProbe.")).pack(anchor="w", **pad)
         row = ttk.Frame(self)
@@ -86,7 +86,7 @@ class ConnectorWindow(tk.Toplevel):
 
     def destroy(self):
         self.link.on_event = lambda *_a: None
-        self.link.work.allow, self.closed = (lambda *_a: None), True
+        self.link.work.allow, self.closed = (lambda *_a, **_k: None), True
         super().destroy()
 
     def _pump(self):
@@ -105,9 +105,9 @@ class ConnectorWindow(tk.Toplevel):
         self.after(150, self._pump)
 
     # ---- may this program open? ----
-    def allow(self, question, stopped, seconds=60):
+    def allow(self, question, stopped, seconds=60, yes="Open", run=None):
         """Called from the connector's thread; waits for the button. True, False, or None without an answer."""
-        q = {"text": question, "answer": None, "done": threading.Event()}
+        q = {"text": question, "yes": yes, "run": run, "answer": None, "done": threading.Event()}
         self.q.put(("allow", q))
         end = time.time() + seconds
         while time.time() < end and not stopped() and not self.closed and not q["done"].wait(0.1):
@@ -119,15 +119,17 @@ class ConnectorWindow(tk.Toplevel):
         self.hide_question()
         self.asked, self.ask_row = q, ttk.Frame(self.ask_bar)
         self.ask_row.pack(fill="x", pady=(8, 0))
-        ttk.Label(self.ask_row, text=q["text"], foreground=themes.colour("warn")).pack(side="left")
+        ttk.Label(self.ask_row, text=q["text"], foreground=themes.colour("warn"), wraplength=640, justify="left").pack(side="left")
         ttk.Button(self.ask_row, text="No", command=lambda: self.reply(False)).pack(side="right")
-        ttk.Button(self.ask_row, text="Open", command=lambda: self.reply(True), style="Accent.TButton").pack(side="right", padx=6)
+        ttk.Button(self.ask_row, text=q["yes"], command=lambda: self.reply(True), style="Accent.TButton").pack(side="right", padx=6)
         self.lift()
         self.bell()
 
     def reply(self, yes):
         if self.asked and not self.asked["done"].is_set():
             self.asked["answer"] = yes
+            if yes and self.asked["run"]:
+                self.asked["run"]()                                      # here, because it changes screens
             self.asked["done"].set()
         self.hide_question()
 

@@ -18,11 +18,13 @@ import types
 import capture
 import comm_faults
 import connector_tools as ct
+import device_registers
 import console
 import find_plc
 import logic_replay
 import modbus_scan
 import plc_software
+import send_check
 import problem_report
 import project_files as pf
 import protoprobe_connector
@@ -87,6 +89,8 @@ class Mask:
         """A question's argument with the real names back."""
         if isinstance(value, list):
             return [self.into(v) for v in value]
+        if isinstance(value, dict):
+            return {k: self.into(v) for k, v in value.items()}
         if isinstance(value, str):
             for token in sorted(self.back, key=len, reverse=True):
                 value = re.sub(r"(?<![A-Za-z0-9])" + token + r"(?![A-Za-z0-9])", lambda _m, t=token: self.back[t], value)
@@ -98,7 +102,8 @@ class Work:
 
     def __init__(self, host, app):
         self.host, self.app = host, app
-        self.allow = lambda question, stopped: None                      # the window's own question to the engineer: True, False, or None when nobody could be asked
+        self.save = None                                                 # save({"mode", "port"/"host", ...}, tags) -> (connection, how many were new); the app gives it
+        self.allow = lambda question, stopped, **_more: None                      # the window's own question to the engineer: True, False, or None when nobody could be asked
         self.links, self.start, self.slmp = plc_software.start_menu, plc_software.start, find_plc.check_mitsubishi
         self.steps, self.seen = [], []                                   # noted by the AI; seen by ProtoProbe itself
 
@@ -112,7 +117,7 @@ class Work:
             return ""
         open_ = [s for i, s in enumerate(self.steps) if s[2] == "stuck" and not any(t[1].lower() == s[1].lower() and t[2] != "stuck" for t in self.steps[i + 1:])]
         out = ["SETUP STEPS", "Seen by ProtoProbe itself:"] + [f"  {w}  {t}" for w, t in self.seen or [("", "nothing yet: no PLC answered and no value was read")]]
-        out += ["Noted by the AI (not checked by ProtoProbe):"] + [f"  {w}  {result.upper():<6}  {step}" + (f" | screen: {screen}" if screen else "") + (f" | solved by: {how}" if how else "") for w, step, result, screen, how in self.steps]
+        out += ["Noted by the AI (not checked by ProtoProbe):"] + [f"  {w}  {result.upper().replace('_', ' '):<6}  {step}" + (f" | screen: {screen}" if screen else "") + (f" | {'right' if result in ('corrected', 'not_answered') else 'solved by'}: {how}" if how else "") for w, step, result, screen, how in self.steps]
         return "\n".join(out + [f"Still stuck: {'; '.join(s[1] for s in open_)}" if open_ else "Nothing is noted as still stuck."])
 
     def run(self, tool, args, say, stopped):
@@ -439,18 +444,103 @@ class Work:
             "Nothing was accepted. Check with diagnose: same network, cable, port. Then the setting in the PLC (software_steps, allow_reading).")
 
     def do_note_step(self, step, result, say, stopped, screen_said="", how_solved=""):
-        if result not in ("worked", "stuck", "solved"):
-            raise ValueError("result is worked, stuck or solved.")
+        if result not in ("worked", "stuck", "solved", "corrected", "not_answered"):
+            raise ValueError("result is worked, stuck, solved, corrected or not_answered.")
         clean = lambda t: re.sub(r"(?i)\b(pass(?:word|wort|code)?|pwd|kennwort|pin|token|key)(\s*(?:is|=|:)\s*)\S+", r"\1\2***", " ".join(t.split()))[:400]
         self.steps.append((time.strftime("%H:%M"), clean(step), result, clean(screen_said), clean(how_solved)))
         del self.steps[:-200]
         say("Noted.")
-        if result != "stuck" and not any(re.search("accepted|values read|registers read|answered", t) for _w, t in self.seen):
+        if result in ("worked", "solved") and not any(re.search("accepted|values read|registers read|answered", t) for _w, t in self.seen):
             say("ProtoProbe itself has not yet seen a PLC answer. When the setup should work, prove it: try_connect or read_values.")
         if screen_said:
             hits = [text for rx, text in ASKS if re.search(rx, screen_said, re.I)]
             codes = comm_faults.find(screen_said)
             say("\n".join(([comm_faults.text_of(codes)] if codes else []) + hits))
+
+    def do_gateway_format(self, say, stopped, connection="", deployment_id="", gateway_id="", machine_id=""):
+        conn = console.find(self.host, connection) if connection else None
+        tags = [t for t in conn.tags if t.get("register_type")] if conn else []
+        if conn and not conn.tags:
+            raise ValueError(f"{conn.name} has no tags yet.")
+        names = [(t.get("output") or t["name"], t) for t in (conn.tags if conn else ())]
+        data = {n: conn.latest_values[t["name"]] for n, t in names if conn.latest_values.get(t["name"]) is not None}
+        body = {"deployment_id": deployment_id or "(ask the engineer)", "gateway_id": gateway_id or "(ask the engineer)"}
+        if machine_id:
+            body["machine_id"] = machine_id
+        body["data"] = data if data else {n: "(value)" for n, _t in names} or {"Voltage_L1_N": "(value)", "Total_kWh": "(value)"}
+        say("THE MESSAGE. Only these fields:\n" + json.dumps(body, indent=2, ensure_ascii=False))
+        say("Rules: data has name and value only, no address, data type or unit. A value is a number, 0 or 1, or a short text. A tag that could not be read is left out: never null or 'error'. No timestamp and no machine_id, unless the engineer says the receiver wants them. "
+            "The names must be letter for letter those of the receiver: ask for its list when it is not there." + ("" if data or not conn else " There are no values yet: call read_values first."))
+        kind = lambda n, t: t.get("calc") or ("cumulative?" if send_check.TOTAL_NAME.search(n) and not send_check.DELTA_NAME.search(n) and "kw" != n.lower()[-2:] else "instantaneous?")
+        if tags:
+            say("M300 POINT TABLE (on the gateway, not in the message):\n" + console.table([(n, conn.interface.get("unit_id", 1), {"holding": "03", "input": "04", "coil": "01"}[t["register_type"]], t["address"], TYPES.get(t.get("data_type"), (t.get("data_type", ""), ""))[0],
+                                TYPES.get(t.get("data_type"), ("", ""))[1], t.get("unit", ""), kind(n, t)) for n, t in names if t in tags], ("Name", "Slave", "Function", "Address", "Data type", "Word order", "Unit", "Kind")))
+            say("Address counts from 0; some screens count from 1 or from 30001/40001. Kind (how the receiver counts it) with a ? is from the name only: the engineer confirms it.")
+        elif not conn:
+            say("M300 POINT TABLE, one line per tag, apart from the message: Name | Slave | Function (03 holding, 04 input, 01 coil) | Address from 0 | Data type | Word order | Unit | Kind (instantaneous, cumulative, boolean, delta).")
+
+    def do_known_registers(self, model, say, stopped):
+        d = device_registers.find(model)
+        if d is None:
+            raise ValueError(f"ProtoProbe has no register list for {model}. It has: {', '.join(x.name for x in device_registers.DEVICES)}. Ask the engineer for the manual's page with the registers; say that it is not checked by ProtoProbe.")
+        say(f"{d.name}: {d.register} registers, {d.data_type} ({2 if '32' in d.data_type else 1} register{'s' if '32' in d.data_type else ''} each), word order {d.word_order + ', ' if d.word_order else ''}{d.order_note}.\n" + console.table([(a, what, "as set in the device" if u is None else u, kind) for a, (what, u, kind) in d.rows.items()], ("Address", "What it is", "Unit", "Kind")))
+        say(f"Address counts from 0. Source: {d.source}")
+
+    def do_save_tags(self, where, device_id, model, source, tags, say, stopped):
+        if self.save is None:
+            raise ValueError("Saving is not possible here.")
+        where = where.strip().upper()
+        if not 1 <= device_id <= 247:
+            raise ValueError("The device ID is 1 to 247.")
+        if console.IP.fullmatch(where):
+            self._near(where)
+            p = {"mode": 0, "host": where, "port": 502, "unit": device_id}
+        elif re.fullmatch(r"COM\d{1,3}", where):
+            known = self.host.device
+            if not known or known[0] != where or known[1] != device_id:
+                raise ValueError("ProtoProbe has not read this device yet, so it does not know the baud rate. Call find_serial_device, then save_tags again.")
+            p = {"mode": 1, "port": where, "unit": device_id, "baud": known[2], "parity": known[3], "stopbits": 1, "bytesize": 8}
+        else:
+            raise ValueError("where is a COM port or an address.")
+        if len(tags) > 60:
+            raise ValueError("At most 60 tags at once.")
+        made, seen, proven, known = [], set(), self.host.word_order.get((where, device_id), ""), device_registers.find(model) or device_registers.find(source)
+        proven = proven or (known.word_order if known else "")
+        for t in tags:
+            if not isinstance(t, dict) or set(t) - set(ct.TAG["properties"]) or set(ct.TAG["required"]) - set(t):
+                raise ValueError("Each tag has name, register, address, data_type, and if known word_order, unit, kind.")
+            name, register, address, fmt, order, unit = t["name"], t["register"], t["address"], t["data_type"], t.get("word_order") or "ABCD", t.get("unit") or ""
+            if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,59}", name) or name.lower() in seen:
+                raise ValueError(f"The name {str(name)[:60]!r} must be new and have only letters, digits and _.")
+            if register not in ("holding", "input", "coil") or isinstance(address, bool) or not isinstance(address, int) or not 0 <= address <= 65535:
+                raise ValueError(f"{name}: register is holding, input or coil, and address 0 to 65535. An address such as 30001 or 40001 counts from 1: give 0.")
+            if known and known.data_type == "int32" and fmt == "int32":
+                raise ValueError(f"{name}: this device sends whole numbers of 32 bits with the low word first, and ProtoProbe cannot save that yet. Nothing was saved. Give the engineer the line for the gateway's table instead.")
+            if fmt == "float32" and proven and order != proven or fmt == "float32" and not t.get("word_order"):
+                raise ValueError(f"{name}: word_order must be {proven}: ProtoProbe knows it for this device. Nothing was saved." if proven else
+                                 f"{name}: word_order is missing. read_registers shows it when the device has values; if not, take it from the manual or ask the engineer. Do not guess.")
+            if (fmt, order) not in SAVED or not isinstance(unit, str) or len(unit) > 12 or t.get("kind") not in (None, "", *ct.TAG["properties"]["kind"]["enum"]):
+                raise ValueError(f"{name}: data_type is float32 (ABCD or CDAB), int16, uint16, int32 or uint32 (ABCD); unit is short; kind is one of the list.")
+            why = device_registers.wrong(known, register, address, fmt, unit) if known else ""
+            if why:
+                raise ValueError(f"{name}: {why}. Nothing was saved. The list is in known_registers.")
+            if known:
+                unit, t = unit if known.rows[address][1] is None else known.rows[address][1], {**t, "kind": known.rows[address][2]}
+            seen.add(name.lower())
+            made.append({"name": name, "register_type": register, "address": address, "data_type": "uint16" if register == "coil" else SAVED[fmt, order], "output": name, **({"unit": unit} if unit else {}), **({"calc": t["kind"]} if t.get("kind") else {})})
+        if not made:
+            raise ValueError("No tag was given.")
+        box = []
+        answer = self.allow(f"The AI asks to save {len(made)} tags of {where}, ID {device_id} ({'checked with the list of the maker' if known else 'registers from: ' + source.strip()[:80] + ', NOT checked by ProtoProbe'}): {', '.join(t['name'] for t in made[:8])}{' ...' if len(made) > 8 else ''}", stopped, yes="Save", run=lambda: box.append(self.save(p, made)))
+        if answer is None:
+            raise ValueError("The engineer did not answer. ProtoProbe's AI connector window must be open (the AI button at the top right): press Save there. Nothing was saved.")
+        if not answer or not box:
+            raise ValueError("The engineer said no. Nothing was saved." if not answer else "ProtoProbe could not save them.")
+        name, new = box[0]
+        self.saw(f"{name}: {new} tags saved (registers from: {source.strip()[:80]})")
+        if known:
+            say(console.table([(t["name"], t["address"], known.rows[t["address"]][0], t.get("unit", "")) for t in made], ("Tag", "Address", "In the maker's list", "Unit")))
+        say(f"Saved: {new} new tags on the connection {name}." + (f" {len(made) - new} were there already under that name and were left as they are." if new < len(made) else "") + (" Word order: known for this device." if proven else " The word order is NOT proven: compare one value that is not 0 with the display." if any(t["data_type"].startswith("float") for t in made) else "") + f" Next: read_values (connection {name}), compare with the device's display, then gateway_format.")
 
     def do_program_file_help(self, say, stopped, file_name="", message=""):
         names = [file_name] if file_name else []
@@ -475,7 +565,10 @@ class Work:
         say("ProtoProbe reads exports, not these files: GX Works program and comments as CSV, tag lists as CSV or Excel, the STEP 7 symbol table, PDF drawings. Load them in Project files.")
 
 
-QUICK = {"help", "plc_software", "software_steps", "note_step"}            # written answers of the laptop, no traffic: allowed while another question waits
+SAVED = {("float32", "ABCD"): "float32_be", ("float32", "CDAB"): "float32_le", ("int16", "ABCD"): "int16", ("uint16", "ABCD"): "uint16", ("int16", "CDAB"): "int16", ("uint16", "CDAB"): "uint16",
+         ("int32", "ABCD"): "int32", ("uint32", "ABCD"): "uint32"}            # what a connection can read
+TYPES = {"float32_be": ("Float32", "ABCD"), "float32_le": ("Float32", "CDAB"), "int32": ("Int32", "ABCD"), "uint32": ("UInt32", "ABCD"), "int16": ("Int16", ""), "uint16": ("UInt16", "")}
+QUICK = {"help", "plc_software", "software_steps", "note_step", "gateway_format", "known_registers"}            # written answers of the laptop, no traffic: allowed while another question waits
 
 
 class Connector:
