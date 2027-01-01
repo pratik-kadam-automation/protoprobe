@@ -146,6 +146,7 @@ class SetUpChatGPT(unittest.TestCase):
         with open(os.path.join(os.path.dirname(path), kept[0]), encoding="utf-8", newline="") as f:
             self.assertEqual(f.read(), old)
         self.assertIn("already", codex_setup.set_up(self.ENTRY, path)[1])
+        self.assertIn("in Codex", text)                                  # its plain Chat does not start a program on this laptop
 
     def test_nothing_is_changed_when_it_is_not_sure(self):
         for old in ('mcp_servers = {protoprobe = {command = "k"}}\n', "a = \n"):

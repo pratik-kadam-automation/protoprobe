@@ -15,7 +15,7 @@ import themes
 
 APPS = {  # name: (form of the lines, where they go)
     "Claude Desktop": ("json", "Settings > Developer > Edit Config, paste it into the file (keep other entries under mcpServers), save, and start Claude again."),
-    "ChatGPT desktop app": ("toml", "paste it at the end of the file .codex\\config.toml in your user folder, save, and start ChatGPT again. Or Settings > MCP servers > Add server > STDIO with the same command. ChatGPT in the browser cannot do this."),
+    "ChatGPT desktop app": ("toml", "paste it at the end of the file .codex\\config.toml in your user folder, save, and start ChatGPT again. Or Settings > MCP servers > Add server > STDIO with the same command. Then use Codex inside that app: its plain Chat, and ChatGPT in the browser, cannot do this."),
     "Gemini CLI": ("json", "paste it into the file .gemini\\settings.json in your user folder (keep other entries), save, and start it again. The Gemini app (Customise > Connectors > Custom) takes only an https address, so it cannot do this."),
     "Another application": ("json", "Add a local MCP server (STDIO) with this command. An AI that only takes web addresses cannot use it."),
 }
