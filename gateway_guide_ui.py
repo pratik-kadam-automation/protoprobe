@@ -24,7 +24,7 @@ class GatewayGuideWindow(tk.Toplevel):
         self.combo = ttk.Combobox(top, textvariable=self.choice, values=keys, state="readonly", width=28)
         self.combo.pack(side="left", padx=8)
         self.combo.bind("<<ComboboxSelected>>", lambda _e: self.refresh())
-        ttk.Label(self, text="From screenshots of the gateway (firmware V1.1.90); not tried on a gateway. Read only: nothing here writes to a PLC.",
+        ttk.Label(self, text="From screenshots of firmware V1.1.90; not tried on a gateway.",
                   foreground=themes.colour("muted"), wraplength=780, justify="left").pack(fill="x", padx=10)
         frame = ttk.Frame(self)
         frame.pack(fill="both", expand=True, padx=10, pady=6)

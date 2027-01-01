@@ -213,12 +213,11 @@ def sim_registers(now, t0=0.0):
 
 # Scenarios: the same register layout as SIM_TAGS in every one, only the behaviour over time differs. name -> (title, what the registers do)
 SCENARIOS = {
-    "basic": ("Basic signals", "; ".join(f"{n}: {d}" for n, _, _, _, d in SIM_TAGS)),
-    "furnace": ("Furnace heat cycles", "90 s cycle: 10 s idle, 40 s heating to 1450, 20 s hold, 20 s cooling. Sim_Speed is the power in kW, Sim_PartCount counts finished "
-                                       "heats, Sim_Flow is cooling water, Sim_Running is 1 while heating or holding."),
-    "counter_reset": ("Counter that resets", "Sim_PartCount counts up once a second and goes back to 0 every 30 s. The other registers as in Basic signals."),
-    "line_stops": ("Line speed with stops", "60 s cycle: 45 s running (Sim_Speed climbs to 600), 15 s stopped (Sim_Speed and Sim_Flow 0). Sim_PartCount only counts while running."),
-    "offline": ("PLC goes offline", "Basic signals for 40 s, then 20 s with no answer at all (a client sees timeouts)."),
+    "basic": ("Basic signals", "Speed 0 to 1000, temperature 30 to 70, part count, flow 0 to 10, running on / off."),
+    "furnace": ("Furnace heat cycles", "90 s cycle: idle, heat to 1450, hold, cool. Speed = power in kW, part count = heats, flow = cooling water."),
+    "counter_reset": ("Counter that resets", "The part count goes back to 0 every 30 s."),
+    "line_stops": ("Line speed with stops", "45 s running, 15 s stopped."),
+    "offline": ("PLC goes offline", "40 s of values, then 20 s with no answer."),
 }
 
 

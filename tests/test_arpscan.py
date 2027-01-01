@@ -107,15 +107,15 @@ class OnTheScreen(unittest.TestCase):
             tk._default_root = saved
             self.skipTest(f"no display: {exc}")
         try:
-            screen = app.screens["network"]
-            screen._oui_table = {"A0BBCC": "Siemens AG"}
-            screen._show_arp({"arp": ar.parse_arp_table(WINDOWS), "pinged": {"192.0.2.1": True}, "prefix": "192.0.2."})
-            rows = [screen.ip_tree.item(i)["values"] for i in screen.ip_tree.get_children()]
-            self.assertEqual([r[0] for r in rows], ["192.0.2.1", "192.0.2.51"])
-            self.assertEqual(rows[1][1], "ARP only: does not answer ping")
+            panel = app.screens["network"].scanner
+            import find_plc
+            result = find_plc.scan("", 0, 0, lambda ip: ip == "192.0.2.1", lambda ip, p: False, lambda: ar.parse_arp_table(WINDOWS), {"A0BBCC": "Siemens AG"},
+                                   targets=find_plc.parse_ranges("192.0.2.1-254"))
+            panel._on_scanned(result, None)
+            rows = [panel.tree.item(i)["values"] for i in panel.tree.get_children()]
+            self.assertEqual([r[2] for r in rows], ["192.0.2.1", "192.0.2.51"])
+            self.assertEqual(rows[1][0], "\u25cb")
             self.assertEqual(rows[1][3], "Siemens AG")
-            self.assertIn("102", rows[1][4])
-            self.assertEqual(screen._arp_extra, 1)
         finally:
             app.destroy()
             tk._default_root = saved

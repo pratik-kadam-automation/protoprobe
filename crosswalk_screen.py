@@ -47,8 +47,7 @@ class CrosswalkScreen(ttk.Frame):
     def _build(self):
         ttk.Label(self, text="Resolve crosswalk", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 2))
         ttk.Label(self, foreground=themes.colour("muted"), wraplength=1000, justify="left",
-                  text="Links a P&ID instrument tag (from an imported graph.json) to the register ProtoProbe can read for it. "
-                       "A link is never guessed: it is proposed by Read a Value / Scan-style evidence and confirmed by a person.").pack(
+                  text="Links a P&ID tag to its register.").pack(
             anchor="w", padx=20)
 
         btn_row = ttk.Frame(self)

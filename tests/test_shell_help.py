@@ -41,8 +41,19 @@ class Shell(unittest.TestCase):
         labels = [t for t in texts(self.app) if isinstance(t, str)]
         for title, _ in hc.GROUPS:
             self.assertIn(title.upper(), labels)
-        for _, name in pp.NAV_ITEMS:
-            self.assertIn(name, labels)
+        grouped = {k for _name, group in hc.MENU_GROUPS for k in group}
+        for title, group in hc.MENU_GROUPS:                   # several screens behind one sidebar entry
+            if len(group) > 1:
+                self.assertIn(title, labels)
+        for key, name in pp.NAV_ITEMS:
+            if key in hc.HIDDEN_TABS:
+                continue
+            if key in grouped:                                # its own button shows on the row above its page
+                self.app.show_screen(key)
+                if len([k for k in next(g for _n, g in hc.MENU_GROUPS if key in g) if k not in hc.HIDDEN_TABS]) > 1:
+                    self.assertIn(name, [t for t in texts(self.app.sub_bar) if isinstance(t, str)])
+            else:
+                self.assertIn(name, labels)
 
     def test_header_trail_follows_the_screen(self):
         self.app.show_screen("scan_results")
@@ -77,8 +88,7 @@ class Shell(unittest.TestCase):
         self.assertTrue(self.app.checklist()[0][0])
         self.app.connections["c"].tags.append({"name": "t"})
         self.assertTrue(self.app.checklist()[2][0])
-        self.app.screens["dashboard"].update_checklist()
-        self.assertTrue(self.app.screens["dashboard"].start_labels[0].cget("text").startswith("[x]"))
+        self.assertTrue(self.app.checklist()[0][0])
 
     def test_empty_hints_show_then_hide(self):
         conns = self.app.screens["connections"]

@@ -101,6 +101,21 @@ def pc_copy(standard, log_dir, sim_port, mqtt_port, config=DEMO_CONFIG):
     return out
 
 
+def real_copy(standard, log_dir, mqtt_port, config, feed_prefix):
+    """The standard flow for a test on this laptop against the REAL PLC: the PLC addresses in CONFIG are kept (Modbus TCP is read by the flow itself), and
+    readings ProtoProbe publishes under `feed_prefix` enter CALC as the SOURCES tab would. Output goes only to the broker on this laptop."""
+    flow = pc_copy(standard, log_dir, 502, mqtt_port, config)
+    by_id = {n.get("id"): n for n in flow}
+    cfg = by_id["nrs_cfg"]
+    cfg["func"] = re.sub(r"(?m)^\(site\.modbus \|\| \[\]\)\.forEach.*\n", "", cfg["func"])
+    z = by_id["nrs_calc"]["z"]
+    flow.append({"id": "lab_feed_in", "type": "mqtt in", "z": z, "name": "real PLC values from ProtoProbe", "topic": feed_prefix + "#", "qos": "0",
+                 "datatype": "auto", "broker": "lab_mqtt", "x": 120, "y": 40, "wires": [["lab_feed_fn"]]})
+    flow.append({"id": "lab_feed_fn", "type": "function", "z": z, "name": "PC TEST ONLY: feed", "outputs": 1, "x": 360, "y": 40, "wires": [["nrs_calc"]],
+                 "func": "msg.topic = msg.topic.slice(%d);\nreturn msg;" % len(feed_prefix)})
+    return flow
+
+
 def is_empty(flows_path):
     """True when the lab Node-RED holds nothing of the person's: no flows file, or only tabs."""
     if not os.path.exists(flows_path):
@@ -172,7 +187,7 @@ def export_gateway(lab_flows_path, standard):
     by_id["nrs_calc"]["func"] = calc
     warnings = _warnings(own)
     other = sorted({n.get("name") or n["id"] for n in lab if n.get("id") in by_id and n["id"] not in ("nrs_cfg", "nrs_calc") and n["func"] != by_id[n["id"]].get("func")})
-    added = sorted({n.get("name") or n.get("id") for n in read_flow(lab_flows_path) if n.get("id") not in by_id and n.get("id") != "lab_mqtt" and n.get("type") != "tab"})
+    added = sorted({n.get("name") or n.get("id") for n in read_flow(lab_flows_path) if n.get("id") not in by_id and not str(n.get("id", "")).startswith("lab_") and n.get("type") != "tab"})
     if other:
         warnings.append("changes in these nodes are NOT in the export: %s" % ", ".join(other))
     if added:

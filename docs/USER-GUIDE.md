@@ -12,20 +12,41 @@ ProtoProbe only READS. Nothing in it writes a value to a PLC, and the Capture tr
 
 ## Overview
 
-### Dashboard
+### Home
 
-A one-page overview: your connections with their status, and the OEE estimate from the formula you set under OEE config.
+Carry on with the last machine, see every saved job with its step, proved tags and backup, and this laptop's state.
 
-**Use it:** Open it first to see what is connected and what to do next. The Start here list ticks itself off as you go.
+**Use it:** Open it first. It answers where you were and what is left on each machine.
 
 **Steps:**
-1. Read the Start here list: it shows the next step.
-2. Look at the connection list for each connection's status.
+1. Press Continue to carry on with the last job, or pick a machine and press Open.
+2. Press New machine for another one. A job is saved by itself once it has a machine name.
 
 **Watch out:**
-- The OEE cards stay at -- until you configure OEE and start polling.
+- Practice mode is never saved.
+- Saved jobs stay on this PC (home-jobs.json next to the workspace): they hold names and readings.
+- Remove deletes the saved answers and readings. Backup folders are kept.
 
-**Can I skip it?** Nothing to configure here. Skip it once you know your way around.
+**Can I skip it?** Nothing to configure here.
+
+### Ask / commands
+
+Type a question and get the matching help, or type a command to read, check and log without looking for a button.
+
+**Use it:** When you do not know where to go, or when someone helps you over remote desktop and wants quick checks.
+
+**Steps:**
+1. Type a question, for example: how do I connect an FX5U
+2. Type help for the commands. status, list, check NAME and read NAME are the usual first four.
+3. log NAME 600 5 file.csv reads the tags every 5 seconds for 10 minutes into a CSV file.
+4. Stop ends a long command. The up arrow brings back the last line.
+
+**Watch out:**
+- Answers come from ProtoProbe's own help, not from an AI, and need no network.
+- Only reading commands exist: it cannot write to a PLC or run a Windows command.
+- A log file never overwrites an older file. An empty cell means that reading failed.
+
+**Can I skip it?** Skip it if you prefer the buttons: every command has one, except log.
 
 ## Connect
 
@@ -36,15 +57,16 @@ Where you tell ProtoProbe how to reach each PLC (protocol, PLC type, address) an
 **Use it:** Always the first real step: nothing else works until there is a connection.
 
 **You need:**
-- The PLC's IP address (or serial settings), and for some PLCs a port, rack and slot. Hover a field to see what it means.
+- The PLC's IP address (or serial settings), and for some PLCs a port, rack and slot. Press ? next to a field to see what it means.
 
 **Steps:**
-1. Add Connection: choose the PLC type (it fills in sensible defaults), type the IP, Save.
-2. Read a Value: read one address to prove the link works before anything else.
-3. Scan for Live Tags: read a range of addresses a few times and see which ones change (finds candidate tags).
-4. Manage Tags / Import tags from file: build the list of tags to poll. Reads Excel / CSV tag lists, text PDFs and GX Works3 CSV exports (label list, program listing; UTF-16 is fine).
-5. Start All: poll the tags on every enabled connection. Stop All stops it.
-6. If a read fails: Connection doctor (Mitsubishi) or Capture traffic (any connection with an IP) say why.
+1. Add Connection: choose the PLC type (it fills in sensible defaults), type the IP, press Test connection, then Save. Address not known: Find a PLC.
+2. Click the connection in the table. The buttons for it are grey until one is chosen; double-click a row to edit it.
+3. Read a Value: read one address to prove the link works before anything else.
+4. Scan for Live Tags: read a range of addresses a few times and see which ones change (finds candidate tags).
+5. Manage Tags / Import tags from file: build the list of tags to poll. Reads Excel / CSV tag lists, text PDFs and GX Works3 CSV exports (label list, program listing; UTF-16 is fine).
+6. Start All: poll the tags on every enabled connection. Stop All stops it.
+7. If a read fails: Connection doctor (Mitsubishi) or Capture traffic (any connection with an IP) say why.
 
 **Watch out:**
 - A Mitsubishi Q series has NO default MC port: it is the one set under Open settings in the PLC. Choose tcp or udp to match it.
@@ -62,9 +84,9 @@ Every tag of every connection with its current value, quality (Good or Bad), tim
 - Tags on at least one connection, and polling started (Connections > Start All).
 
 **Steps:**
-1. Start All on Connections.
-2. Watch Value and Quality. A Bad quality shows the PLC's reason in the Error column.
-3. Select rows and press Include selected in output JSON to send them under a name you choose.
+1. Press Start (the same as Start All on Connections).
+2. Watch Value and Quality. Click a row with Bad quality to read the PLC's whole reason under the table.
+3. Select rows and press Include in output JSON to send them under a name you choose.
 4. Double-click a row to correct a tag while it is being read.
 
 **Watch out:**
@@ -84,11 +106,11 @@ What your scans found, across all connections: addresses whose value changed fir
 - A finished (or running) scan.
 
 **Steps:**
-1. Run a scan from Connections.
-2. Look at the Changed? column: an address that changed while the machine ran is a candidate.
+1. Choose the connection and press Start scan (or use Scan for Live Tags on Connections).
+2. Look at the Changed column: an address that changed while the machine ran is a candidate.
 3. Select rows and Add selected to tag list, or Add + include in output JSON.
 4. Export suggestions writes the candidates to CSV or JSON.
-5. Search for a known value: type a number you can see on the machine's screen to find where the PLC keeps it.
+5. Find: type an address or words, or choose "as value on the HMI" and type a number you can see on the machine's screen to find where the PLC keeps it.
 
 **Watch out:**
 - The suggested use is a GUESS from how a value moved in a few snapshots. Confirm it on the machine before you rely on it.
@@ -98,7 +120,7 @@ What your scans found, across all connections: addresses whose value changed fir
 
 ### Network tools
 
-Find devices on this PC's network and check which industrial ports are open: an IP scanner (with the ARP table) and a port scanner.
+Find devices on a network (IP scanner with the ARP table, search, favourites and save) and check which industrial ports one device has open.
 
 **Use it:** When you do not know a PLC's address or port.
 
@@ -106,33 +128,118 @@ Find devices on this PC's network and check which industrial ports are open: an 
 - This PC on the same network segment as the devices.
 
 **Steps:**
-1. IP scanner: enter the first three numbers, a start and an end, Scan.
-2. Port scanner: enter the PLC's IP and a port range (for example 5000-5020), Scan.
+1. Devices: choose the network adapter or type a range (for example 192.168.1.50-70), then Scan. Pause and Stop work while it runs.
+2. Search the list, show only devices that answer ping or only favourites, and Save list to a CSV file.
+3. Click a device for details and Add as connection. Right-click it to copy, open its web page, ping, trace, Remote Desktop, SSH, open shared folders, scan its ports, give its row a colour or keep it as a favourite with a note. This laptop's own row says This PC.
+4. Ports of one device: enter the IP and a port range (for example 5000-5020), Scan.
 
 **Watch out:**
-- A device that ignores ping can still show as ARP only. Only this PC's own network segment is covered.
+- A device that ignores ping can still show as ARP only, but only on this PC's own network segment.
+- Choosing an adapter fills in its range; which adapter the traffic leaves by is decided by Windows from the addresses.
+- Scan only networks you are allowed to test.
 
 **Can I skip it?** Skip it when you already know the IP and port.
 
 ### Modbus test
 
-A ModScan-style Modbus tester (TCP over Ethernet or RTU over a serial line): see registers in several number formats, the raw bytes and the device's answer.
+A ModScan-style Modbus tester on one page: find the device, read it over TCP, a serial line or an RTU gateway, and see the raw bytes and the device's answer.
 
-**Use it:** To check a Modbus device by hand, find its unit ID, or see exactly what it answers.
+**Use it:** To check a Modbus device by hand, find its IP address or device ID, or see exactly what it answers.
 
 **You need:**
-- For TCP: IP and port. For RTU: a COM port with the right baud rate, parity and stop bits.
+- For TCP: the IP and port (Search IP can find the IP). For RTU: a COM port with the right baud rate, parity, data and stop bits.
 
 **Steps:**
-1. Choose Modbus TCP or RTU.
-2. Set unit, function (1 to 4) and the start address and count.
-3. Read now, or poll; use Find unit IDs if the unit is unknown.
+1. Choose how to connect, then enter the IP or press Search IP.
+2. Choose what to read (function 1 to 4, from, count, format), then Read once or Start polling.
+3. Address scan reads a whole range and finds a value in it. Right-click a value to give it a description or colour; click a traffic line to see what it says.
+4. Connection details sets timeout, retries, delay and the serial lines. Display definition sets scan rate, address style (plain, 40001 or 400001), columns and the traffic log.
+5. Addresses can be typed in hex (0x64 or 64h). A failed answer is red in the traffic; right-click a traffic line to copy it.
+6. The scanner (Search IP, or Scan serial for RTU) tries a range of addresses and ports, or baud rates and parities.
+7. Find device IDs if the ID is unknown. Show traffic, Decode pasted bytes and Record to file help when the answer is wrong.
+8. Add to tags puts what you read on the Connections screen. Save setup keeps the settings for next time.
 
 **Watch out:**
 - Only the read functions 1 to 4 exist: there is no write function.
+- Search IP asks every address in the range you give. Use it only on a network you are allowed to test.
 - A value that looks absurd (for example 7e-40) usually means the wrong word order: try the other orders.
 
 **Can I skip it?** Skip it if you do not use Modbus.
+
+### OPC UA test
+
+Connects to an OPC UA server, shows what it offers, and watches values live. It only reads.
+
+**Use it:** To check an OPC UA server by hand, find its node ids, or see which security and login it accepts.
+
+**You need:**
+- The server address (opc.tcp://IP:port). A user name and password if the server asks for one.
+
+**Steps:**
+1. Type the address and press Find endpoints. Use practice server starts a simulated one on this PC.
+2. Pick the security, type a login if needed, then Connect. For a secure endpoint, compare the certificate thumbprint with the server's before you trust it.
+3. Open the folders on the left. Click a value for its details; double-click it to watch it.
+4. Add watched to Connections keeps the values as tags. Commission machine step 2 can then use that connection's tags.
+
+**Watch out:**
+- There is no write and no method call on this screen.
+- If the server rejects this PC's certificate, someone must trust ProtoProbe on the server first.
+- The password is used for this connection only and is never saved.
+- Connections reads without security or a login: a secured server may refuse it there.
+
+**Can I skip it?** Skip it if the machine has no OPC UA server.
+
+### Project files
+
+Reads a machine's folder (PLC program, tag names, drawings) and lists the signals that could serve OEE, with the program logic that switches each one.
+
+**Use it:** Before a visit, or when the tags are not known: the backup and the drawings often name them.
+
+**You need:**
+- A folder with GX Works3 program or label exports (CSV), a STEP 7 project's symbol table, IO lists, or PDF drawings.
+
+**Steps:**
+1. Press Choose folder. The files are only read, never changed.
+2. Pick the files and press Read selected files. Tick Read scans for scanned pages: Windows reads them on this PC.
+3. Pick a signal to see why it was listed and when the program switches it.
+4. Add as tags puts the picked signals on a connection. Save list keeps them as CSV.
+
+**Watch out:**
+- Every signal is a suggestion: prove it against the machine.
+- Printed text is read well; handwriting is not, and a small device number can be misread: compare with the drawing.
+- Password-protected program blocks are never opened.
+
+**Can I skip it?** Skip it if you already have a proved tag list.
+
+### Log lab
+
+Draws gateway logs, CSV logs or live values so you can look closely at what happened and when.
+
+**Use it:** To find out why a count, a tap or a stop was wrong, or to see how signals behave before you write logic.
+
+**You need:**
+- A gateway JSON or a CSV with a time column, or a connection that is being read.
+
+**Steps:**
+1. Press Open logs (several days at once is fine). Auto draw picks the liveliest signals; pick others in the list, Ctrl for several.
+2. Move over the chart to read every signal at that moment. Turn the wheel or drag a box to zoom; Back undoes it. Drag the small strip below to move.
+3. Click one moment, then a second one: the time between them and every change is shown.
+4. Right-click to mark a moment. Save marks writes them with the values to a CSV.
+5. Scatter draws two signals against each other. Drag a box over dots to see those moments on the chart; click a dot to go there.
+6. Batches draws every batch from the same start. Red is the one furthest from the typical curve. Click a line to see that batch.
+7. Limits: choose a signal, type a number, press Set. Each time beyond it is listed with how long it lasted; click one to go there.
+8. Logbook / OEE: type, paste or open the operator's logbook (on time, off time, any numbers) and press Compare. Signals that tell the same story come first. Next difference shows where they do not agree. At the machine, press Start now and Stop now instead of typing.
+9. OEE there: choose the Running, Count and Reject signals and type the ideal seconds per part. What you do not choose stays not known. Click two points for a part of the log.
+10. Use live values collects what the running connections read, until you press Stop live.
+
+**Watch out:**
+- A gap in the line means no reading: nothing is filled in.
+- Zoomed out, each pixel keeps its highest and lowest value, so a short spike stays visible.
+- A batch is called odd only among four or more finished ones. Odd is not the same as bad: look at it.
+- The match in percent is a measurement, not a decision. Few entries can match by chance: check a second day.
+- A date such as 03/04 is read as day first. Times without a zone are taken as this laptop's time.
+
+**Can I skip it?** Skip it if you have no logs yet.
 
 ## Commission
 
@@ -148,7 +255,7 @@ The path from the first connection to the finished Node-RED flow, in order: prov
 **Steps:**
 1. Follow the steps from the top; the first one that is not green is the one to do.
 2. Step 3 has two copy buttons: the JSON with live values to test here, and the names-only template to paste into the M300's own report page.
-3. Step 5 builds the Node-RED flow on the Node-RED flow tab, with the raw log files and (if you tick it) a queue that holds data while the internet is down.
+3. Step 5 is Commission machine > 5 Deploy (your standard Node-RED flow), with the raw log files and (if you tick it) a queue that holds data while the internet is down.
 
 **Watch out:**
 - Nothing here writes to a PLC.
@@ -156,30 +263,29 @@ The path from the first connection to the finished Node-RED flow, in order: prov
 
 **Can I skip it?** Optional. Every tab still works on its own.
 
-### Guided checklist
+### Site visit
 
-A short list (7 steps) for a visit to a machine: safety and permission, find the PLC and confirm it answers, machine questions, photos / clips / voice notes, an event log, a good-enough check (with a button to the AI review) and a final check before you leave.
+What to collect at the machine: photos, clips and answers, an event log, and a short check before you leave. Each saved machine has its own visit.
 
-**Use it:** At the start of a commissioning visit, and again before you leave site.
+**Use it:** While you stand at the machine. Finding the PLC, the machine questions and the tag checks are on Commission machine.
 
 **You need:**
-- Nothing to start. Some steps open other screens (Connections, Commissioning).
+- The machine name on Commission machine, so the photos land in the right folder.
 
 **Steps:**
-1. Read the safety lines at the top and confirm permission (step 1).
-2. Open a step: one line says what to do; press How? for the details. Press Go to the next step to jump to the first one still pending.
-3. Mark each step Done or Skip it with a reason in the notes.
-4. In the photos step use the big clock in the first photo, then Add photos / clips / audio to copy the files into the visit folder on this PC (nothing is uploaded).
-5. In step 4 the Site interview list shows what is still missing (videos of the machine running and stopping, HMI and alarm photos, nameplate, drawings, the program or tag file, the log book, and five questions to ask the operator). A line turns to 'have' only when a file or note with that label is really in the visit folder; skip a line only with a reason. Below the phone box, What is still missing? asks the drop box for the review the person who runs the dashboard chose to share with you (questions to ask and what is missing; nothing else, and it says so when nothing was shared). Ask for a review leaves a request for the person who runs the dashboard (with an optional short note): nothing is read by an AI because of it, they look at what would be sent first, and What is still missing? tells you if your request is still waiting. Send this visit to the dashboard sends the visit's photos, clips, audio and logs and your event buttons to the dashboard's drop box. A laptop that was enrolled once (Enrol this laptop, done by the person who runs the dashboard) opens a visit by itself for each visit folder; otherwise paste the visit key (Set visit key). Sending then starts by itself, carries on after a break, never sends an item twice, and you can Pause it. Everything is saved on this PC first, so a late key is fine. Add photo / file for this line labels a file for the selected interview line, and Type the answer saves a typed answer for it. Send help data saves a diagnostics text (addresses hidden) in the visit folder so it goes to the dashboard when something does not work. Phone over the internet (QR) asks the server for a link that opens its phone page: the phone then saves everything on itself and sends it straight to the server, even when this PC is out of reach. Treat that link like a pass.
-6. Use the phone-log buttons to stamp stops, restarts, product and tool changes with the laptop time.
-7. Before you leave, tick or explain every good-enough and final-check line (Open Evidence prepares the AI review), then Copy or Save the site report.
+1. Tick that the site allows photos and recording.
+2. Collect: pick a line in the list, then add the photo or type the answer. 'have' appears only when the file is really there. Skip a line with a reason.
+3. Use my phone (QR code) sends photos from a phone on the same Wi-Fi straight into the list.
+4. Log events: press a button at each stop, restart, alarm or product change.
+5. Before you leave: tick each line or write why not. Then Copy or Save the site report.
+6. Start sending puts the visit on the dashboard without the VPN. Enrolment, the visit key and retries are under More.
 
 **Watch out:**
-- Nothing is ticked for you: the line 'The app noticed' only shows what ProtoProbe saw.
 - Never use dummy, test or guessed values: an unknown tag stays Unknown.
-- Your notes and the customer / machine names stay on this PC (guided.json next to the workspace) unless you send the site report.
+- Everything stays on this PC until you press Start sending.
+- Opening another machine stops the phone page: scan the new code for that machine.
 
-**Can I skip it?** Optional: the other screens work without it. It is the recommended order for a new machine.
+**Can I skip it?** Optional: the other screens work without it.
 
 ### Commissioning
 
@@ -193,8 +299,8 @@ A guided wizard that finds each signal's address and proves it against the machi
 **Steps:**
 1. 1 Questions: describe the machine.
 2. 2 Readings: record readings at moments you choose, while someone confirms the HMI values.
-3. 3 Review: check what was found.
-4. 4 Export: write the commissioning pack the dashboard imports.
+3. Step 4 Cloud data shows the message the gateway will send and about how much mobile data it uses.
+4. Step 5 Deploy: gateway screens only, or Node-RED (test with the real PLC on this laptop, then export). Save backup folder keeps everything for the machine; it says NOT TESTED unless you confirmed a test.
 
 **Watch out:**
 - Practice mode uses a simulated PLC: it needs no hardware and is the safe way to learn the wizard.
@@ -242,7 +348,7 @@ A practice area on THIS laptop only: start a full Node-RED (any node, dashboards
 
 **Steps:**
 1. Start the simulated PLC and press Add it as a connection, then read it like a real PLC.
-2. Build a flow on the Node-RED flow tab and press Copy lab flow: it points at the simulated PLC and the local broker only.
+2. Build a flow in Node-RED and press Copy lab flow: it points at the simulated PLC and the local broker only.
 3. The first time Node-RED starts with an empty lab it gets the standard gateway flow, set up for the simulated PLC (the flow file is read from the nodered-gateway-reference folder). Edit CONFIG above the 'PC TEST ONLY' block and Deploy. 'Export for M300' saves a gateway copy with your CONFIG and CALC.
 4. Press Start on the broker and on Node-RED: Node-RED's page opens in its own window by itself when it is ready. Import > Clipboard, paste, Deploy.
 5. Use MQTT check to listen on protoprobe-lab/# and see the flow's messages arrive.
@@ -476,7 +582,7 @@ Usual causes:
 - The report holds the version, this PC's network settings, the connections' settings and the last log lines (no tag values, no passwords).
 
 What to do:
-- Help > Send diagnostics to the dashboard: type the dashboard address, read the text shown, tick that you read it, and press Send (the laptop must be on the VPN). Or use Help > Export diagnostics to save a file.
+- Press Report a problem at the top right: write what went wrong, read the text, tick the box and Send (VPN). Without the VPN, Save file and send it by mail or chat.
 
 ### I do not know the PLC's address or protocol
 
@@ -484,7 +590,7 @@ Usual causes:
 - The PLC was never configured in ProtoProbe, or you only know it is 'somewhere on the network'.
 
 What to do:
-- Connections > Find my PLC. It looks at this PC's network, lists what answers, tries the ports PLCs use (102 Siemens, 502 Modbus, 4840 OPC UA, Mitsubishi 5000 to 5010, 1025, 1388, 4999) and suggests the connection: Add as connection, then Read a Value to prove it. It also names some brands it cannot read (for example Omron, LS, Beckhoff, CODESYS): "found, not readable". An open port is a hint, not proof. It only reads.
+- Network tools > Devices, then press Scan. It looks at this PC's network, lists what answers, tries the ports PLCs use (102 Siemens, 502 Modbus, 4840 OPC UA, Mitsubishi 5000 to 5010, 1025, 1388, 4999) and suggests the connection: Add as connection, then Read a Value to prove it. It also names some brands it cannot read (for example Omron, LS, Beckhoff, CODESYS): "found, not readable". An open port is a hint, not proof. It only reads.
 
 ### I want to see afterwards what connected and what did not
 
@@ -500,7 +606,7 @@ Usual causes:
 - This copy has no licence file from the owner, or it has run out.
 
 What to do:
-- Copy the machine ID from the window, send it to the owner, then Load licence file with what they send back. It works on that one PC, offline. Connections and reports stay on the PC. Without the owner's admin licence, ProtoProbe's windows are left out of screenshots and screen sharing: to report a problem, use Help > Export diagnostics.
+- Copy the machine ID from the window, send it to the owner, then Load licence file with what they send back. It works on that one PC, offline. Connections and reports stay on the PC. Without the owner's admin licence, ProtoProbe's windows are left out of screenshots and screen sharing: to report a problem, use Report a problem.
 
 ### A window or a button is cut off
 
@@ -508,13 +614,14 @@ Usual causes:
 - The window is too small for its content.
 
 What to do:
-- Enlarge or maximize the window, and report it with Help > Export diagnostics.
+- Enlarge or maximize the window, and report it with Report a problem.
 
 ## Field help
 
 - **ip**: The PLC's IP address, for example 192.168.1.50. This PC must be in the same network (the first three numbers equal with mask 255.255.255.0) or have a route to it.
-- **port**: The TCP/UDP port. Modbus TCP is usually 502. Mitsubishi MC has NO default: it is the port set under Open settings in the PLC. Not known? Network tools > Port scanner, or Connection doctor.
+- **port**: The TCP/UDP port. Modbus TCP is usually 502. Mitsubishi MC has NO default: it is the port set under Open settings in the PLC. Not known? Network tools > Ports of one device, or Connection doctor.
 - **transport**: tcp or udp. For Mitsubishi MC it must match the protocol chosen under Open settings in the PLC. If a read times out on tcp, try udp.
+- **unit_id**: The Modbus unit ID (slave address) set on the device, 1 to 247. One converter can have many devices behind it, each with its own ID. Not known? Modbus test > Search IP finds it.
 - **rack**: Siemens rack number. S7-1200 and S7-1500 use 0.
 - **slot**: Siemens CPU slot. S7-1200 and S7-1500 use 1, S7-300 usually 2. For an S7-400 it depends on the hardware layout.
 - **baudrate**: Serial speed. It must match the device exactly (common: 9600, 19200).

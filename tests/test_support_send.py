@@ -105,7 +105,7 @@ class Window(unittest.TestCase):
         def post(url, body, headers):
             self.posts.append((url, json.loads(body), headers))
             return 200, '{"id": 3}'
-        return support_ui.SendDiagnosticsWindow(self.app, "ProtoProbe", "0.5.6", lambda hide: "hidden" if hide else "shown", post=post)
+        return support_ui.SendDiagnosticsWindow(self.app, "ProtoProbe", "0.5.6", lambda hide, what, capture: ("hidden" if hide else "shown") + what, post=post)
 
     def test_send_needs_the_read_it_box_and_a_changed_text_needs_reading_again(self):
         w = self.window()
@@ -141,6 +141,22 @@ class Window(unittest.TestCase):
         w.send()
         self.assertIn("dashboard address", w.status.cget("text"))
         self.assertEqual(self.posts, [])
+        self.assertEqual(w.asked, {"address"})                          # only now is the field shown
+
+    def test_the_address_and_code_are_asked_only_when_needed(self):
+        import prefs
+        import support_ui
+        prefs.remember_dashboard(self.app.prefs_path, "dash:3000")
+
+        def refuse(url, _body, _headers):
+            raise urllib.error.HTTPError(url, 403, "no", {}, None)
+        w = support_ui.SendDiagnosticsWindow(self.app, "ProtoProbe", "1", lambda *a: "text", post=refuse)
+        self.assertEqual(w.asked, set())
+        w.agree.set(True)
+        w._sync()
+        w.send()
+        self.pump(lambda: "support code" in w.status.cget("text"))
+        self.assertEqual(w.asked, {"code"})
 
 
 if __name__ == "__main__":

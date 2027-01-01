@@ -12,8 +12,8 @@ import time
 
 import interview
 
-GUIDE_VERSION = "0.1"
-GUIDE_DATE = "2026-12-04"
+GUIDE_VERSION = "0.2"
+GUIDE_DATE = "2027-01-01"
 SCHEMA = 1
 CONTRACT = "guided-checklist/1"
 
@@ -30,26 +30,13 @@ NO_DUMMY = ("Only real values from the PLC or machine. Never send a demo, test, 
 
 # Each step: key, title, what (one line, always shown), why, how (list: shown under "How?"), fallback (list, optional), open (screen key to jump to, optional), kind (special widget, optional).
 STEPS = [
-    {"key": "safety", "title": "1. Safety and permission",
+    {"key": "safety", "title": "Permission",
      "what": "Check you may take photos, video and audio, and tell the customer where the files go.",
      "why": "Plants have rules, and faces and voices are personal. Nothing else here is worth a safety or trust problem.",
      "how": ["Tell the customer's contact what you will photograph or record.", "If phones are not allowed: use HMI screenshots, notes and PLC data only.",
              "Write who gave permission and how (message, signed line, verbal) in the notes."]},
-    {"key": "comms", "title": "2. Find the PLC and confirm it answers",
-     "what": "Get the PLC's IP, make and protocol, then read one value.",
-     "why": "Every later step needs a working address. Do not guess alone for hours: call the office.",
-     "how": ["Look at the SCADA, the electrical drawing, the PLC program's hardware settings, the HMI network page or the switch / router list.",
-             "Connections > Find my PLC scans your own subnet for the usual PLC ports.", "Add the connection, then Connections > Read a Value.",
-             "If it fails: Connection doctor (Mitsubishi) or Capture traffic, and read the plain-words verdict.",
-             "Once it reads, start logging in the background (Scan for Live Tags, or Live values > Start All) so waiting time is used."],
-     "open": "connections", "open_label": "Open Connections"},
-    {"key": "questions", "title": "3. Machine questions",
-     "what": "Answer the short machine questions (about ten).",
-     "why": "They say what 'running', 'idle' and 'breakdown' mean on THIS machine.",
-     "how": ["What counts as running / idle / breakdown.", "Which alarms stop the machine.", "Stop reasons, product changes, shift timings."],
-     "open": "commission", "open_label": "Open Commissioning"},
-    {"key": "evidence", "title": "4. Photos, clips and voice notes",
-     "what": "Take photos of the HMI and machine in different states, plus nameplates and the alarm list, then add the files here.",
+    {"key": "evidence", "title": "1. Collect on the machine",
+     "what": "Pick a line, then add the photo or type the answer. A line says 'have' by itself once the file is there.",
      "why": "The change between 'HMI running' and 'HMI stopped' is later matched to a bit that flipped in the PLC.",
      "how": ["Must have: HMI while running and right after it stops; nameplate and PLC label; the alarm list and alarm history.",
              "Nice to have: sensors, stack lamp, doors, push buttons; one photo per state and per alarm; a 1-minute operator voice note about the common stops (with permission).",
@@ -57,30 +44,21 @@ STEPS = [
              "For fast changes (an alarm appearing) use a short clip. Phone: 720p, 30 fps or lower, most-compatible format, under 5 minutes per clip.",
              "Say aloud or write what the machine is doing, for example 'machine stopped now'."],
      "kind": "evidence"},
-    {"key": "phone_log", "title": "5. Log events as they happen",
+    {"key": "phone_log", "title": "2. Log events as they happen",
      "what": "Press a button at each stop, restart, product change, tool change or alarm.",
      "why": "A tag change later needs a time to be matched to. The laptop clock is the reference.",
      "how": ["The time is the laptop's, with seconds.", "Add a short note if it helps. The list is saved with your progress."],
      "kind": "events"},
-    {"key": "good_enough", "title": "6. Do I have enough?",
-     "what": "Tick what you have. If something is missing, write why. Then, if you want, prepare it for the AI review.",
-     "why": "Better to find a gap now than after leaving site. The AI review (OEE, downtime and predictive candidates) runs on the dashboard, from the Evidence screen.",
-     "how": ["Tick or explain every line.", "Evidence screen: builds a redacted file (tags renamed T001.., no names or addresses) that you read and approve before anything is sent."],
-     "kind": "items", "items_key": "good_enough", "open": "evidence", "open_label": "Open Evidence (AI review)"},
-    {"key": "final", "title": "7. Final check before leaving",
+    {"key": "final", "title": "3. Before you leave",
      "what": "Confirm the data really flows, nothing test-related is left running, and the VPN works.",
      "why": "A forgotten test value looks like live data and has fooled people before. Leave the VPN on so the rest can be done from the office.",
      "how": ["Tick or explain every line.", "In the notes: what was missing, what took longest, what this guide did not cover (it is collected to improve the guide)."],
      "kind": "items", "items_key": "final"},
 ]
 
-GOOD_ENOUGH = [
-    ("run_stop", "At least one RUNNING and one STOPPED state (HMI and machine side)"),
-    ("alarm", "At least one alarm"),
-    ("change", "At least one product change or tool change (if one happens during the visit)"),
-    ("plates", "Nameplate, PLC label and alarm list captured"),
-    ("clock", "Clock sync shown in each batch of photos or clips"),
-]
+# Steps and ticks of guide 0.1 that only repeated another screen (find the PLC, machine questions) or the collect list (good enough?).
+# A note somebody wrote there is kept and still printed in the report.
+RETIRED = {"comms": "Find the PLC", "questions": "Machine questions", "good_enough": "Do I have enough?"}
 
 FINAL = [
     ("vpn", "VPN works from the office (someone there confirmed the connection)"),
@@ -91,7 +69,7 @@ FINAL = [
     ("thresholds", "Logic rules (such as 'below 50 = stopped') were checked against real data: the live value can actually cross the threshold"),
 ]
 
-ITEM_SETS = {"good_enough": GOOD_ENOUGH, "final": FINAL}
+ITEM_SETS = {"final": FINAL}
 
 EVENT_BUTTONS = ["Stop", "Restart", "Product change", "Tool change", "Alarm", "Shift start", "Shift end"]
 
@@ -113,7 +91,7 @@ def export_definition():
 # ---- progress ---------------------------------------------------------------------------------------------------------------------
 
 def new_state():
-    return {"schema": SCHEMA, "guide_version": GUIDE_VERSION, "steps": {}, "items": {"good_enough": {}, "final": {}}, "events": [], "files": [], "customer": "", "machine": "", "folder": "", "interview_skipped": {}}
+    return {"schema": SCHEMA, "guide_version": GUIDE_VERSION, "steps": {}, "items": {"final": {}}, "old_notes": [], "events": [], "files": [], "customer": "", "machine": "", "folder": "", "interview_skipped": {}}
 
 
 def _entry(state, key):
@@ -168,16 +146,10 @@ def status_of(state, key):
 
 
 def progress(state):
-    """(finished, total): done or skipped-with-reason steps count as finished."""
-    keys = step_keys()
-    return sum(1 for k in keys if status_of(state, k) in ("done", "skipped")), len(keys)
-
-
-def next_step(state):
-    for k in step_keys():
-        if status_of(state, k) == "pending":
-            return k
-    return None
+    """{"collected", "collect", "final", "finals"}: what is really in the visit folder (or skipped with a reason), and the leaving checks ticked or explained."""
+    rows = interview.status(interview.coverage(state.get("folder", "")), state.get("interview_skipped"))
+    return {"collected": sum(1 for r in rows if r["state"] != "missing"), "collect": len(rows),
+            "final": len(FINAL) - len(open_items(state, "final")), "finals": len(FINAL)}
 
 
 def add_event(state, what, note="", now=None):
@@ -274,18 +246,18 @@ def hints(facts):
     ports_found (bool). Never claims a step is done."""
     out = {}
     if not facts.get("connections"):
-        out["comms"] = "No connection yet: Connections > Add Connection."
+        out["comms"] = "No connection yet."
     elif not facts.get("reads_ok"):
-        out["comms"] = "A connection exists, but no value has been read yet in this session: use Read a Value."
+        out["comms"] = "No value read yet."
     else:
-        out["comms"] = "A value was read in this session: communication looked OK." + ("" if facts.get("polling") else " Polling is not running yet.")
+        out["comms"] = "A value was read: looked OK."
     miss = facts.get("answers_missing")
     if miss is None:
         pass
     elif miss:
-        out["questions"] = f"{miss} required answer(s) are still empty."
+        out["questions"] = f"{miss} required answer(s) empty."
     else:
-        out["questions"] = "All required answers are filled in."
+        out["questions"] = "answers complete."
     return out
 
 
@@ -312,22 +284,20 @@ def make_folders(base, customer, machine, date=None):
 
 
 def report_text(state):
-    """A plain-text site summary of the checklist: every step with its status and note, the open items, the events. Contains the notes the engineer typed
-    (possibly customer names): it stays on this PC unless the engineer sends it."""
-    done, total = progress(state)
-    lines = [f"ProtoProbe guided checklist v{GUIDE_VERSION} ({GUIDE_DATE}): {done} of {total} steps finished", ""]
+    """A plain-text site summary: permission, what was collected, the leaving checks, the events and the notes. It may hold customer names the engineer typed:
+    it stays on this PC unless the engineer sends it."""
+    p = progress(state)
+    lines = [f"ProtoProbe site visit (guide {GUIDE_VERSION}, {GUIDE_DATE}): {p['collected']} of {p['collect']} collected, {p['final']} of {p['finals']} leaving checks", "",
+             "Permission to photograph and record: " + ("yes" if status_of(state, "safety") == "done" else "NOT confirmed")]
     for s in STEPS:
-        e = state["steps"].get(s["key"], {"status": "pending", "note": ""})
-        line = f"[{e['status']}] {s['title']}"
-        if e["note"].strip():
-            line += f"\n      note: {e['note'].strip()}"
-        lines.append(line)
-    for set_key, title in (("good_enough", "Good-enough check"), ("final", "Final check")):
-        lines += ["", title + ":"]
-        for k, text in ITEM_SETS[set_key]:
-            it = item_state(state, set_key, k)
-            mark = "x" if it["done"] else " "
-            lines.append(f"  [{mark}] {text}" + (f"  (note: {it['note'].strip()})" if it["note"].strip() else ""))
+        note = state["steps"].get(s["key"], {}).get("note", "").strip()
+        if note:
+            lines.append(f"Note ({s['title']}): {note}")
+    lines += [f"Earlier note: {n}" for n in state.get("old_notes", [])]
+    lines += ["", "Before leaving:"]
+    for k, text in FINAL:
+        it = item_state(state, "final", k)
+        lines.append(f"  [{'x' if it['done'] else ' '}] {text}" + (f"  (note: {it['note'].strip()})" if it["note"].strip() else ""))
     if state.get("files"):
         counts = {}
         for f in state["files"]:
@@ -342,6 +312,17 @@ def report_text(state):
 
 
 # ---- saving -----------------------------------------------------------------------------------------------------------------------
+
+def is_blank(state):
+    """Nothing was collected, logged, ticked or written yet."""
+    return not (state["events"] or state["files"] or state["steps"] or state["interview_skipped"] or state["folder"] or state["old_notes"]
+                or any(v["done"] or v["note"] for v in state["items"]["final"].values()))
+
+
+def path_for_job(folder, job_id):
+    """Each machine has its own visit file, so photos and events of one never land on another. Without a named machine: guided.json."""
+    return os.path.join(folder, f"visit-{safe_name(job_id)}.json" if job_id else "guided.json")
+
 
 def load(path):
     """The saved progress, or a new one. A damaged file is left alone (never deleted); a file from a NEWER schema is not read and not overwritten (state['read_only'] = True)."""
@@ -359,6 +340,13 @@ def load(path):
     for k in ("customer", "machine", "folder"):
         if isinstance(raw.get(k), str):
             state[k] = raw[k]
+    if isinstance(raw.get("old_notes"), list):
+        state["old_notes"] = [n for n in raw["old_notes"] if isinstance(n, str)]
+    gone = {k: (raw.get("steps") or {}).get(k) for k in RETIRED} if isinstance(raw.get("steps"), dict) else {}
+    ticks = raw["items"].get("good_enough") if isinstance(raw.get("items"), dict) else None
+    for k, v in list(gone.items()) + [("good_enough", v) for v in (ticks.values() if isinstance(ticks, dict) else ())]:
+        if isinstance(v, dict) and isinstance(v.get("note"), str) and v["note"].strip():
+            state["old_notes"].append(f"{RETIRED[k]}: {v['note'].strip()}")
     if isinstance(raw.get("steps"), dict):
         for k, v in raw["steps"].items():
             if k in step_keys() and isinstance(v, dict) and v.get("status") in STATUSES:

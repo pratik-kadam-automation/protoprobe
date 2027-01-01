@@ -253,6 +253,13 @@ class Api:
         """An enrolled laptop opens a new visit: {visit:{code, ends_at}, token}. The secret is sent only in this header."""
         return self._call("POST", "/drop/v1/laptop/visit", {"label": label} if label else {}, authorization="Laptop " + secret)[1]
 
+    def send_tag_check(self, body):
+        """The redacted tag table, held until a person on the dashboard approves it (404 on an older dashboard)."""
+        return self._call("POST", "/drop/v1/review/tags", body)[1]
+
+    def tag_check_notes(self, ref):
+        return self._call("GET", "/drop/v1/review/tags?ref=" + urllib.parse.quote(str(ref)))[1]
+
     def ping(self):
         return self._call("GET", "/drop/v1/ping", auth=False)[1]
 

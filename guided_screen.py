@@ -1,5 +1,5 @@
-"""guided_screen.py -- the Guided checklist screen: one accordion (drop-down) per step with what to do, why and how, a status (pending / done / skipped) and a notes box.
-The engineer decides every status; the app only shows what it noticed (guided.hints). The logic and the steps are in guided.py."""
+"""guided_screen.py -- the Site visit screen: a status line (permission, PLC, machine questions: each lives on its own screen), then three parts: collect, log events,
+before you leave. The app says "have" only for a file that is really there. The logic and the texts are in guided.py; every saved machine has its own visit."""
 import os
 import queue
 import threading
@@ -47,6 +47,7 @@ class GuidedScreen(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent)
         self.app = app
+        self.home = None                 # the profile folder (attach)
         self.path = None                 # set by attach(): a plain App() in a test never reads or writes a profile
         self.state = guided.new_state()
         self.sections = {}               # step key -> dict(header, body, status_label, note, open)
@@ -63,7 +64,7 @@ class GuidedScreen(ttk.Frame):
 
     def attach(self, path):
         """Remember the progress in this file: load what is there now (the app starts before the workspace folder is known)."""
-        self.path = path
+        self.path, self.home = path, os.path.dirname(path)
         self.state = guided.load(path)
         self._drop_attach(path)
         self.customer_var.set(self.state.get("customer", ""))
@@ -75,27 +76,50 @@ class GuidedScreen(ttk.Frame):
             var.set(it["done"])
             nvar.set(it["note"])
         self.refresh()
+        self._iv_refresh()
+
+    def follow_job(self):
+        """Show the visit of the machine that is open on Commission machine. A visit begun before the machine had a name moves along with it."""
+        commission = getattr(self.app, "screens", {}).get("commission")
+        if self.home is None or commission is None or getattr(commission, "opening", False):
+            return
+        job = None if commission.practice_var.get() else commission.job_id
+        path = guided.path_for_job(self.home, job)
+        if path == self.path:
+            return
+        self.phone_stop()                                   # its photos belong to the machine it was started for
+        name = str(commission.collect_answers().get("machine_name") or "").strip()
+        unnamed = self.path == guided.path_for_job(self.home, None)
+        if job and unnamed and not os.path.exists(path) and not guided.is_blank(self.state) and not self.state.get("read_only") \
+                and self.state.get("machine", "").strip() in ("", "machine", name):
+            guided.save(path, self.state)
+            guided.save(self.path, guided.new_state())
+        self.attach(path)
 
     # ---- layout -------------------------------------------------------------------------------------------------------------
     def _build(self):
         head = ttk.Frame(self)
         head.pack(fill="x", padx=20, pady=(16, 2))
-        ttk.Label(head, text="Guided checklist", font=("Segoe UI", 16)).pack(side="left")
-        ttk.Label(head, text=f"Guide version {guided.GUIDE_VERSION}  ({guided.GUIDE_DATE})", foreground=themes.colour("muted")).pack(side="left", padx=12)
-        self.progress = ttk.Label(head, text="")
+        ttk.Label(head, text="Site visit", font=("Segoe UI", 16)).pack(side="left")
+        self.progress = ttk.Label(head, text="", foreground=themes.colour("muted"))
         self.progress.pack(side="right")
-        autowrap(ttk.Label(self, foreground=themes.colour("muted"), justify="left",
-                  text="Work down the list. Open a step: one line says what to do, press How? for the details. You decide when a step is done: the app only shows what it noticed. "
-                       "Skipping a step needs a short reason."), self, 40).pack(anchor="w", padx=20)
-        self.rules_btn = ttk.Button(self, text="Show the safety rules and the no-dummy-values rule", command=self.toggle_rules)
-        self.rules_btn.pack(anchor="w", padx=20, pady=6)
+
+        # What other screens already hold is shown here, not asked again.
+        strip = ttk.Frame(self)
+        strip.pack(fill="x", padx=20, pady=(4, 0))
+        self.permission = tk.BooleanVar(self, value=False)
+        ttk.Checkbutton(strip, text="The site allows photos and recording", variable=self.permission, command=self._permission_changed).pack(side="left")
+        for key, title, screen in (("comms", "PLC", "connections"), ("questions", "Machine", "commission")):
+            ttk.Button(strip, text=title, command=lambda sc=screen: self.app.show_screen(sc)).pack(side="left", padx=(16, 6))
+            self.hint_labels[key] = ttk.Label(strip, text="", foreground=themes.colour("muted"))
+            self.hint_labels[key].pack(side="left")
+        self.bar = bar = ttk.Frame(self)
+        bar.pack(fill="x", padx=20, pady=6)
+        self.rules_btn = ttk.Button(bar, text="Safety rules", command=self.toggle_rules)
         self.rules = ttk.LabelFrame(self, text="Safety and rules that apply to every step")
         for line in guided.SAFETY_LINES + ["No dummy values: " + guided.NO_DUMMY]:
             autowrap(ttk.Label(self.rules, text="- " + line, justify="left"), self.rules, 30).pack(anchor="w", padx=8, pady=1)
-        bar = ttk.Frame(self)
-        bar.pack(fill="x", padx=20)
-        self.next_btn = ttk.Button(bar, text="Go to the next step", command=self.open_next)
-        self.next_btn.pack(side="left")
+        self.rules_btn.pack(side="left")
         ttk.Button(bar, text="Copy site report", command=self.copy_report).pack(side="left", padx=6)
         ttk.Button(bar, text="Save site report...", command=self.save_report).pack(side="left")
         self.msg = ttk.Label(bar, text="", foreground=themes.colour("warn"))
@@ -114,7 +138,28 @@ class GuidedScreen(ttk.Frame):
         self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(win, width=e.width))
         scrollwheel.attach(self.canvas)
         for s in guided.STEPS:
-            self._build_step(s)
+            if s["key"] != "safety":                     # permission is one tick at the top
+                self._build_step(s)
+        self.toggle("evidence", open_=True)
+        self.apply_palette()
+        self.bind("<Map>", lambda e: self.fill_names() if e.widget is self else None)
+
+    def apply_palette(self):
+        """The plain Tk canvas follows the colour scheme."""
+        canvas = getattr(self, "canvas", None)
+        if canvas is not None:
+            canvas.configure(background=ttk.Style(self).lookup("TFrame", "background") or canvas.cget("background"))
+
+    def fill_names(self):
+        """Client and machine are typed once, on Commission machine: an empty box here takes them from there."""
+        commission = getattr(self.app, "screens", {}).get("commission")
+        if commission is None or not hasattr(self, "customer_var"):
+            return
+        self.follow_job()
+        answers = commission.collect_answers()
+        for var, key in ((self.customer_var, "client"), (self.machine_var, "machine_name")):
+            if not var.get().strip() and str(answers.get(key, "")).strip():
+                var.set(str(answers[key]).strip())
 
     def _build_step(self, s):
         key = s["key"]
@@ -124,10 +169,8 @@ class GuidedScreen(ttk.Frame):
         head.pack(fill="x")
         btn = ttk.Button(head, text="+  " + s["title"], command=lambda k=key: self.toggle(k))
         btn.pack(side="left", fill="x", expand=True)
-        status = ttk.Label(head, text="", width=26, anchor="e")
-        status.pack(side="right", padx=8)
         body = ttk.Frame(frame, padding=(18, 6, 8, 8))
-        sec = {"frame": frame, "button": btn, "body": body, "status": status, "open": False}
+        sec = {"frame": frame, "button": btn, "body": body, "open": False}
         self.sections[key] = sec
         autowrap(ttk.Label(body, text=s["what"], font=("Segoe UI", 10, "bold"), justify="left"), body, 40).pack(anchor="w")
         detail = ttk.Frame(body)
@@ -137,36 +180,29 @@ class GuidedScreen(ttk.Frame):
         sec["detail"], sec["detail_open"] = detail, False
         sec["how_btn"] = ttk.Button(body, text="How? (show details)", command=lambda k=key: self.toggle_detail(k))
         sec["how_btn"].pack(anchor="w", pady=(4, 0))
-        hint = autowrap(ttk.Label(body, text="", foreground=themes.colour("accent"), justify="left"), body, 40)
-        hint.pack(anchor="w", pady=(6, 0))
-        self.hint_labels[key] = hint
         kind = s.get("kind")
         if kind == "evidence":
-            self._clock_widget(body)
             self._folders_widget(body)
+            self._interview_widget(body)
             self._files_widget(body)
         elif kind == "events":
             self._events_widget(body)
         elif kind == "items":
             self._items_widget(body, s["items_key"])
-        if s.get("open"):
-            ttk.Button(body, text=s.get("open_label", "Open"), command=lambda sc=s["open"]: self.app.show_screen(sc)).pack(anchor="w", pady=(8, 0))
-        ttk.Label(body, text="Notes:").pack(anchor="w", pady=(8, 0))
-        note = tk.Text(body, height=3, width=100, wrap="word")
-        note.pack(anchor="w", fill="x")
-        note.bind("<KeyRelease>", lambda e, k=key, n=note: self._note_changed(k, n))
-        sec["note"] = note
-        row = ttk.Frame(body)
-        row.pack(anchor="w", pady=(6, 0))
-        ttk.Button(row, text="Mark done", command=lambda k=key: self.mark(k, "done")).pack(side="left")
-        ttk.Button(row, text="Skip (needs a reason in the notes)", command=lambda k=key: self.mark(k, "skipped")).pack(side="left", padx=6)
-        ttk.Button(row, text="Back to pending", command=lambda k=key: self.mark(k, "pending")).pack(side="left")
+        if kind == "items":
+            ttk.Label(body, text="Notes for the office:").pack(anchor="w", pady=(8, 0))
+            note = tk.Text(body, height=3, width=100, wrap="word")
+            note.pack(anchor="w", fill="x")
+            note.bind("<KeyRelease>", lambda e, k=key, n=note: self._note_changed(k, n))
+            sec["note"] = note
 
-    # ---- special step widgets -----------------------------------------------------------------------------------------------
+    def _permission_changed(self):
+        self.mark("safety", "done" if self.permission.get() else "pending")
+
     def _clock_widget(self, body):
-        lab = ttk.Label(body, text="", font=("Consolas", 40, "bold"))
+        lab = ttk.Label(body, text="", font=("Consolas", 28, "bold"))
         lab.pack(anchor="w", pady=(8, 0))
-        ttk.Label(body, text="Hold the camera on this laptop screen for about 2 seconds at the start of each batch. The clock is this laptop's.", foreground=themes.colour("muted")).pack(anchor="w")
+        ttk.Label(body, text="Photograph this clock first: it matches photo times to PLC data.", foreground=themes.colour("muted")).pack(anchor="w")
         self._clock_labels.append(lab)
 
     def _events_widget(self, body):
@@ -223,9 +259,9 @@ class GuidedScreen(ttk.Frame):
     def toggle_rules(self):
         if self.rules.winfo_manager():
             self.rules.pack_forget()
-            self.rules_btn.configure(text="Show the safety rules and the no-dummy-values rule")
+            self.rules_btn.configure(text="Safety rules")
         else:
-            self.rules.pack(fill="x", padx=20, pady=4, after=self.rules_btn)
+            self.rules.pack(fill="x", padx=20, pady=4, after=self.bar)
             self.rules_btn.configure(text="Hide the safety rules")
 
     def toggle_detail(self, key):
@@ -240,20 +276,18 @@ class GuidedScreen(ttk.Frame):
     def _files_widget(self, body):
         row = ttk.Frame(body)
         row.pack(anchor="w", pady=(8, 0))
-        ttk.Button(row, text="Add photos / clips / audio...", command=self.add_files).pack(side="left")
+        ttk.Button(row, text="Add other files...", command=self.add_files).pack(side="left")
         self.files_label = ttk.Label(row, text="", foreground=themes.colour("muted"))
         self.files_label.pack(side="left", padx=10)
-        autowrap(ttk.Label(body, text="The files are copied into this visit's folder on THIS PC (photos, clips, audio, logs). Nothing is uploaded to the dashboard from here.",
-                           foreground=themes.colour("muted"), justify="left"), body, 40).pack(anchor="w")
         self._phone_widget(body)
         self._drop_widget(body)
-        self._interview_widget(body)
+        self._clock_widget(body)
         self._show_files()
 
     # ---- the interview list: what is still to collect on site (fixed rules, no network, no AI) ---------------------------------
     def _interview_widget(self, body):
-        box = ttk.LabelFrame(body, text="Site interview list: what is still missing")
-        box.pack(anchor="w", fill="x", pady=(12, 0))
+        box = ttk.Frame(body)
+        box.pack(anchor="w", fill="x", pady=(8, 0))
         self.iv_summary = ttk.Label(box, text="", foreground=themes.colour("muted"))
         self.iv_summary.pack(anchor="w", padx=6, pady=(4, 0))
         cols = ("state", "title")
@@ -268,15 +302,12 @@ class GuidedScreen(ttk.Frame):
         autowrap(self.iv_detail, box, 40).pack(anchor="w", padx=6)
         row = ttk.Frame(box)
         row.pack(anchor="w", padx=6, pady=(2, 6))
-        ttk.Button(row, text="Add photo / file for this line...", command=self.iv_add_files).pack(side="left")
+        ttk.Button(row, text="Add photo / file...", command=self.iv_add_files).pack(side="left")
         ttk.Button(row, text="Type the answer...", command=self.iv_type_answer).pack(side="left", padx=6)
-        ttk.Button(row, text="Skip this one (give a reason)...", command=self.iv_skip).pack(side="left")
+        ttk.Button(row, text="Skip (say why)...", command=self.iv_skip).pack(side="left")
         ttk.Button(row, text="Undo skip", command=self.iv_unskip).pack(side="left", padx=6)
         self.iv_phone = ttk.Label(row, text="", foreground=themes.colour("muted"))
         self.iv_phone.pack(side="left", padx=10)
-        autowrap(ttk.Label(box, text="A line turns to 'have' only when a file or note with that label is really in the visit folder. If the phone goes out of reach it keeps what it records "
-                                     "and sends it later; the line ticks by itself when it arrives. Videos and files stay on this PC.",
-                           foreground=themes.colour("muted"), justify="left"), box, 40).pack(anchor="w", padx=6, pady=(0, 6))
         self._iv_rows = {}
         self._iv_next = 0.0
         self._iv_refresh()
@@ -410,8 +441,7 @@ class GuidedScreen(ttk.Frame):
         self.phone_label = ttk.Label(row, text="", foreground=themes.colour("muted"))
         self.phone_label.pack(side="left", padx=10)
         self.phone_detail = ttk.Frame(box)              # filled while the page runs: QR code, address, hints
-        autowrap(ttk.Label(box, text="The phone must be on the same Wi-Fi as this PC (or the phone's hotspot). Files go to this PC only; this PC can stay on the VPN. "
-                                     "Windows may ask once to allow ProtoProbe on the network: choose Private networks.",
+        autowrap(ttk.Label(box, text="Phone on the same Wi-Fi or its hotspot. If Windows asks, allow Private networks.",
                            foreground=themes.colour("muted"), justify="left"), box, 40).pack(anchor="w", pady=(4, 0))
 
     # ---- sending the visit to the dashboard's drop box (drop_client.py): off until the person sets a pass AND presses Start sending ----
@@ -432,19 +462,18 @@ class GuidedScreen(ttk.Frame):
         self.drop_label.pack(anchor="w", pady=(2, 4))
         row = ttk.Frame(box)
         row.pack(anchor="w")
-        ttk.Button(row, text="Enrol this laptop...", command=self.drop_enrol_dialog).pack(side="left")
-        ttk.Button(row, text="Set visit key...", command=self.drop_pass_dialog).pack(side="left", padx=6)
         self.drop_btn = ttk.Button(row, text="Start sending", command=self.drop_toggle)
-        self.drop_btn.pack(side="left", padx=6)
-        ttk.Button(row, text="Try failed ones again", command=self.drop_retry).pack(side="left")
-        ttk.Button(row, text="Forget pass", command=self.drop_forget).pack(side="left", padx=6)
-        ttk.Button(row, text="Phone over the internet (QR)", command=self.drop_phone_link).pack(side="left")
-        ttk.Button(row, text="Send help data", command=self.send_help_data).pack(side="left", padx=6)
-        ttk.Button(row, text="What is still missing?", command=self.drop_visit_review).pack(side="left", padx=6)
-        ttk.Button(row, text="Ask for a review", command=self.drop_ask_review).pack(side="left")
-        autowrap(ttk.Label(box, text="Sends the photos, clips, audio and logs of this visit folder, in small pieces that carry on after a break, and your event buttons. Nothing is sent "
-                                     "until you press Start sending. The pass and the address come from the person who runs the dashboard.",
-                           foreground=themes.colour("muted"), justify="left"), box, 40).pack(anchor="w", pady=(4, 0))
+        self.drop_btn.pack(side="left")
+        ttk.Button(row, text="Phone over the internet (QR)", command=self.drop_phone_link).pack(side="left", padx=6)
+        ttk.Button(row, text="What is still missing?", command=self.drop_visit_review).pack(side="left")
+        ttk.Button(row, text="Ask for a review", command=self.drop_ask_review).pack(side="left", padx=6)
+        more = ttk.Menubutton(row, text="More")                   # done once, or only when something went wrong
+        self.drop_more = tk.Menu(more, tearoff=False)
+        for text, command in (("Enrol this laptop...", self.drop_enrol_dialog), ("Set visit key...", self.drop_pass_dialog), ("Try failed ones again", self.drop_retry),
+                              ("Send help data", self.send_help_data), ("Forget pass", self.drop_forget)):
+            self.drop_more.add_command(label=text, command=command)
+        more.configure(menu=self.drop_more)
+        more.pack(side="left")
 
     def _drop_refresh(self):
         if self.drop is None or not hasattr(self, "drop_label"):
@@ -507,13 +536,13 @@ class GuidedScreen(ttk.Frame):
         win = tk.Toplevel(self)
         win.title("Enrol this laptop")
         win.transient(self.winfo_toplevel())
-        ttk.Label(win, text="Enrolment key (paste the one long text from the dashboard, Visits > Laptops; shown as dots):").pack(anchor="w", padx=12, pady=(12, 2))
+        ttk.Label(win, text="Enrolment key (dashboard: Visits > Laptops)").pack(anchor="w", padx=12, pady=(12, 2))
         key = tk.StringVar()
         ttk.Entry(win, textvariable=key, width=60, show="*").pack(anchor="w", padx=12)
         ttk.Label(win, text="Only if the key has no address in it:", foreground=themes.colour("muted")).pack(anchor="w", padx=12, pady=(10, 2))
         addr = tk.StringVar(value=os.environ.get("PROTOPROBE_DROP", ""))
         ttk.Entry(win, textvariable=addr, width=60).pack(anchor="w", padx=12)
-        ttk.Label(win, text="Done once, at the desk of the person who runs the dashboard. After this, every visit folder you choose opens its own visit and what you collect is sent by itself.",
+        ttk.Label(win, text="Done once. Visits are then sent by themselves.",
                   foreground=themes.colour("muted"), justify="left", wraplength=440).pack(anchor="w", padx=12, pady=(8, 0))
         msg = ttk.Label(win, text="", foreground=themes.colour("warn"), wraplength=420, justify="left")
         msg.pack(anchor="w", padx=12, pady=(8, 0))
@@ -534,14 +563,13 @@ class GuidedScreen(ttk.Frame):
         win = tk.Toplevel(self)
         win.title("Visit key")
         win.transient(self.winfo_toplevel())
-        ttk.Label(win, text="Visit key (paste the one long text from the dashboard; it is kept only in your profile):").pack(anchor="w", padx=12, pady=(12, 2))
+        ttk.Label(win, text="Visit key (from the dashboard)").pack(anchor="w", padx=12, pady=(12, 2))
         tok = tk.StringVar()
         ttk.Entry(win, textvariable=tok, width=60, show="*").pack(anchor="w", padx=12)
         ttk.Label(win, text="Only if you were given an address and a separate pass:", foreground=themes.colour("muted")).pack(anchor="w", padx=12, pady=(10, 2))
         addr = tk.StringVar(value=(self.drop.store.load()["url"] if self.drop else "") or os.environ.get("PROTOPROBE_DROP", ""))
         ttk.Entry(win, textvariable=addr, width=60).pack(anchor="w", padx=12)
-        ttk.Label(win, text="After this, what you collect on this visit is sent to the dashboard by itself. You do not need the key to collect: everything is saved on this PC first, "
-                            "so you can add the key later.", foreground=themes.colour("muted"), justify="left", wraplength=440).pack(anchor="w", padx=12, pady=(8, 0))
+        ttk.Label(win, text="Everything is saved on this PC first, so the key can wait.", foreground=themes.colour("muted"), justify="left", wraplength=440).pack(anchor="w", padx=12, pady=(8, 0))
         msg = ttk.Label(win, text="", foreground=themes.colour("warn"), wraplength=420, justify="left")
         msg.pack(anchor="w", padx=12, pady=(8, 0))
 
@@ -692,8 +720,7 @@ class GuidedScreen(ttk.Frame):
         e.insert(0, url)
         e.configure(state="readonly")
         e.pack(anchor="w", pady=4)
-        autowrap(ttk.Label(side, text="This link is the phone's pass for this visit: do not post it anywhere. The phone saves everything on itself first and sends it to the "
-                                      "server by itself, even if this PC is out of reach.", foreground=themes.colour("muted"), justify="left"), side, 30).pack(anchor="w")
+        autowrap(ttk.Label(side, text="Do not share this link. The phone sends by itself.", foreground=themes.colour("muted"), justify="left"), side, 30).pack(anchor="w")
         return win
 
     def phone_toggle(self):
@@ -817,19 +844,9 @@ class GuidedScreen(ttk.Frame):
         self.msg.configure(text=text, foreground=themes.colour("warn" if problems or warnings else "ok"))
         return copied
 
-    def open_next(self):
-        k = guided.next_step(self.state)
-        if k is None:
-            self.msg.configure(text="Every step is finished. Copy or save the site report.", foreground=themes.colour("ok"))
-            return
-        for other in self.sections:
-            self.toggle(other, open_=(other == k))
-        self.update_idletasks()
-        self.canvas.yview_moveto(0)
-        self.canvas.yview_moveto(max(0.0, (self.sections[k]["frame"].winfo_y() - 40) / max(1, self.inner.winfo_height())))
-
     def mark(self, key, status):
-        note = self.sections[key]["note"].get("1.0", "end").strip()
+        box = self.sections.get(key, {}).get("note")
+        note = box.get("1.0", "end").strip() if box is not None else None
         err = guided.set_status(self.state, key, status, note)
         if err:
             self.msg.configure(text=err, foreground=themes.colour("warn"))
@@ -917,24 +934,17 @@ class GuidedScreen(ttk.Frame):
         return facts
 
     def refresh(self):
-        done, total = guided.progress(self.state)
-        self.progress.configure(text=f"{done} of {total} steps finished")
-        nxt = guided.next_step(self.state)
-        self.next_btn.configure(text="Go to the next step" if nxt else "All steps finished")
-        for s in guided.STEPS:
-            key = s["key"]
-            e = self.state["steps"].get(key, {"status": "pending", "note": ""})
-            word = {"pending": "pending", "done": "DONE", "skipped": "skipped"}[e["status"]]
-            colour = {"pending": themes.colour("muted"), "done": themes.colour("ok"), "skipped": themes.colour("warn")}[e["status"]]
-            sec = self.sections[key]
-            sec["status"].configure(text=word, foreground=colour)
-            cur = sec["note"].get("1.0", "end").strip()
-            if cur != e["note"]:
+        p = guided.progress(self.state)
+        self.progress.configure(text=f"{p['collected']} of {p['collect']} collected   |   {p['final']} of {p['finals']} leaving checks")
+        self.permission.set(guided.status_of(self.state, "safety") == "done")
+        for key, sec in self.sections.items():
+            note = self.state["steps"].get(key, {}).get("note", "")
+            if "note" in sec and sec["note"].get("1.0", "end").strip() != note.strip():
                 sec["note"].delete("1.0", "end")
-                sec["note"].insert("1.0", e["note"])
+                sec["note"].insert("1.0", note)
         hints = guided.hints(self.facts())
         for key, label in self.hint_labels.items():
-            label.configure(text=("The app noticed: " + hints[key]) if key in hints else "")
+            label.configure(text=hints.get(key, ""))
         if hasattr(self, "event_list"):
             self._fill_events()
 
@@ -950,6 +960,8 @@ class GuidedScreen(ttk.Frame):
             if hasattr(self, "iv_tree") and time.time() >= self._iv_next:
                 self._iv_next = time.time() + 3
                 self._iv_refresh()
+                if self.winfo_ismapped():
+                    self.refresh()
             self.after(500, self._tick)
         except tk.TclError:
             return

@@ -287,6 +287,215 @@ class Screen(unittest.TestCase):
         finally:
             dev.close()
 
+    def test_polling_keeps_reading_until_stop(self):
+        import time
+        s = self.app.screens["modbus_test"]
+        s.host.insert(0, "127.0.0.1"); s.port.delete(0, "end"); s.port.insert(0, str(self.dev.port))
+        s.count.delete(0, "end"); s.count.insert(0, "3")
+        s.every.delete(0, "end"); s.every.insert(0, "0.2")
+        s.toggle_poll()
+        end = time.time() + 4
+        while time.time() < end and s.stats.ok < 3:
+            self.app.update()
+            time.sleep(0.05)
+        self.assertGreaterEqual(s.stats.ok, 3)
+        s.stop_all()
+        self.assertEqual(str(s.poll_btn.cget("text")), "Start polling")
+        s.fmt.current(list(ms.FORMATS).index("float64"))
+        with self.assertRaises(ValueError):
+            s.tags()                                        # no tag type can read it: refused, not saved as something else
+
+    def test_search_finds_the_device_and_fills_it_in(self):
+        import time
+        s = self.app.screens["modbus_test"]
+        s.port.delete(0, "end"); s.port.insert(0, str(self.dev.port))
+        s.toggle_search()
+        for entry, value in ((s.ip_from, "127.0.0.1"), (s.ip_to, "127.0.0.1"), (s.ids, "1"), (s.ports, str(self.dev.port))):
+            entry.delete(0, "end"); entry.insert(0, value)
+        s.start_search()
+        for _ in range(80):
+            self.app.update()
+            if not s._searching:
+                break
+            time.sleep(0.05)
+        self.assertEqual(len(s.found.get_children()), 1)
+        s.use_selected()
+        self.assertEqual((s.host.get(), s.unit.get()), ("127.0.0.1", "1"))
+
+    def test_display_definition_and_serial_scan(self):
+        import time
+        s = self.app.screens["modbus_test"]
+        s._last = ({"mode": 0, "fn": 3, "start": 10}, [1, 2])
+        s.hex_address.set(True); s.zeros.set(True); s._redraw()
+        self.assertEqual(s.tree.item(s.tree.get_children()[0])["values"][0], "0x000A")
+        s.columns.current(0); s._redraw()
+        self.assertEqual(len(s.tree.cget("displaycolumns")), 2)
+        dev = FakeRtuDevice()
+        try:
+            s.mode.current(1); s._mode_changed()
+            s.com.set(f"socket://127.0.0.1:{dev.port}")
+            s.toggle_search()
+            for name, on in s.scan_bauds.items():
+                on.set(name == "9600")
+            for name, on in s.scan_parities.items():
+                on.set(name == "Even")
+            s.ids.delete(0, "end"); s.ids.insert(0, "1")
+            s.start_search()
+            for _ in range(80):
+                self.app.update()
+                if not s._searching:
+                    break
+                time.sleep(0.05)
+            self.assertEqual(s.results()[0][:3], [f"socket://127.0.0.1:{dev.port}", "9600 8E1", "1"])
+            s.use_selected()
+            self.assertEqual((s.baud.get(), s.parity.get()), ("9600", "Even"))
+        finally:
+            dev.close()
+
+    def _finish(self, flag):
+        import time
+        for _ in range(100):
+            self.app.update()
+            if not flag():
+                return
+            time.sleep(0.05)
+
+    def test_address_scan_find_and_export(self):
+        import os
+        import tempfile
+        s = self.app.screens["modbus_test"]
+        s.host.insert(0, "127.0.0.1"); s.port.delete(0, "end"); s.port.insert(0, str(self.dev.port))
+        s.toggle_address()
+        s.range_length.delete(0, "end"); s.range_length.insert(0, "9")
+        s.per_query.delete(0, "end"); s.per_query.insert(0, "3")
+        s.start_address_scan()
+        self._finish(lambda: s._address_scanning)
+        rows = s.scan_rows()
+        self.assertEqual(len(rows), 9)
+        self.assertEqual(rows[0], (0, "1000"))
+        s.find_value.insert(0, rows[1][1]); s.find_next()
+        self.assertEqual(s.range_tree.item(s.range_tree.selection()[0])["values"][0], 1)
+        with tempfile.TemporaryDirectory() as folder:
+            out = os.path.join(folder, "scan.csv")
+            s.export_scan(out)
+            with open(out, encoding="utf-8") as f:
+                self.assertEqual(len(f.read().split()), 10)
+
+    def test_descriptions_colours_and_traffic_click(self):
+        import os
+        import tempfile
+        s = self.app.screens["modbus_test"]
+        self.app.show_screen("modbus_test")
+        s._last = ({"mode": 0, "unit": 1, "fn": 3, "start": 0}, [10, 20])
+        s._redraw()
+        s.set_note((1, 3, 1), description="temperature", colour="Yellow")
+        self.assertEqual(s.columns.current(), 0)
+        second = s.tree.item(s.tree.get_children()[1])
+        self.assertEqual((second["values"][1], list(second["tags"])), ("20  ; temperature", ["Yellow"]))
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "s.json")
+            s.save_setup(path)
+            s.notes = {}
+            s.open_setup(path)
+        self.assertEqual(s.notes, {(1, 3, 1): ["temperature", "Yellow"]})
+        s.show_traffic.set(True); s._traffic_toggled()
+        s._traffic(ms.build_request(1, 1, 3, 768, 2), b"")
+        self.app.update()
+        x, y, _, height = s.raw.bbox("1.0")
+
+        class Click:
+            pass
+        click = Click(); click.x, click.y = x + 2, y + height // 2
+        s._explain_line(click)
+        self.assertIn("Request: start address 768, count 2", s.explain.cget("text"))
+
+    def test_rtu_over_tcp_scan(self):
+        dev = FakeRtuDevice()
+        try:
+            found = []
+            ms.search_ips(["127.0.0.1"], [dev.port], [1], timeout=2.0, rtu=True, found=lambda *a: found.append(a))
+            self.assertEqual(found[0][:3], ("127.0.0.1", dev.port, 1))
+        finally:
+            dev.close()
+
+    def test_add_to_tags_export_and_setup(self):
+        import os
+        import tempfile
+        s = self.app.screens["modbus_test"]
+        s.host.insert(0, "127.0.0.1"); s.port.delete(0, "end"); s.port.insert(0, str(self.dev.port))
+        s.count.delete(0, "end"); s.count.insert(0, "3")
+        s.read_once()
+        self.assertTrue(self._wait(s, "OK: 3 value(s)"))
+        s.add_to_tags()
+        conn = next(c for c in self.app.connections.values() if c.protocol == "modbus_tcp")
+        self.assertEqual([t["name"] for t in conn.tags], ["holding_0", "holding_1", "holding_2"])
+        s.add_to_tags()                                     # again: nothing is doubled
+        self.assertEqual(len(conn.tags), 3)
+        with tempfile.TemporaryDirectory() as folder:
+            out, setup = os.path.join(folder, "v.csv"), os.path.join(folder, "s.json")
+            s.export_csv(out)
+            with open(out, encoding="utf-8") as f:
+                self.assertEqual(f.read().split()[:2], ["address,value", "0,1000"])
+            s.save_setup(setup)
+            s.host.delete(0, "end")
+            s.open_setup(setup)
+            self.assertEqual(s.host.get(), "127.0.0.1")
+
+    def test_reference_and_hex_addresses(self):
+        screen = self.app.screens["modbus_test"]
+        self.assertEqual(screen._parse_address("0x1F", 3), 31)
+        self.assertEqual(screen._parse_address("1Fh", 3), 31)
+        screen.style.current(1)
+        self.assertEqual(screen._parse_address("40101", 3), 100)
+        self.assertEqual(screen._parse_address("100", 3), 100)           # a short number is still a plain address
+        with self.assertRaises(ValueError):
+            screen._parse_address("30001", 3)                             # that is an input register
+        self.assertEqual(screen._address(0, 3), "40001")
+        self.assertEqual(screen._address(0, 4), "30001")
+        self.assertEqual(screen._address(20000, 3), "420001")             # too large for five digits
+        screen.style.current(2)
+        self.assertEqual(screen._address(0, 1), "000001")
+
+    def test_a_failed_answer_is_red_and_a_line_can_be_copied(self):
+        screen = self.app.screens["modbus_test"]
+        screen._traffic(b"\x01\x02", b"", "no answer")
+        ranges = screen.raw.tag_ranges("bad")
+        self.assertIn("no answer", screen.raw.get(ranges[0], ranges[1]))
+        screen.copy_traffic("1", True)
+        self.assertEqual(screen.clipboard_get(), "01 02")
+
+
+class Helpers(unittest.TestCase):
+    def test_formats(self):
+        self.assertEqual(ms.format_values([65535, 1], 10, 0, "int16"), [(10, "-1"), (11, "1")])
+        self.assertEqual(ms.format_values([0x3F80, 0], 0, 1, "float32"), [(1, "1")])
+        self.assertEqual(ms.format_values([1, 2, 3], 0, 0, "uint32")[-1], (2, "--"))
+
+    def test_wide_and_text_formats(self):
+        one = lambda words, fmt, order="ABCD": ms.format_values(words, 0, 0, fmt, order)[0][1]
+        self.assertEqual(one([0, 0, 0, 5], "int64"), "5")
+        self.assertEqual(one([5, 0, 0, 0], "uint64", "CDAB"), "5")
+        self.assertEqual(one([0x3FF0, 0, 0, 0], "float64"), "1")
+        self.assertEqual(one([0x3C00], "float16"), "1")
+        self.assertEqual(one([0x4142], "text"), "AB")
+        self.assertEqual(one([0x4142], "text", "BADC"), "BA")
+        self.assertEqual(one([1, 2], "int64"), "--")
+
+    def test_decode_message(self):
+        self.assertIn("Request: start address 0, count 2", ms.decode_message("00 01 00 00 00 06 01 03 00 00 00 02"))
+        self.assertIn("Answer, registers: 1000", ms.decode_message("00 01 00 00 00 05 01 03 02 03 E8"))
+        frame = ms.hexdump(ms.build_rtu_request(1, 3, 0, 2))
+        self.assertIn("CRC: correct", ms.decode_message(frame, rtu=True))
+        with self.assertRaises(ms.ModbusError):
+            ms.decode_message("zz")
+
+    def test_ranges(self):
+        self.assertEqual(ms.ip_range("10.0.0.254", "10.0.1.1"), ["10.0.0.254", "10.0.0.255", "10.0.1.0", "10.0.1.1"])
+        self.assertEqual(ms.id_range("1-3,7"), [1, 2, 3, 7])
+        for bad in (("10.0.0.2", "10.0.0.1"), ("10.0.0.1", "10.1.0.1"), ("10", "11")):
+            with self.assertRaises(ValueError):
+                ms.ip_range(*bad)
+
 
 if __name__ == "__main__":
     unittest.main()

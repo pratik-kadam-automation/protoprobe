@@ -154,7 +154,7 @@ class MqttViewer:
         self.status = ttk.Label(win, text="not connected", wraplength=960, justify="left")
         self.status.pack(anchor="w", padx=10)
         ttk.Label(win, foreground=themes.colour("muted"), wraplength=960, justify="left",
-                  text="Nothing is published and nothing is saved. Leave Client ID empty on a live system: using a device's ID would disconnect that device.").pack(anchor="w", padx=10)
+                  text="Only listens. On a live system leave Client ID empty: a device's ID disconnects that device.").pack(anchor="w", padx=10)
         panes = ttk.PanedWindow(win, orient="horizontal")
         panes.pack(fill="both", expand=True, padx=10, pady=8)
         side, left, right = ttk.Frame(panes), ttk.Frame(panes), ttk.Frame(panes)

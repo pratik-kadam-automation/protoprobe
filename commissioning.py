@@ -167,6 +167,9 @@ QUESTIONS = [
 ]
 
 
+QUESTIONS_BY_KEY = {q.key: q for q in QUESTIONS}
+
+
 def derive(answers):
     """What the answers decide: protocol, port, byte-order priority, the machine's signal list, and any missing required answers."""
     a = {q.key: q.default for q in QUESTIONS if q.default != ""}
@@ -887,6 +890,90 @@ def named_point_tags(conn_protocol, conn_tags):
         tag["confidence"] = judge(tag)
         tags.append(tag)
     return tags, skipped
+
+
+# The connection protocol (Connections screen) whose tags can be read back by each wizard protocol.
+TICKED_PROTOCOL = {"mc": "mc_protocol_3e", "s7": "s7comm", "modbus_tcp": "modbus_tcp", "modbus_rtu": "modbus_rtu"}
+
+
+def ticked_tags(protocol, conn_tags):
+    """Connection tags ticked for the output JSON -> (imported tags as a tag list gives them, skipped [(name, reason)]).
+    The tag name is the output name. They carry no HMI evidence yet: the readings on step 3 prove them."""
+    types = {"int16": ("int16", "", 1), "uint16": ("uint16", "", 1), "int32": ("int32", "ABCD", 2), "uint32": ("uint32", "ABCD", 2),
+             "float32_be": ("float32", "ABCD", 2), "float32_le": ("float32", "CDAB", 2), "bit": ("bool", "", 1)}
+    tags, skipped, names = [], [], set()
+    for t in conn_tags or []:
+        shown = str(t.get("output") or "").strip()
+        if not shown:
+            continue
+        name = re.sub(r"[^A-Za-z0-9_.\-\[\]]", "_", shown)[:100]
+        kind = types.get(str(t.get("data_type", "int16")))
+        db, step = None, 1
+        try:
+            if protocol == "mc":
+                area, number = str(t["device_code"]).upper(), int(t["device_number"])
+                ok = area in ("D", "R", "W") and kind is not None and kind[0] != "bool"
+            elif protocol == "s7":
+                area, number, step = str(t["area"]).upper(), int(t["start_byte"]), 2
+                db = int(t.get("db_number", 1)) if area == "DB" else None
+                ok = kind is not None and kind[0] != "bool"
+            else:
+                area, number = str(t.get("register_type", "holding")), int(t["address"])
+                if area == "coil":
+                    kind = ("bool", "", 1)
+                ok = area in ("holding", "input", "coil") and kind is not None and (kind[0] != "bool" or area == "coil")
+        except (KeyError, TypeError, ValueError):
+            ok = False
+        if not ok:
+            skipped.append((shown, "this address or data type cannot be checked here"))
+            continue
+        if name in names:
+            skipped.append((shown, "the same output name is used twice"))
+            continue
+        names.add(name)
+        low = name.lower().replace("-", "_")
+        if kind[0] == "bool":
+            role, ttype = "state", "boolean"
+        elif any(w in low for w in _COUNT_WORDS):
+            role, ttype = "counter", "cumulative"
+        else:
+            role, ttype = "measurement", "instantaneous"
+        tags.append({"name": name, "area": area, "number": number, "datatype": kind[0], "byte_order": kind[1], "words": kind[2], "role": role,
+                     "type": ttype, "unit": str(t.get("unit", ""))[:20], "step": step, "db": db, "meaning": "ticked for the output JSON"})
+    return tags, skipped
+
+
+def connection_tags(protocol, pack_tags):
+    """Proved pack tags -> (tags as the Connections screen holds them, [names it cannot read]). The reverse of ticked_tags."""
+    out, left = [], []
+    for t in pack_tags:
+        address, kind, order = t.get("address", ""), t.get("datatype"), t.get("byte_order", "")
+        data_type = {"int16": "int16", "uint16": "uint16"}.get(kind)
+        if kind in ("int32", "uint32") and order in ("", "ABCD"):
+            data_type = kind
+        if kind == "float32":
+            data_type = {"ABCD": "float32_be", "CDAB": "float32_le"}.get(order)
+        where = None
+        if protocol == "mc":
+            m = re.fullmatch(r"([DRW])(\d+)", address)
+            where = m and {"device_code": m[1], "device_number": int(m[2])}
+        elif protocol == "s7":
+            m = re.fullmatch(r"DB(\d+)\.DB[WD](\d+)", address)
+            n = re.fullmatch(r"([IQM])[WD](\d+)", address)
+            where = {"area": "DB", "db_number": int(m[1]), "start_byte": int(m[2])} if m else n and {"area": n[1], "db_number": 0, "start_byte": int(n[2])}
+        elif protocol in ("modbus_tcp", "modbus_rtu"):
+            m = re.fullmatch(r"(holding|input|coil)\[(\d+)\]", address)
+            where = m and {"register_type": m[1], "address": int(m[2])}
+            if m and m[1] == "coil":
+                data_type = "uint16"
+        if not where or not data_type:
+            left.append(t["name"])
+            continue
+        tag = {"name": t["name"], **where, "data_type": data_type, "output": t["name"]}
+        if t.get("scale", 1) != 1:
+            tag["multiplier"] = t["scale"]
+        out.append(tag)
+    return out, left
 
 
 def build_pack(answers, tags, who=""):

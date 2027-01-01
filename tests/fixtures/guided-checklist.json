@@ -1,6 +1,6 @@
 {
   "contract": "guided-checklist/1",
-  "date": "2026-12-04",
+  "date": "2027-01-01",
   "event_buttons": [
     "Stop",
     "Restart",
@@ -36,28 +36,6 @@
         "key": "thresholds",
         "text": "Logic rules (such as 'below 50 = stopped') were checked against real data: the live value can actually cross the threshold"
       }
-    ],
-    "good_enough": [
-      {
-        "key": "run_stop",
-        "text": "At least one RUNNING and one STOPPED state (HMI and machine side)"
-      },
-      {
-        "key": "alarm",
-        "text": "At least one alarm"
-      },
-      {
-        "key": "change",
-        "text": "At least one product change or tool change (if one happens during the visit)"
-      },
-      {
-        "key": "plates",
-        "text": "Nameplate, PLC label and alarm list captured"
-      },
-      {
-        "key": "clock",
-        "text": "Clock sync shown in each batch of photos or clips"
-      }
     ]
   },
   "no_dummy": "Only real values from the PLC or machine. Never send a demo, test, dummy, random, default or assumed value to the gateway, the broker or the dashboard. An unknown or unreadable tag is marked Unknown and nothing is sent for it. A missing value is better than a wrong one.",
@@ -74,37 +52,9 @@
         "Write who gave permission and how (message, signed line, verbal) in the notes."
       ],
       "key": "safety",
-      "title": "1. Safety and permission",
+      "title": "Permission",
       "what": "Check you may take photos, video and audio, and tell the customer where the files go.",
       "why": "Plants have rules, and faces and voices are personal. Nothing else here is worth a safety or trust problem."
-    },
-    {
-      "how": [
-        "Look at the SCADA, the electrical drawing, the PLC program's hardware settings, the HMI network page or the switch / router list.",
-        "Connections > Find my PLC scans your own subnet for the usual PLC ports.",
-        "Add the connection, then Connections > Read a Value.",
-        "If it fails: Connection doctor (Mitsubishi) or Capture traffic, and read the plain-words verdict.",
-        "Once it reads, start logging in the background (Scan for Live Tags, or Live values > Start All) so waiting time is used."
-      ],
-      "key": "comms",
-      "open": "connections",
-      "open_label": "Open Connections",
-      "title": "2. Find the PLC and confirm it answers",
-      "what": "Get the PLC's IP, make and protocol, then read one value.",
-      "why": "Every later step needs a working address. Do not guess alone for hours: call the office."
-    },
-    {
-      "how": [
-        "What counts as running / idle / breakdown.",
-        "Which alarms stop the machine.",
-        "Stop reasons, product changes, shift timings."
-      ],
-      "key": "questions",
-      "open": "commission",
-      "open_label": "Open Commissioning",
-      "title": "3. Machine questions",
-      "what": "Answer the short machine questions (about ten).",
-      "why": "They say what 'running', 'idle' and 'breakdown' mean on THIS machine."
     },
     {
       "how": [
@@ -116,8 +66,8 @@
       ],
       "key": "evidence",
       "kind": "evidence",
-      "title": "4. Photos, clips and voice notes",
-      "what": "Take photos of the HMI and machine in different states, plus nameplates and the alarm list, then add the files here.",
+      "title": "1. Collect on the machine",
+      "what": "Pick a line, then add the photo or type the answer. A line says 'have' by itself once the file is there.",
       "why": "The change between 'HMI running' and 'HMI stopped' is later matched to a bit that flipped in the PLC."
     },
     {
@@ -127,23 +77,9 @@
       ],
       "key": "phone_log",
       "kind": "events",
-      "title": "5. Log events as they happen",
+      "title": "2. Log events as they happen",
       "what": "Press a button at each stop, restart, product change, tool change or alarm.",
       "why": "A tag change later needs a time to be matched to. The laptop clock is the reference."
-    },
-    {
-      "how": [
-        "Tick or explain every line.",
-        "Evidence screen: builds a redacted file (tags renamed T001.., no names or addresses) that you read and approve before anything is sent."
-      ],
-      "items_key": "good_enough",
-      "key": "good_enough",
-      "kind": "items",
-      "open": "evidence",
-      "open_label": "Open Evidence (AI review)",
-      "title": "6. Do I have enough?",
-      "what": "Tick what you have. If something is missing, write why. Then, if you want, prepare it for the AI review.",
-      "why": "Better to find a gap now than after leaving site. The AI review (OEE, downtime and predictive candidates) runs on the dashboard, from the Evidence screen."
     },
     {
       "how": [
@@ -153,10 +89,10 @@
       "items_key": "final",
       "key": "final",
       "kind": "items",
-      "title": "7. Final check before leaving",
+      "title": "3. Before you leave",
       "what": "Confirm the data really flows, nothing test-related is left running, and the VPN works.",
       "why": "A forgotten test value looks like live data and has fooled people before. Leave the VPN on so the rest can be done from the office."
     }
   ],
-  "version": "0.1"
+  "version": "0.2"
 }
