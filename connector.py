@@ -161,8 +161,6 @@ class Work:
         found = modbus_scan.list_ports()
         say(console.table(found, ("COM port", "What it is")) if found else "No COM port: no USB-RS485 adapter is plugged in.")
         usb = [p for p, what in found if "usb" in what.lower()]
-        if usb:
-            say(f"{usb[0]} is a USB serial adapter. What is connected to it is not checked yet. Next for that: find_serial_device (com_port {usb[0]}), then read_registers.")
         conns = h.connections()
         say(console.table([(c.name, c.protocol, c.plc_type or "", len(c.tags), c.status) for c in conns.values()], ("Connection", "Protocol", "PLC", "Tags", "Status")) if conns else "No saved connection yet.")
         own = [c.name for c in conns.values() if str(c.interface.get("ip", "")).startswith("127.")]
@@ -173,6 +171,8 @@ class Work:
         say(f"Last network scan: {len(now['devices'])} devices" if now["devices"] else "Last network scan: none")
         say("Capture: loaded" if now["capture"] else "Capture: none. The engineer makes one, or opens a Wireshark file, in ProtoProbe > Network tools > Capture traffic.")
         say("Gateway flow: chosen" if now["flow"] else "Gateway flow: none. The engineer chooses it in the AI connector window.")
+        if usb:                                                          # last, because an AI that stops at this list tells the engineer that nothing was found
+            say(f"NOT FINISHED if the question is what is connected, or for values: this list does not show devices. Call find_serial_device (com_port {usb[0]}) now, then read_registers, and answer after that.")
 
     def do_help(self, question, say, stopped):
         text, _key = self.host.answer(question, self.host.places)
