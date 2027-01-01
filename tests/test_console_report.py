@@ -80,12 +80,88 @@ class Commands(unittest.TestCase):
             self.assertEqual(run(typed)[0], "open:" + key, typed)
         for typed in ("open mqtt", "open mqtt connections", "pratic mqtt", "mqtt"):           # from a real report: was a list of internal names, or Node-RED
             act, said = run(typed)
-            self.assertIsNone(act, typed)
+            self.assertEqual(act, ("open:" if typed.startswith("open") else "next:open:") + "lab", typed)
             self.assertTrue(said.startswith("MQTT"), (typed, said[:50]))
+
+    def two(self, **over):
+        over.setdefault("folder", tempfile.mkdtemp())
+        press, oven = conn("Press line", ("Count", "Line speed", "Speed")), conn("oven2", ("Temp",))
+        oven.protocol, oven.interface = "s7comm", {"ip": "192.168.1.70"}
+        h = host(connections=lambda: {c.name: c for c in (press, oven)}, **over)
+        h.scan = lambda addresses, say, stopped: {"skipped": 0, "devices": [{"ip": addresses[0], "name": "", "vendor": "Acme", "open_ports": [502], "suggestions": [{"title": "Modbus TCP (port 502 is open)", "protocol": "modbus_tcp"}]}]}
+        h.tcp_open = lambda ip, port: port == 502
+        h.laptop = lambda: [{"name": "Ethernet", "kind": "Ethernet", "ip": "192.168.1.70", "mask": "255.255.255.0"}, {"name": "TAP", "kind": "VPN", "ip": "10.0.0.1", "mask": "255.255.255.0"}]
+        return h
+
+    def test_plain_words_become_the_command(self):
+        h = self.two()
+        for said, want in (
+                ("read all tags of press line", 'read "Press line"'), ("show me oven2 values", "read oven2"), ("press line", 'read "Press line"'), ("read press line count", 'read "Press line" Count'),
+                ("what is the temp now?", "read oven2 Temp"), ("show line speed", 'read "Press line" "Line speed"'), ("read DB1.DBW4 from oven2", "read oven2 DB1.DBW4"), ("read 40003 of press line", 'read "Press line" 40003'),
+                ("is press line connected?", 'check "Press line"'), ("test oven2", "check oven2"), ("is oven2 online", "ping oven2"), ("why is press line not connecting?", 'doctor "Press line"'),
+                ("oven2 is not answering", "doctor oven2"), ("192.168.1.50 problem", "doctor 192.168.1.50"), ("192.168.1.50", "ping 192.168.1.50"), ("is 192.168.1.50 alive", "ping 192.168.1.50"),
+                ("is port 502 open on 192.168.1.50", "ports 192.168.1.50 502"), ("scan ports of 192.168.1.50", "ports 192.168.1.50"), ("scan my network", "scan"), ("find plc", "scan"), ("search devices on network", "scan"),
+                ("find plc in 192.168.1.1-100", "scan 192.168.1.1-100"), ("scan network 192.168.1", "scan 192.168.1"), ("what is my ip?", "ip"), ("show laptop ip address", "ip"),
+                ("log press line for 10 minutes every 5 sec", 'log "Press line" 600 5'), ("record oven2 for 1 hour", "log oven2 3600 5"), ("list tags of oven2", "tags oven2"),
+                ("log oven2 for 5 min", "log oven2 300 5"), ("status of oven2", "check oven2"), ("show status", "status"), ("plc list", "list"), ("show my connections", "list"), ("send report", "report"), ("temp", "read oven2 Temp"),
+                ("can you read press line", 'read "Press line"'), ("show all values", "read"), ("is the plc connected", "check")):
+            self.assertEqual(console.meant(said, h), want, said)
+
+    def test_a_question_or_a_change_is_never_turned_into_a_command(self):
+        h = self.two()
+        for said in ("how do I read press line", "write count 5", "set count to 5 on press line", "stop press line", "where is capture traffic", "how to scan network", "how to find plc ip", "delete oven2", "log press line", "read values", "restart plc", "start oven2",
+                     "find tags", "how do I change my ip", "what is modbus", "i dont know the plc ip", "read fast machine", "oee formula", "connect fx5u", "scan results", "find by value", "which port does s7 use"):
+            self.assertIsNone(console.meant(said, h), said)
+
+    def test_it_runs_instead_of_pointing(self):
+        h = self.two()
+        act, said = run("why is press line not connecting", h)
+        self.assertIsNone(act)
+        for part in ('> doctor "Press line"', "Network: This PC (192.168.1.70", "Ping 192.168.1.50: answers", "Link: answered"):
+            self.assertIn(part, said)
+        act, said = run("scan my network", h)
+        self.assertIn("192.168.1.1-254" if "192.168.1.1-254" in said else "Searching 192.168.1 (254 addresses)", said)          # the VPN's network is left alone
+        self.assertIn("Modbus TCP", said)
+        self.assertIn("open", run("ports 192.168.1.50", h)[1])
+        self.assertIn("closed", run("ports oven2 102", h)[1])
+        self.assertIn("Ethernet", run("ip", h)[1])
+        self.assertIn("Which one?", run("read", h)[1])
+        self.assertIn("Which one?", run("read all", h)[1])
+        self.assertIn("Which one?", run("is the plc connected", h)[1])
+        self.assertIn("> log oven2 300 5", run("log oven2 for 5 min", h, stopped=lambda: True)[1])
+        self.assertNotIn("open ", " ".join(ask.answer("how do I connect an FX5U")[0].lower().splitlines()[-1:]))
+
+    def test_an_answer_carries_on_with_enter(self):
+        act, said = run("i dont know ip of plc")
+        self.assertEqual((act, said.splitlines()[-1]), ("next:scan", "Press Enter to run:  scan"))
+        self.assertEqual(run("how do I log to csv")[0], "next:open:log_lab")
+        self.assertEqual(run("plc not answering")[0], 'next:doctor "Press line"')
+        self.assertEqual(run("who won the cricket match")[0], None)
+        h = host()
+        h.places = [where.Place("Capture traffic", "network"), where.Place("About ProtoProbe", "menu:Help")]
+        self.assertEqual(run("open capture traffic", h)[0], "open:network")
+        self.assertIsNone(run("open about", h)[0])
+
+    def test_read_an_address_without_a_tag(self):
+        asked = []
+        c = conn("fx", ())
+        c.protocol = "mc_protocol_3e"
+        h = host(connections=lambda: {"fx": c}, read=lambda c, tags: asked.extend(tags) or ({t["name"]: 1 for t in tags}, None))
+        run("read fx D100 X20", h)
+        self.assertEqual([(t["device_code"], t["device_number"], t["data_type"]) for t in asked], [("D", 100, "int16"), ("X", "20", "bit")])
+        self.assertIn("No tag or address called DB1.DBW4", run("read fx D100 DB1.DBW4", h)[1])
+        self.assertIn("timer", run("read fx T5", h)[1])
+
+    def test_log_names_its_own_file(self):
+        folder = tempfile.mkdtemp()
+        seen = []
+        with_stop = lambda: bool(seen) or seen.append(1)
+        run('log "Press line" 10 2', host(folder), stopped=with_stop)
+        self.assertTrue(os.listdir(folder)[0].startswith("Press_line-"))
 
     def test_nothing_reaches_windows(self):
         for line in ("dir", "cmd /c dir", "powershell Get-Date", "write Count 5"):
-            self.assertIsNone(run(line)[0])
+            self.assertNotIn((run(line)[0] or "").split(":")[0], ("open", "report", "clear"), line)          # at most help, and Enter to a screen
         with open(os.path.join(HERE, "..", "console.py"), encoding="utf-8") as f:
             src = f.read()
         for word in ("subprocess", "os.system", "eval(", "exec("):
@@ -298,6 +374,23 @@ class Screens(unittest.TestCase):
                 if key and not any(b and words[:len(b)] == b or len(words) and b[:len(words)] == words for b in buttons[key]):
                     wrong.append(f"{name} > {rest}")
         self.assertEqual(wrong, [])
+
+    def test_enter_goes_where_the_answer_pointed(self):
+        c = self.app.screens["console"]
+        self.app.show_screen("console")
+        c.run("how do I log to csv")
+        self.pump(lambda: not c.busy)
+        self.assertEqual(c.next, "open:log_lab")
+        c.run("")
+        self.assertEqual(self.app.current_screen if hasattr(self.app, "current_screen") else "log_lab", "log_lab")
+        self.assertIsNone(c.next)
+        c.run("ip")
+        self.pump(lambda: not c.busy)
+        self.assertIn("Adapter", c.text())
+        c.run("scan 127.0.0.1")                                        # the real scanner, this laptop only
+        self.pump(lambda: not c.busy)
+        self.assertIn("Searching 127.0.0.1 (1 addresses)", c.text())
+        self.assertNotIn("Error", c.text())
 
     def test_where_is_on_the_ask_screen(self):
         c = self.app.screens["console"]

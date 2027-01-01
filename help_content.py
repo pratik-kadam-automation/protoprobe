@@ -132,7 +132,7 @@ SCREENS = {
         "summary": "Type a question and get the matching help, or type a command to read, check and log without looking for a button.",
         "use_when": "When you do not know where to go, or when someone helps you over remote desktop and wants quick checks.",
         "needs": [],
-        "steps": ["Type a question, for example: how do I connect an FX5U", "Type help for the commands. status, list, check NAME and read NAME are the usual first four.",
+        "steps": ["Type a question, for example: how do I connect an FX5U", "Say what you want and it runs: scan my network, read all tags of press, is press connected, log press for 10 minutes.", "Type help for the commands. An answer that belongs to a screen or a command ends with Press Enter: Enter on the empty line goes there or runs it.",
                   "log NAME 600 5 file.csv reads the tags every 5 seconds for 10 minutes into a CSV file.", "Stop ends a long command. The up arrow brings back the last line."],
         "watch": ["Answers come from ProtoProbe's own help, not from an AI, and need no network.", "Only reading commands exist: it cannot write to a PLC or run a Windows command.",
                   "A log file never overwrites an older file. An empty cell means that reading failed."],

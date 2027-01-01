@@ -1,5 +1,6 @@
 """console.py -- the commands of the Command line screen. Only ProtoProbe's own reading commands: there is no way to run a Windows command, and no write to a PLC.
 Pure functions over a Host object (connections, read, check, log lines), so they are tested without a screen or a network."""
+import concurrent.futures
 import csv
 import os
 import re
@@ -7,19 +8,28 @@ import shlex
 import time
 
 import ask
+import find_plc
 import help_content
+import netcheck
+import tag_import
+import where
 
 HELP = (
+    ("(your own words)", "it runs, for example: scan my network, read all tags of press, why is press not connecting"),
     ("(a question)", "answered from ProtoProbe's help, for example: how do I connect an FX5U"),
     ("where is ...", "finds a button or a screen, for example: where is capture traffic"),
-    ("open SCREEN", "go to a screen, for example: open live values. The name alone works too"),
+    ("open SCREEN", "go to a screen, or to the screen of a button: open live values. The name alone works too"),
+    ("scan [RANGE]", "finds the devices and PLCs on this laptop's network, or in a range such as 192.168.1.1-100"),
+    ("ip", "this laptop's own addresses"),
+    ("ports IP [PORT ...]", "which PLC ports are open"),
+    ("doctor NAME or IP", "why it does not connect: network, ping, ports, link"),
     ("status", "version, connections and what is running"),
     ("list", "the saved connections and their addresses"),
     ("tags NAME", "the tags of a connection"),
     ("ping NAME or IP", "does the device answer a ping"),
     ("check NAME", "does the PLC accept the link"),
-    ("read NAME [TAG ...]", "read the tags once"),
-    ("log NAME SECONDS EVERY FILE.csv", "read again and again into a CSV file, for example: log press 600 5 press.csv"),
+    ("read NAME [TAG or ADDRESS ...]", "read once: all tags, some tags, or an address such as D100, DB1.DBW4, 40001"),
+    ("log NAME SECONDS EVERY [FILE.csv]", "read again and again into a CSV file, for example: log press 600 5"),
     ("probe IP", "which MC / SLMP port and transport answer"),
     ("raw --make modbus --ip IP --start 4X0 --count 10", "raw registers (same options as plcread)"),
     ("events [N]", "the last lines of ProtoProbe's own log"),
@@ -37,6 +47,7 @@ class Host:
         self.ping, self.plcread, self.events, self.address, self.folder = ping, plcread, events, address, folder
         self.places = ()                                           # every button and menu entry, set by the screen
         self.answer, self.screens = answer, screens                # answer(question, places) -> (text, screen key); screens() -> the keys
+        self.scan = self.tcp_open = self.laptop = None             # scan(addresses, say, stopped) -> find_plc's result; tcp_open(ip, port); laptop() -> this PC's adapters
 
 
 def table(rows, heads):
@@ -53,7 +64,32 @@ def find(host, name):
     return hit
 
 
+IP = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])")
+NAMED = ("tags", "ping", "check", "read", "log", "doctor")                                # commands that start with a connection's name
+_MODBUS = re.compile(r"^(holding|input|coil)\[(\d{1,5})\]$", re.I)
+
+
+def address_tag(conn, text):
+    """An address typed instead of a tag name -> a tag to read once, or None when it is not an address of this kind of PLC."""
+    m = _MODBUS.match(text)
+    if m and conn.protocol.startswith("modbus"):
+        return {"name": text, "address": int(m[2]), "register_type": m[1].lower(), "data_type": "int16"}
+    protocol, tag, why = tag_import.parse_address(text, text, hint=conn.protocol)
+    if protocol is None or protocol.split("_")[0] != conn.protocol.split("_")[0]:
+        return None
+    if tag is None:
+        raise ValueError(why)
+    return tag
+
+
 def _tags(conn, names):
+    if names and any(address_tag(conn, n) for n in names if n.lower() not in {t["name"].lower() for t in conn.tags}):
+        own = {t["name"].lower(): t for t in conn.tags}
+        found = [(n, own.get(n.lower()) or address_tag(conn, n)) for n in names]
+        unknown = [n for n, t in found if t is None]
+        if unknown:
+            raise ValueError("No tag or address called " + ", ".join(unknown) + ".")
+        return [t for _n, t in found]
     if not conn.tags:
         raise ValueError(f"{conn.name} has no tags yet.")
     if not names:
@@ -88,18 +124,187 @@ def log_to_file(host, conn, seconds, every, path, say, stopped, clock=time.time,
     return rows, failed
 
 
+# ---- plain words -> a command ----------------------------------------------------------------------------------------------------
+_HOW = re.compile(r"\b(how|where|which|should|explain|meaning|mean|formula|difference|can i|what is a|what if)\b")
+_CHANGE = re.compile(r"\b(write|force|set|change|reset|delete|remove|add|rename|edit|import|start|stop)\b")
+_TROUBLE = re.compile(r"\b(not|cant|cannot|wont|isnt|doesnt|no)\b.*\b(connect\w*|answer\w*|read\w*|respon\w*|work\w*|link|communicat\w*)\b|\b(offline|unreachable|problem|issue|fault|error|diagnose|doctor|troubleshoot|wrong|disconnect\w*)\b")
+_FIND = re.compile(r"\b(scan|search|find|detect|discover|look for)\b.*\b(network|lan|plcs?|devices?|ips?|ip address(es)?)\b|\bscan$|\b(what|which|show|list)\b.*\b(devices?|plcs?)\b.*\bnetwork\b")
+_MY_IP = re.compile(r"\b(my|this|laptop|laptops|pc|pcs|computer)\b.*\bip\b|\bip\b.*\b(my|this|laptop|pc|computer)\b")
+_READ = re.compile(r"\b(read|show|get|give|display|what|whats|value|values|reading|readings|current|now|monitor|tell)\b")
+_SPAN = re.compile(r"(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)\b")
+_FILLER = set("read show get give display what whats is are the value values reading readings current now monitor tell me all every tag tags of from in on for please plc my data to a an and once connection it its".split())
+
+
+def _plain(text):
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text.lower().replace("'", "")).split())
+
+
+def _has(text, name):
+    return bool(_plain(name)) and f" {_plain(name)} " in f" {text} "
+
+
+def _quoted(name):
+    return f'"{name}"' if re.search(r"\s", name) else name
+
+
+def _span(number, unit):
+    return float(number) * (3600 if unit.startswith("h") else 60 if unit.startswith("m") else 1)
+
+
+def meant(line, host):
+    """The command a sentence asks for ('read all tags of press' -> 'read press'), or None: then it is a question for the help. Only what the words
+    say: a name or an address that is not there is never filled in, except when there is a single connection."""
+    low, conns = re.sub(r"^((can|could|would|will) you|please|pls|kindly|i want to|i need to|lets|let us)( please)? ", "", _plain(line)), list(host.connections().values())
+    if not low:
+        return None
+    hit = max((c for c in conns if _has(low, c.name)), key=lambda c: len(c.name), default=None)
+    ip = IP.search(line)
+    target = _quoted(hit.name) if hit else ip[0] if ip else ""
+    if hit and low == _plain(hit.name):
+        return ("read " if hit.tags else "check ") + target
+    if re.fullmatch(r"(show |give |get )?(me )?(the )?(status|list)( of)?( all)?( the)?( plcs?| connections?)?|(show |list )(me )?(all )?(the |my )?(plcs|connections)|plc list", low):
+        return "list" if re.search(r"list|plc|connection", low) else "status"
+    if re.fullmatch(r"(send|make|write|create) (a |the |me a )?(problem )?report|report (a |the )?(problem|issue|bug)", low):
+        return "report"
+    if ip and line.strip() == ip[0]:
+        return "ping " + target
+    if target and _TROUBLE.search(low) and not re.search(r"\b(how|where)\b", low):
+        return "doctor " + target
+    if ip and re.search(r"\bports?\b", low):
+        return " ".join(["ports", ip[0]] + re.findall(r"\b\d{2,5}\b", IP.sub(" ", line)))
+    if _MY_IP.search(low) and re.match(r"(what|whats|show|tell|which|my|this|laptop|pc)\b", low) and not _CHANGE.search(low) and "plc" not in low:
+        return "ip"
+    if _CHANGE.search(low) or _HOW.search(low) and not (hit and re.match(r"which\b", low)):
+        return None
+    if _FIND.search(low) and not hit and not re.search(r"\b(tags?|serial|results?|address of|dont|unknown)\b", low):
+        area = re.search(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){2}(?:\.\d{1,3}(?:\s*-\s*\d{1,3}(?:\.\d{1,3}){0,3})?)?(?![\d.])", line)
+        return "scan" + (" " + re.sub(r"\s", "", area[0]) if area else "")
+    rest = low
+    if hit:
+        rest = f" {low} ".replace(f" {_plain(hit.name)} ", " ").strip()
+    if re.search(r"\b(log|record|save)\b", low) and hit:
+        spans = [_span(*m) for m in _SPAN.findall(rest)]
+        return f"log {target} {max(spans):g} {min(spans) if len(spans) > 1 else 5:g}" if spans else None
+    if target and re.search(r"\b(ping|alive|online|reachable|up)\b", rest):
+        return "ping " + target
+    if hit and re.search(r"\b(check|test|connect|connected|connecting|link|answer|answering|working|communicating|status|state)\b", rest):
+        return "check " + target
+    if not hit and re.match(r"(check|test|is|are) ", low) and re.search(r"\b(plc|connection|link)s?\b.*\b(connected|answering|ok|online|working)\b|^(check|test) (the |my )?(plc|connection|link)$", low):
+        return "check " + _quoted(conns[0].name) if len(conns) == 1 else "check" if conns else None
+    if hit and re.search(r"\b(which|list|names?)\b.*\btags\b|^tags( of| in)?$", rest):
+        return "tags " + target
+    if not _READ.search(rest) and not any(_plain(t["name"]) == low for c in conns for t in c.tags):
+        return None
+    owners = [hit] if hit else conns
+    tags = [(c, t["name"]) for c in owners for t in c.tags if _has(rest, t["name"])]
+    tags = [(c, n) for c, n in tags if not any(n != m and _has(_plain(m), n) for _c, m in tags)]                       # "Speed" inside "Line speed"
+    if tags and len({c.name for c, _n in tags}) == 1:
+        return " ".join(["read", _quoted(tags[0][0].name)] + [_quoted(n) for _c, n in tags])
+    owner = hit or (conns[0] if len(conns) == 1 else None)
+    if owner is None:
+        return "read" if conns and re.search(r"\ball\b.*\b(tags?|values?|readings?)\b|^read all$", low) else None
+    words = [w.strip(",;?!") for w in line.split()]
+    found = [w for w in words if re.search(r"\d", w) and not _has(_plain(owner.name), w) and not IP.fullmatch(w) and address_tag(owner, w)]
+    if found:
+        return " ".join(["read", _quoted(owner.name)] + found)
+    return "read " + _quoted(owner.name) if not set(rest.split()) - _FILLER else None
+
+
+TOPIC_RUN = {"I don't know the PLC's IP": "scan", "Set the laptop's IP": "ip"}              # answers that a command can carry out
+
+
+def reply(line, host, say):
+    """Say the help's answer; 'next:...' when Enter can carry on from there."""
+    text, key = host.answer(line, host.places)
+    todo, conns = TOPIC_RUN.get(text.split("\n")[0]), list(host.connections().values())
+    if text.startswith("No answer from a PLC") and len(conns) == 1:
+        todo = "doctor " + _quoted(conns[0].name)
+    if todo:
+        say(f"{text}\nPress Enter to run:  {todo}")
+        return "next:" + todo
+    if key and key != "console":
+        say(f"{text}\nPress Enter to open {ask.screen_name(key)}.")
+        return "next:open:" + key
+    say(text)
+    return None
+
+
+# ---- the network commands --------------------------------------------------------------------------------------------------------
+def _own_networks(host):
+    """The networks of this laptop worth searching: no VPN, no virtual adapter, no self-given address."""
+    return list(dict.fromkeys(find_plc.prefix_of(a["ip"]) for a in host.laptop() if a.get("kind") not in ("VPN", "Virtual") and not a["ip"].startswith(("169.254.", "127."))))
+
+
+def scan(host, text, say, stopped):
+    area = text or ", ".join(_own_networks(host))
+    if not area:
+        raise ValueError("This laptop has no network address on a cable or Wi-Fi. Plug the cable in, or give a range: scan 192.168.1.1-254")
+    addresses = find_plc.parse_ranges(area)
+    say(f"Searching {area} ({len(addresses)} addresses). Stop ends it.")
+    got = host.scan(addresses, lambda t: None, stopped)
+    rows = [(d["ip"], d.get("name") or "", d.get("vendor") or "", ", ".join(map(str, d["open_ports"])), "; ".join(dict.fromkeys(s["title"] for s in d["suggestions"] if s.get("protocol")))) for d in got["devices"]]
+    say(table(rows, ("IP", "Name", "Maker", "Open PLC ports", "Can be")) if rows else "No device answered. Is the laptop in the PLC's network? Type: ip")
+    if got.get("skipped"):
+        say(f"{got['skipped']} more were not looked at.")
+
+
+def ports(host, ip, wanted, say):
+    if not IP.fullmatch(ip):
+        conn = find(host, ip)
+        ip = conn.interface.get("ip") or ""
+        if not ip:
+            raise ValueError(f"{conn.name} has no IP address.")
+    asked = [int(p) for p in wanted if p.isdigit() and 0 < int(p) < 65536]
+    known = {102: "Siemens S7", 502: "Modbus TCP", 4840: "OPC UA", 44818: "EtherNet/IP", **{p: "Mitsubishi MC / SLMP" for p in find_plc.MC_PORTS}, **find_plc.OTHER_PORTS}
+    todo = asked or list(known)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        is_open = dict(zip(todo, pool.map(lambda p: host.tcp_open(ip, p), todo)))
+    rows = [(p, "open" if is_open[p] else "closed or no answer", known.get(p, "")) for p in todo if asked or is_open[p]]
+    say(table(rows, (f"Port of {ip}", "State", "Usual use")) if rows else f"{ip}: none of the {len(todo)} usual PLC ports is open (TCP). Mitsubishi may use UDP: probe {ip}")
+
+
+def doctor(host, name, say):
+    conn = None if IP.fullmatch(name) else find(host, name)
+    ip = name if conn is None else conn.interface.get("ip") or conn.interface.get("device_ip") or ""
+    if ip:
+        hint = netcheck.network_hint(ip, [(a["ip"], a.get("mask", "")) for a in host.laptop()])
+        say("Network: " + (hint or "this laptop's address could not be read"))
+        say(f"Ping {ip}: " + ("answers" if host.ping(ip) else "no answer (some networks block ping)"))
+    if conn is not None:
+        say("Link: " + str(host.check(conn)))
+    else:
+        ports(host, ip, (), say)
+
+
 def run(line, host, say, stopped=lambda: False):
-    """Run one typed line; output goes to say(text). Returns 'clear' / 'report' / 'open:<screen>' for the screen to act on, else None. Never raises for a typing mistake."""
+    """Run one typed line; output goes to say(text). Returns 'clear' / 'report' / 'open:<screen>' / 'next:<what Enter does>' for the screen to act on, else None.
+    Never raises for a typing mistake."""
     try:
         words = shlex.split(line, posix=False)
         words = [w.strip('"') for w in words]
         if not words:
             return None
         cmd, args = words[0].lower(), words[1:]
-        if line.strip().endswith("?") and len(words) > 1:
-            say(host.answer(line, host.places)[0])
-            return None
-        need = {"tags": 1, "ping": 1, "check": 1, "read": 1, "log": 4, "probe": 1, "raw": 1, "open": 1}.get(cmd, 0)
+        known = {u.split()[0] for u, _ in HELP if not u.startswith(("(", "where"))}
+        names = {n.lower() for n in host.connections()}
+        exact = cmd in known and line.strip()[-1] != "?" and (cmd not in NAMED or bool(args) and (args[0].lower() in names or bool(IP.fullmatch(args[0])))) and (
+            cmd != "log" or len(args) < 2 or args[1][0].isdigit()) and (
+            cmd not in ("scan", "ip", "status", "list", "events", "report", "clear", "help") or not args or cmd == "events" or cmd == "scan" and args[0][0].isdigit())
+        if not exact:
+            screen = ask.find_screen(line, host.screens()) if len(words) <= 3 and not line.strip().endswith("?") and line.strip().lower() not in names else None
+            wish = None if screen and cmd != "open" else meant(line, host)
+            if wish and wish != line.strip():
+                say("> " + wish)
+                return run(wish, host, say, stopped)
+            if cmd in ("scan", "ip", "status", "list", "report", "clear", "help") and args and not screen or line.strip().endswith("?") and len(words) > 1:
+                return reply(line, host, say)
+            if cmd in ("scan", "ip") and screen:
+                return "open:" + screen
+            if cmd in NAMED and not args and host.connections():
+                raise ValueError("Which one?  " + "   ".join(f"{cmd} {_quoted(n)}" for n in host.connections()))
+            if cmd == "ports" and not args:
+                raise ValueError("Which address?  For example: ports 192.168.1.50")
+        need = {"tags": 1, "ping": 1, "check": 1, "read": 1, "doctor": 1, "ports": 1, "log": 3, "probe": 1, "raw": 1, "open": 1}.get(cmd, 0)
         if len(args) < need:
             raise ValueError("Use: " + next(u for u, _ in HELP if u.split()[0] == cmd))
         if cmd in ("help", "?"):
@@ -116,6 +321,14 @@ def run(line, host, say, stopped=lambda: False):
         elif cmd == "tags":
             conn = find(host, args[0])
             say(table([(t["name"], t.get("data_type", ""), conn.latest_values.get(t["name"], "")) for t in _tags(conn, args[1:])], ("Tag", "Type", "Last value")))
+        elif cmd == "scan":
+            scan(host, " ".join(args), say, stopped)
+        elif cmd == "ip":
+            say(table([(a["name"], a.get("kind", ""), a["ip"], a.get("mask", "")) for a in host.laptop()], ("Adapter", "Kind", "IP", "Mask")) if host.laptop() else "No network address found.")
+        elif cmd == "ports":
+            ports(host, args[0], args[1:], say)
+        elif cmd == "doctor":
+            doctor(host, args[0], say)
         elif cmd == "ping":
             ip = args[0]
             if not re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", ip):
@@ -137,10 +350,12 @@ def run(line, host, say, stopped=lambda: False):
         elif cmd == "log":
             conn = find(host, args[0])
             _tags(conn, ())
+            if len(args) < 4:
+                args.append(re.sub(r"[^A-Za-z0-9_-]+", "_", conn.name) + time.strftime("-%Y%m%d-%H%M%S.csv"))
             try:
                 seconds, every = float(args[1]), float(args[2])
             except ValueError:
-                raise ValueError("SECONDS and EVERY are numbers, for example: log press 600 5 press.csv") from None
+                raise ValueError("SECONDS and EVERY are numbers, for example: log press 600 5") from None
             if not (MIN_EVERY <= every <= seconds <= MAX_SECONDS):
                 raise ValueError(f"EVERY is at least {MIN_EVERY} s, and SECONDS at most {MAX_SECONDS} (12 hours).")
             path = args[3] if os.path.isabs(args[3]) else os.path.join(host.folder(), args[3])
@@ -156,14 +371,18 @@ def run(line, host, say, stopped=lambda: False):
         elif cmd == "open":
             key = ask.find_screen(" ".join(args), host.screens())
             if key is None:
-                text, _key = host.answer(" ".join(args), host.places)                     # "open mqtt": no such screen, but there is an answer
-                raise ValueError(text if "no written answer" not in text else "No screen with that name. Screens: "
+                found = where.find(" ".join(args), host.places)                            # a button: its screen
+                text, key = (where.place_text(found[:1]), found[0].key) if found else host.answer(" ".join(args), host.places)       # "open mqtt": no such screen, but an answer
+                if "no written answer" not in text:
+                    say(text)
+                    return "open:" + key if key and not key.startswith("menu:") else None
+                raise ValueError("No screen with that name. Screens: "
                                  + ", ".join(ask.screen_name(k) for k in host.screens() if k not in help_content.HIDDEN_TABS))
             return "open:" + key
         elif len(words) <= 3 and ask.find_screen(line, host.screens()) and not line.strip().endswith("?"):
             return "open:" + ask.find_screen(line, host.screens())
         else:
-            say(host.answer(line, host.places)[0])
+            return reply(line, host, say)
     except FileExistsError as exc:
         say(f"That file exists already: {exc.filename}. Choose another name.")
     except (ValueError, OSError) as exc:

@@ -15,7 +15,7 @@ class ConsoleScreen(ttk.Frame):
         super().__init__(parent)
         self.app, self.host = app, host
         self._q, self._stop, self.busy = queue.Queue(), threading.Event(), False
-        self.history, self._at = [], 0
+        self.history, self._at, self.next = [], 0, None             # next: what Enter on the empty line does, offered by the last answer
         head = ttk.Frame(self)
         head.pack(fill="x", padx=20, pady=(12, 4))
         ttk.Label(head, text="Ask / commands", font=(ui_style.FONT, 16)).pack(side="left")
@@ -41,7 +41,7 @@ class ConsoleScreen(ttk.Frame):
         self.out.configure(yscrollcommand=bar.set)
         bar.pack(side="right", fill="y")
         self.out.pack(side="left", fill="both", expand=True)
-        self.say("Ask a question, or type a command. help shows them.\nAnswers come from ProtoProbe's own help, not from an AI.")
+        self.say("Say what you want (scan my network, read NAME), or ask a question. help shows the commands.\nAnswers come from ProtoProbe's own help, not from an AI.")
         self.bind("<Map>", lambda e: self.entry.focus_set() if e.widget is self else None)
 
     def say(self, text):
@@ -57,8 +57,14 @@ class ConsoleScreen(ttk.Frame):
 
     def run(self, line):
         line = line.strip()
-        if not line or self.busy:
+        if self.busy or not line and not self.next:
             return
+        offered, self.next = self.next, None
+        if not line:
+            if offered.startswith("open:"):
+                self.app.show_screen(offered[5:])
+                return
+            line = offered
         self.entry.delete(0, "end")
         if not self.history or self.history[-1] != line:
             self.history.append(line)
@@ -93,6 +99,8 @@ class ConsoleScreen(ttk.Frame):
                     self.clear()
                 elif value == "report":
                     self.app.send_diagnostics()
+                elif value and value.startswith("next:"):
+                    self.next = value[5:]
                 elif value and value.startswith("open:"):
                     self.app.show_screen(value[5:])
         except queue.Empty:

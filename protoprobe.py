@@ -5313,7 +5313,7 @@ class App(tk.Tk):
     def _console_host(self):
         """What the Ask / commands screen may use: reads and checks only."""
         def read(conn, tags):
-            if conn.thread is not None and conn.thread.is_alive():         # already being read: use those values, no second link to the PLC
+            if conn.thread is not None and conn.thread.is_alive() and all(t["name"] in {own["name"] for own in conn.tags} for t in tags):         # already being read: use those values, no second link to the PLC
                 if conn.status != "connected":
                     return {}, conn.status
                 bad = (conn.health or {}).get("bad", {})
@@ -5321,6 +5321,12 @@ class App(tk.Tk):
             got = read_tags_once(conn, tags)
             errors = sorted({err for _v, err in got.values() if err})
             return {n: v for n, (v, _err) in got.items()}, "; ".join(errors[:3]) or None
+
+        def tcp_open(ip, port):
+            import socket
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.settimeout(1.0)
+                return sock.connect_ex((ip, port)) == 0
 
         def plcread_run(args, say):
             import contextlib
@@ -5337,10 +5343,13 @@ class App(tk.Tk):
         def ping(ip):
             import doctor
             return doctor.ping(ip, hidden_kwargs=hidden_subprocess_kwargs())
-        return console.Host(
+        host = console.Host(
             version=APP_VERSION, connections=lambda: self.connections, read=read, ping=ping, plcread=plcread_run, events=lambda: RING.lines, answer=ask.answer,
             check=lambda c: connection_dialog.check(c.protocol, c.interface, sys.modules[__name__])[1], screens=lambda: list(self.screens),
             address=lambda c: connection_dialog.address_text(c.protocol, c.interface), folder=lambda: os.path.join(os.path.dirname(workspace.default_path()), "logs"))
+        host.scan = lambda addresses, say, stopped: self.screens["network"].scanner.scan_fn(addresses, say, stopped, None, find_plc.DEFAULT_OPTIONS)
+        host.tcp_open, host.laptop = tcp_open, lambda: netcheck.named_adapters(hidden_kwargs=hidden_subprocess_kwargs())
+        return host
 
     def check_for_updates(self):
         """Help > Check for updates: asks GitHub only when the person opens this window (or once a day at start, see enable_update_check)."""

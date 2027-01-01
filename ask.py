@@ -62,8 +62,8 @@ TOPICS = (
     ("Send to the gateway", "gateway m300 pusr deploy nodered red flow", "send set setup export import how node use",
      ["1. Prove the tags first: Commission machine, steps 1 to 3.", "2. Step 5 Deploy: gateway screens only, or a Node-RED file.", "3. Help > Gateway setup guide shows each field of the M300."], "commission"),
     ("MQTT", "mqtt broker topic publish subscribe mosquitto", "practice practise test send message connect connection watch see viewer open",
-     ["Practise here: Test lab > Start the broker, then MQTT check. Type  open test lab", "Watch any broker: Test lab > MQTT viewer.",
-      "Send PLC values from this laptop: Tools > Publish from this laptop: broker, port, topic. Type  open publish",
+     ["Practise here: Test lab > Start the broker, then MQTT check.", "Watch any broker: Test lab > MQTT viewer.",
+      "Send PLC values from this laptop: Tools > Publish from this laptop: broker, port, topic.",
       "A gateway sends by itself: its broker is set in its own Node-RED."], "lab"),
     ("Dashboard or VPN", "dashboard vpn cloud upload server", "send connect not reach open visit",
      ["The dashboard opens only with the VPN connected.", "Visit files are kept on this PC and sent later by themselves.", "Test the link: type  ping  and the dashboard's IP."], "guided"),
@@ -401,8 +401,8 @@ def _others(row, asked):
 
 
 COMMANDS = re.compile(r"\b(cli|commands?)\b")
-COMMAND_TEXT = ["Use the commands", "Type them in the line below; they only read.", "status   list   read NAME   ping IP   check NAME   log NAME 600 5 file.csv   open SCREEN", "help  shows all of them. Stop ends a long one, the up arrow brings back the last line.",
-                "Or type a question, for example:  where is capture traffic"]
+COMMAND_TEXT = ["Use the commands", "Type them in the line below; they only read.", "scan   ip   ports IP   doctor NAME   status   list   read NAME   ping IP   check NAME   log NAME 600 5   open SCREEN", "help  shows all of them. Stop ends a long one, the up arrow brings back the last line.",
+                "Or say it in your own words:  scan my network   read all tags of press   why is press not connecting"]
 
 
 def _unknown(question, known):
@@ -415,7 +415,7 @@ def _unknown(question, known):
 
 def _topic_text(title):
     _t, _m, _w, lines, key = next(t for t in TOPICS if t[0] == title)
-    return "\n".join([title] + lines) + (f"\nGo there:  open {screen_name(key).lower()}" if key else ""), key
+    return "\n".join([title] + lines), key
 
 
 def answer(question, places=()):
@@ -443,7 +443,7 @@ def answer(question, places=()):
             return "\n".join(COMMAND_TEXT), ""
         found = where.find(question, places)
         if found:
-            return where.place_text(found) + (f"\nGo there:  open {where.title(found[0].key).lower()}" if not found[0].key.startswith("menu:") else ""), "" if found[0].key.startswith("menu:") else found[0].key
+            return where.place_text(found), "" if found[0].key.startswith("menu:") else found[0].key
         meant = find_screen(name, list(help_content.SCREENS)) if name and re.search(r"how (to|do i|can i) use|what (is|does)|explain|screen|page|tab", question.lower()) and not set(name.split()) & set(words(" ".join(p.name for p in plc_guide.PLCS))) - GENERIC else None
         if meant:
             return where.screen_text(meant), meant
@@ -511,6 +511,4 @@ def answer(question, places=()):
     others = [TOPICS[-i][0] for s, i in hits[1:3] if s >= 0.7 * hits[0][0]]
     if others:
         text += "\nSee also: " + ", ".join(others)
-    if key:
-        text += f"\nGo there:  open {screen_name(key).lower()}"
     return text, key
