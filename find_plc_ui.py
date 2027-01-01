@@ -465,7 +465,7 @@ class ScannerPanel(ttk.Frame):
         perf = ttk.Frame(nb, padding=12)
         nb.add(perf, text="Performance")
         accurate = tk.BooleanVar(value=o["accurate"])
-        ttk.Checkbutton(perf, text="High-accuracy scanning (lower speed): ask a silent address a second time", variable=accurate).pack(anchor="w")
+        ttk.Checkbutton(perf, text="Ask silent addresses twice (slower)", variable=accurate).pack(anchor="w")
         ttk.Label(perf, text="Scanning speed").pack(anchor="w", pady=(12, 0))
         speed = tk.IntVar(value=o["speed"])
         pos = tk.DoubleVar(value=float(o["speed"]))

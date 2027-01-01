@@ -211,6 +211,30 @@ Reads a machine's folder (PLC program, tag names, drawings) and lists the signal
 
 **Can I skip it?** Skip it if you already have a proved tag list.
 
+### Log lab
+
+Draws gateway logs, CSV logs or live values so you can look closely at what happened and when.
+
+**Use it:** To find out why a count, a tap or a stop was wrong, or to see how signals behave before you write logic.
+
+**You need:**
+- A gateway JSON or a CSV with a time column, or a connection that is being read.
+
+**Steps:**
+1. Press Open logs (several days at once is fine). Auto draw picks the liveliest signals; pick others in the list, Ctrl for several.
+2. Move over the chart to read every signal at that moment. Turn the wheel or drag a box to zoom; Back undoes it. Drag the small strip below to move.
+3. Click one moment, then a second one: the time between them and every change is shown.
+4. Right-click to mark a moment. Save marks writes them with the values to a CSV.
+5. Scatter draws two signals against each other. Drag a box over dots to see those moments on the chart; click a dot to go there.
+6. Use live values collects what the running connections read, until you press Stop live.
+
+**Watch out:**
+- A gap in the line means no reading: nothing is filled in.
+- Zoomed out, each pixel keeps its highest and lowest value, so a short spike stays visible.
+- A date such as 03/04 is read as day first. Times without a zone are taken as this laptop's time.
+
+**Can I skip it?** Skip it if you have no logs yet.
+
 ## Commission
 
 ### Workflow

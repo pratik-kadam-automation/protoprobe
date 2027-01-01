@@ -74,6 +74,12 @@ class Commands(unittest.TestCase):
         self.assertEqual(run("report")[0], "report")
         self.assertEqual(run("open live values")[0], "open:live_values")
         self.assertIn("Screens:", run("open nowhere")[1])
+        for typed, key in (("open Test lab", "lab"), ("open publish", "output"), ("open modbus", "modbus_test"), ("open conections", "connections"), ("connections", "connections"), ("live values", "live_values")):
+            self.assertEqual(run(typed)[0], "open:" + key, typed)
+        for typed in ("open mqtt", "open mqtt connections", "pratic mqtt", "mqtt"):           # from a real report: was a list of internal names, or Node-RED
+            act, said = run(typed)
+            self.assertIsNone(act, typed)
+            self.assertTrue(said.startswith("MQTT"), (typed, said[:50]))
 
     def test_nothing_reaches_windows(self):
         for line in ("dir", "cmd /c dir", "powershell Get-Date", "write Count 5"):
@@ -99,14 +105,41 @@ class Commands(unittest.TestCase):
 
 
 class Ask(unittest.TestCase):
-    def test_questions_find_the_right_help(self):
-        for question, word in (("how do I connect an FX5U", "SLMP"), ("s7-1200 port?", "PUT/GET"), ("connection refused", "nothing listens"), ("where are the drawings read", "Project files"),
-                               ("how do I log to csv", "log NAME"), ("find ip address of unknown plc", "address")):
-            self.assertIn(word.lower(), ask.answer(question)[0].lower(), question)
+    def test_questions_find_the_right_answer(self):
+        """The first five were typed by an engineer and answered wrongly by the first version."""
+        for question, title in (("hot to connect plc", "Connect a PLC"), ("i never worked on siemens tell me why its not getting connected where is put and get?", "PUT/GET"),
+                                ("help me for siemens how i can do it?", "Siemens does not connect"), ("where i will find that optimized block?", "Optimized block"),
+                                ("where are the drawings read", "Read drawings"), ("how do I connect an FX5U", "Mitsubishi FX5U"), ("s7-1200 port?", "Siemens S7-1200"),
+                                ("plc not answering", "No answer"), ("connection refused", "No answer"), ("number is too big", "Wrong or strange"), ("i dont know ip of plc", "I don't know the PLC's IP"),
+                                ("mitsubish q series not connected", "Mitsubishi does not connect"), ("how do I log to csv", "Look at old logs"), ("can i write value to plc", "Write a value"),
+                                ("how to use node red", "Send to the gateway"), ("vpn not working", "Dashboard or VPN")):
+            self.assertTrue(ask.answer(question)[0].startswith(title), (question, ask.answer(question)[0][:60]))
 
-    def test_unknown_is_said(self):
-        self.assertIn("Nothing about that", ask.answer("zebra football")[0])
+    def test_any_maker_charts_and_formulas(self):
+        for question, title in (("how to connect schneider plc", "Schneider"), ("keyence plc", "Keyence"), ("beckhoff connection", "Beckhoff"), ("omron nx connect", "Omron NX"), ("which chart for temperature", "Which chart"),
+                                ("suggest a chart for furnace power", "Which chart"), ("scaling formula", "Scaling formula"), ("how to scale 4-20ma", "Scaling formula"), ("oee formula", "OEE"), ("kwh formula", "Power and energy"),
+                                ("3 sigma formula", "Limits"), ("counter reset formula", "Counter formula"), ("combine two words", "32-bit")):
+            self.assertTrue(ask.answer(question)[0].startswith(title), (question, ask.answer(question)[0][:60]))
+
+    def test_sums(self):
+        text = ask.answer("scale 0-27648 to 0-10 bar value 13824")[0]
+        self.assertIn("Result: raw 13824 = 5 bar", text)
+        text = ask.answer("4-20 mA to 0-100 C, value 12")[0]
+        self.assertIn("Multiplier: 6.25", text)
+        self.assertIn("Offset: -25", text)
+        self.assertIn("raw 12 = 50 C", text)
+        self.assertIn("= 50 ", ask.answer("4 to 20 mA to 0 to 100 %")[0] + " ")
+        self.assertEqual(ask.answer("1.732*415*20*0.8/1000")[0], "= 11.50048")
+        self.assertEqual(ask.answer("calc 5/0")[0], "Division by zero.")
+        for text in ("192.168.1.50", "2026-12-21", "9**9**9", "__import__('os')", "s7-1200"):
+            self.assertFalse(ask.answer(text)[0].startswith("= "), text)
+
+    def test_unknown_lists_what_it_knows_and_never_guesses(self):
+        for question in ("zebra football", "what is today's weather", "price of steel"):
+            self.assertIn("no written answer", ask.answer(question)[0], question)
         self.assertIn("Type a question", ask.answer("how do I")[0])
+        for title, main, _more, lines, key in ask.TOPICS:
+            self.assertTrue(main and lines and (not key or key in help_content.SCREENS), title)
 
     def test_a_question_typed_on_the_screen_is_answered(self):
         self.assertIn("SLMP", run("how do I connect an FX5U")[1])

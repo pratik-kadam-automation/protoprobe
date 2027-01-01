@@ -6,9 +6,12 @@ import re
 import shlex
 import time
 
+import ask
+import help_content
+
 HELP = (
     ("(a question)", "answered from ProtoProbe's help, for example: how do I connect an FX5U"),
-    ("open SCREEN", "go to a screen, for example: open live_values"),
+    ("open SCREEN", "go to a screen, for example: open live values. The name alone works too"),
     ("status", "version, connections and what is running"),
     ("list", "the saved connections and their addresses"),
     ("tags NAME", "the tags of a connection"),
@@ -149,10 +152,14 @@ def run(line, host, say, stopped=lambda: False):
             count = int(args[0]) if args and args[0].isdigit() else 20
             say("\n".join(list(host.events())[-count:]) or "Nothing logged yet.")
         elif cmd == "open":
-            key = "_".join(args).lower()
-            if key not in host.screens():
-                raise ValueError("Screens: " + ", ".join(host.screens()))
+            key = ask.find_screen(" ".join(args), host.screens())
+            if key is None:
+                text, _key = host.answer(" ".join(args))                     # "open mqtt": no such screen, but there is an answer
+                raise ValueError(text if "no written answer" not in text else "No screen with that name. Screens: "
+                                 + ", ".join(ask.screen_name(k) for k in host.screens() if k not in help_content.HIDDEN_TABS))
             return "open:" + key
+        elif len(words) <= 3 and ask.find_screen(line, host.screens()) and not line.strip().endswith("?"):
+            return "open:" + ask.find_screen(line, host.screens())
         else:
             say(host.answer(line)[0])
     except FileExistsError as exc:

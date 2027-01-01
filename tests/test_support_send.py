@@ -141,6 +141,22 @@ class Window(unittest.TestCase):
         w.send()
         self.assertIn("dashboard address", w.status.cget("text"))
         self.assertEqual(self.posts, [])
+        self.assertEqual(w.asked, {"address"})                          # only now is the field shown
+
+    def test_the_address_and_code_are_asked_only_when_needed(self):
+        import prefs
+        import support_ui
+        prefs.remember_dashboard(self.app.prefs_path, "dash:3000")
+
+        def refuse(url, _body, _headers):
+            raise urllib.error.HTTPError(url, 403, "no", {}, None)
+        w = support_ui.SendDiagnosticsWindow(self.app, "ProtoProbe", "1", lambda *a: "text", post=refuse)
+        self.assertEqual(w.asked, set())
+        w.agree.set(True)
+        w._sync()
+        w.send()
+        self.pump(lambda: "support code" in w.status.cget("text"))
+        self.assertEqual(w.asked, {"code"})
 
 
 if __name__ == "__main__":

@@ -44,15 +44,13 @@ class SendDiagnosticsWindow(tk.Toplevel):
         self.text.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         self.text.pack(side="left", fill="both", expand=True)
-        form = ttk.Frame(body)
-        form.pack(fill="x", pady=(8, 0))
-        ttk.Label(form, text="Dashboard address").grid(row=0, column=0, sticky="w")
+        # asked only when needed: the address if none is remembered (or it does not answer), the code if the dashboard wants one
+        self.form = ttk.Frame(body)
+        self.form.pack(fill="x")
+        self.form.columnconfigure(1, weight=1)
         self.address = tk.StringVar(self, value=self._saved_address())
-        ttk.Entry(form, textvariable=self.address, width=34).grid(row=0, column=1, sticky="we", padx=6, pady=2)
-        ttk.Label(form, text="Support code (if you have one)").grid(row=1, column=0, sticky="w")
         self.code = tk.StringVar(self)
-        ttk.Entry(form, textvariable=self.code, show="*", width=34).grid(row=1, column=1, sticky="we", padx=6, pady=2)
-        form.columnconfigure(1, weight=1)
+        self.asked = set()
         self.agree = tk.BooleanVar(self, value=False)
         ttk.Checkbutton(body, text="I have read this text and want to send it", variable=self.agree, command=self._sync).pack(anchor="w", pady=(8, 2))
         self.status = ttk.Label(body, text="Send needs the VPN. Without it, save the file and send it by mail or chat.", foreground=themes.colour("muted"), wraplength=640,
@@ -71,6 +69,17 @@ class SendDiagnosticsWindow(tk.Toplevel):
 
     def _saved_address(self):
         return prefs.dashboard_default(self.app.prefs_path)
+
+    def _ask(self, what):
+        """Show one more field: "address" or "code"."""
+        if what in self.asked:
+            return
+        self.asked.add(what)
+        label, var, row = ("Dashboard address", self.address, 0) if what == "address" else ("Support code", self.code, 1)
+        ttk.Label(self.form, text=label).grid(row=row, column=0, sticky="w", pady=(6, 0))
+        entry = ttk.Entry(self.form, textvariable=var, width=34, show="*" if what == "code" else "")
+        entry.grid(row=row, column=1, sticky="we", padx=6, pady=(6, 0))
+        entry.focus_set()
 
     def report(self):
         return self.text.get("1.0", "end").rstrip("\n")
@@ -108,6 +117,7 @@ class SendDiagnosticsWindow(tk.Toplevel):
         try:
             support_send.endpoint(address)
         except ValueError as exc:
+            self._ask("address")
             self.status.configure(text=str(exc), foreground=themes.colour("fail"))
             return
         prefs.remember_dashboard(self.app.prefs_path, address)        # typed once, even if this send fails
@@ -134,6 +144,10 @@ class SendDiagnosticsWindow(tk.Toplevel):
         if kind == "ok":
             self.status.configure(text=f"Sent. The report number is {value}; tell the owner.", foreground=themes.colour("ok"))
         else:
+            if "support code" in value:
+                self._ask("code")
+            elif "address" in value:
+                self._ask("address")
             self.status.configure(text=value, foreground=themes.colour("fail"))
             self._sync()
         self.after(150, self._poll)

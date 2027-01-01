@@ -12,13 +12,14 @@ SAFETY = ("ProtoProbe only READS. Nothing in it writes a value to a PLC, and the
 GROUPS = [
     ("Overview", ["dashboard", "console"]),
     ("Connect", ["connections", "live_values"]),
-    ("Discover", ["scan_results", "network", "modbus_test", "opcua_test", "project_files"]),
+    ("Discover", ["scan_results", "network", "modbus_test", "opcua_test", "project_files", "log_lab"]),
     ("Commission", ["workflow", "guided", "commission", "nodered", "lab", "evidence", "oee", "output", "crosswalk"]),
     ("System", ["settings"]),
 ]
 
 # Sidebar entries that hold several screens: one button, the screens side by side on a row above the page.
 MENU_GROUPS = (
+    ("Files and logs", ("project_files", "log_lab")),
     ("Commission machine", ("commission", "nodered", "evidence", "workflow")),
     ("Site visit", ("guided",)),
     ("Test lab", ("lab",)),
@@ -146,6 +147,20 @@ SCREENS = {
         "watch": ["Every signal is a suggestion: prove it against the machine.", "Printed text is read well; handwriting is not, and a small device number can be misread: compare with the drawing.",
                   "Password-protected program blocks are never opened."],
         "skip": "Skip it if you already have a proved tag list.",
+    },
+    "log_lab": {
+        "title": "Log lab",
+        "summary": "Draws gateway logs, CSV logs or live values so you can look closely at what happened and when.",
+        "use_when": "To find out why a count, a tap or a stop was wrong, or to see how signals behave before you write logic.",
+        "needs": ["A gateway JSON or a CSV with a time column, or a connection that is being read."],
+        "steps": ["Press Open logs (several days at once is fine). Auto draw picks the liveliest signals; pick others in the list, Ctrl for several.",
+                  "Move over the chart to read every signal at that moment. Turn the wheel or drag a box to zoom; Back undoes it. Drag the small strip below to move.",
+                  "Click one moment, then a second one: the time between them and every change is shown.", "Right-click to mark a moment. Save marks writes them with the values to a CSV.",
+                  "Scatter draws two signals against each other. Drag a box over dots to see those moments on the chart; click a dot to go there.",
+                  "Use live values collects what the running connections read, until you press Stop live."],
+        "watch": ["A gap in the line means no reading: nothing is filled in.", "Zoomed out, each pixel keeps its highest and lowest value, so a short spike stays visible.",
+                  "A date such as 03/04 is read as day first. Times without a zone are taken as this laptop's time."],
+        "skip": "Skip it if you have no logs yet.",
     },
     "commission": {
         "title": "Commissioning",

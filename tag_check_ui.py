@@ -31,7 +31,7 @@ class TagCheckView(ttk.Frame):
         self.msg = ttk.Label(top, text="", wraplength=520, justify="left")
         self.msg.pack(side="left", padx=8)
 
-        ttk.Label(self, text="Only your HMI readings verify a tag. An AI note is advice: it never changes a tag.",
+        ttk.Label(self, text="Only your HMI readings verify a tag. An AI note is advice.",
                   foreground=themes.colour("muted")).pack(anchor="w", padx=14)
         bar = ttk.Frame(self)
         bar.pack(side="bottom", fill="x", padx=14, pady=8)

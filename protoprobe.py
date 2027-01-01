@@ -82,6 +82,7 @@ from modbus_screen import ModbusTestScreen
 from opcua_screen import OpcUaScreen, cert_folder
 from project_files_screen import ProjectFilesScreen
 from console_screen import ConsoleScreen
+from log_lab_screen import LogLabScreen
 import ask
 import console
 import plc_guide_ui
@@ -118,6 +119,7 @@ NAV_ITEMS = [
     ("output", "Publish from this laptop"),
     ("crosswalk", "Resolve crosswalk"),
     ("project_files", "Project files"),
+    ("log_lab", "Log lab"),
     ("network", "Network tools"),
     ("modbus_test", "Modbus test"),
     ("opcua_test", "OPC UA test"),
@@ -1300,7 +1302,7 @@ class OEEScreen(ttk.Frame):
         self.result_label = ttk.Label(result_frame, text="", font=(ui_style.FONT, 12))
         self.result_label.pack(side="left", padx=16)
 
-        session_frame = ttk.LabelFrame(self, text="Live session (from the standard mapping above, tracked since Start All / last reset)")
+        session_frame = ttk.LabelFrame(self, text="Live session (since the last reset)")
         session_frame.pack(fill="x", padx=20, pady=(10, 20))
         self.session_labels = {}
         grid = ttk.Frame(session_frame)
@@ -1479,7 +1481,7 @@ class ConnectionsScreen(ttk.Frame):
         self.start_btn.pack(side="left", padx=(0, 4))
         self.stop_btn = ttk.Button(ctrl, text="Stop All", command=self.stop_all, state="disabled")
         self.stop_btn.pack(side="left", padx=4)
-        ttk.Label(ctrl, text="Reads the tags of every connection. Nothing is written to a PLC.", foreground=themes.colour("muted")).pack(side="left", padx=8)
+        ttk.Label(ctrl, text="Reads the tags of every connection.", foreground=themes.colour("muted")).pack(side="left", padx=8)
         self.detail = ttk.Label(self, text="", justify="left", wraplength=900)
         self.detail.pack(side="bottom", fill="x", padx=20, pady=(0, 4))
         self.detail.bind("<Configure>", lambda e: self.detail.configure(wraplength=max(300, e.width - 10)))
@@ -1629,7 +1631,7 @@ class ConnectionsScreen(ttk.Frame):
             for c, width in enumerate(s7_address.WIDTHS, start=1):
                 ttk.Radiobutton(grid, text=labels[area][c - 1], style="Toolbutton", width=9, variable=choice, value=f"{area}|{width}",
                                 state="normal" if s7_address.readable(width) else "disabled").grid(row=r, column=c, padx=3, pady=2)
-        ttk.Label(box, text="Byte values (IB, MB, DBB) are greyed out: ProtoProbe cannot read single bytes yet.", foreground=themes.colour("muted")).pack(
+        ttk.Label(box, text="Grey byte values (IB, MB, DBB) cannot be read yet.", foreground=themes.colour("muted")).pack(
             anchor="w", padx=10)
 
         ttk.Label(box, text="2. Enter the address", font=(ui_style.FONT, 10, "bold")).pack(anchor="w", padx=10, pady=(12, 2))
@@ -2112,7 +2114,7 @@ class ConnectionsScreen(ttk.Frame):
         win.title(f"Import tags -- {conn.name}")
         win.geometry("1000x560")
         ttk.Label(win, wraplength=960, foreground=themes.colour("muted"), justify="left",
-                  text="Each row is a guess: confirm it on the machine. For scans, drawings and programs use Project files.").pack(anchor="w", padx=12, pady=(10, 4))
+                  text="Each row is a guess: confirm it on the machine. For scans, use Project files.").pack(anchor="w", padx=12, pady=(10, 4))
         msg = ttk.Label(win, text=res["error"] or f"{len(res['candidates'])} candidate(s) in {os.path.basename(path)}",
                         foreground=themes.colour("fail") if res["error"] else themes.colour("muted"))
         msg.pack(anchor="w", padx=12)
@@ -2191,8 +2193,8 @@ class ConnectionsScreen(ttk.Frame):
         erow.pack(fill="x", padx=8)
         engine = tk.StringVar(value="own")
         ttk.Label(erow, text="Capture with:").pack(side="left")
-        ttk.Radiobutton(erow, text="ProtoProbe (needs administrator, IPv4, MC / S7 / Modbus verdicts)", variable=engine, value="own").pack(side="left", padx=6)
-        ttk.Radiobutton(erow, text="Wireshark's engine (needs Wireshark installed: every protocol, then our verdict)", variable=engine, value="tshark").pack(side="left", padx=6)
+        ttk.Radiobutton(erow, text="ProtoProbe (administrator; MC, S7, Modbus)", variable=engine, value="own").pack(side="left", padx=6)
+        ttk.Radiobutton(erow, text="Wireshark's engine (all protocols; needs Wireshark)", variable=engine, value="tshark").pack(side="left", padx=6)
         if ip:                                                    # choose the adapter that is on the PLC's network, like Wireshark's busy interface
             for i, a in enumerate(adapters):
                 if netcheck.same_network(a["ip"], ip, a["mask"]):
@@ -2203,7 +2205,7 @@ class ConnectionsScreen(ttk.Frame):
             lst.selection_set(str(pref))
         frow = ttk.Frame(win)
         frow.pack(fill="x", padx=8)
-        ttk.Label(frow, text="Show only (words, for example S7, 10.0.0.31, port 502, reset, error):").pack(side="left")
+        ttk.Label(frow, text="Show only (for example S7, port 502, error):").pack(side="left")
         filt = tk.StringVar()
         ttk.Entry(frow, textvariable=filt, width=28).pack(side="left", padx=6)
         packets_box = tk.Text(win, wrap="none", font=("Consolas", 9), height=14)
@@ -2471,7 +2473,7 @@ class ConnectionsScreen(ttk.Frame):
 
         row = ttk.Frame(win)
         row.pack(fill="x", padx=8, pady=(0, 4))
-        ttk.Label(row, text="Decode As (optional, for a PLC on a non-standard port), for example tcp.port==5006,mbtcp:").pack(side="left")
+        ttk.Label(row, text="Decode As (optional), for example tcp.port==5006,mbtcp:").pack(side="left")
         decode_var = tk.StringVar()
         ttk.Entry(row, textvariable=decode_var, width=24).pack(side="left", padx=6)
         row = ttk.Frame(win)
@@ -2501,7 +2503,7 @@ class ConnectionsScreen(ttk.Frame):
         win = tk.Toplevel(self)
         win.title("Connection states" + (f" -- {conn.name} ({ip})" if ip else ""))
         win.geometry("900x560")
-        ttk.Label(win, text="ESTABLISHED: a healthy link. SYN_SENT that stays: the PLC does not answer. UDP links are not listed.", wraplength=860,
+        ttk.Label(win, text="ESTABLISHED: healthy.   SYN_SENT that stays: the PLC does not answer.", wraplength=860,
                   foreground=themes.colour("muted")).pack(anchor="w", padx=8, pady=(8, 2))
         top = ttk.Frame(win)
         top.pack(fill="x", padx=8)
@@ -2741,7 +2743,7 @@ class ConnectionsScreen(ttk.Frame):
 
         ttk.Label(
             win,
-            text="Runs in the background; see Scan results. Reads as int16: fix the type after adding a tag.",
+            text="See Scan results. Reads as int16: fix the type after adding a tag.",
             wraplength=600, foreground=themes.colour("muted"), justify="left",
         ).pack(anchor="w", padx=10, pady=(10, 10))
 
@@ -2807,7 +2809,7 @@ class ConnectionsScreen(ttk.Frame):
 
         if conn.protocol == "s7comm":
             ttk.Label(
-                single_frame, text="I, Q, M rows show bits that are on or changed. DB number is used only for area DB.",
+                single_frame, text="I, Q, M rows show bits. DB number is only for area DB.",
                 wraplength=600, foreground=themes.colour("muted"), justify="left",
             ).pack(anchor="w", padx=8, pady=(0, 4))
 
@@ -2950,7 +2952,7 @@ class ConnectionsScreen(ttk.Frame):
                 ttk.Checkbutton(code_row, text=area, variable=v).pack(side="left", padx=6)
                 checkbox_vars[area] = v
             ttk.Label(
-                full_frame, text="Finds the DBs first. A DB with optimized block access cannot be read. I and Q rows show bits.",
+                full_frame, text="Finds the DBs first. An optimized DB cannot be read.",
                 wraplength=600, foreground=themes.colour("muted"), justify="left",
             ).pack(anchor="w", padx=8, pady=(2, 0))
             max_row = ttk.Frame(full_frame)
@@ -3573,7 +3575,7 @@ class LiveValuesScreen(ttk.Frame):
                 ttk.Combobox(frame, textvariable=vars_[key], values=options, state="readonly", width=18).pack(side="left")
             else:
                 ttk.Entry(frame, textvariable=vars_[key], width=20).pack(side="left")
-        ttk.Label(win, text="The value shown is: raw value x scale + offset. A 32-bit type reads 4 bytes from the same address.",
+        ttk.Label(win, text="Shown value = raw x scale + offset. 32-bit types read 4 bytes.",
                   foreground=themes.colour("muted"), wraplength=390, justify="left").pack(anchor="w", padx=10, pady=(8, 0))
 
         def save():
@@ -3665,20 +3667,21 @@ class OutputScreen(ttk.Frame):
         self._build()
 
     def _build(self):
-        canvas = tk.Canvas(self, borderwidth=0, highlightthickness=0)
+        canvas = tk.Canvas(self, borderwidth=0, highlightthickness=0, background=themes.colour("bg"))
         scroll_frame = ttk.Frame(canvas)
         vsb = ttk.Scrollbar(self, orient="vertical", command=canvas.yview)
         canvas.configure(yscrollcommand=vsb.set)
         vsb.pack(side="right", fill="y")
         canvas.pack(side="left", fill="both", expand=True)
-        canvas.create_window((0, 0), window=scroll_frame, anchor="nw")
+        inner = canvas.create_window((0, 0), window=scroll_frame, anchor="nw")
+        canvas.bind("<Configure>", lambda e: (canvas.itemconfigure(inner, width=e.width), canvas.configure(background=themes.colour("bg"))))
         scroll_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
         scrollwheel.attach(canvas)
 
         root = scroll_frame
-        ttk.Label(root, text="Output", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 12))
+        ttk.Label(root, text="Publish from this laptop", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 12))
 
-        tmpl_frame = ttk.LabelFrame(root, text="JSON output template")
+        tmpl_frame = ttk.LabelFrame(root, text="Message (JSON)")
         tmpl_frame.pack(fill="x", padx=20, pady=6)
 
         row1 = ttk.Frame(tmpl_frame)
@@ -3688,17 +3691,17 @@ class OutputScreen(ttk.Frame):
         self.device_id_entry.insert(0, "AG221-Edge-01")
         self.device_id_entry.pack(side="left", padx=4)
 
-        ttk.Label(row1, text="Merge/send interval (s)").pack(side="left", padx=(12, 0))
+        ttk.Label(row1, text="Send every (s)").pack(side="left", padx=(12, 0))
         self.merge_interval_entry = ttk.Entry(row1, width=8)
         self.merge_interval_entry.insert(0, "5")
         self.merge_interval_entry.pack(side="left", padx=4)
 
         self.group_by_conn = tk.BooleanVar(value=False)
-        ttk.Checkbutton(row1, text="Group metrics by connection name", variable=self.group_by_conn).pack(side="left", padx=12)
+        ttk.Checkbutton(row1, text="Group by connection", variable=self.group_by_conn).pack(side="left", padx=12)
 
         ttk.Label(
             tmpl_frame,
-            text="Placeholders are filled in when sending: __DEPLOYMENT_ID__, __GATEWAY_ID__, __MACHINE_ID__, __DEVICE_ID__, __TIMESTAMP__, __METRICS__ (the ticked tags).",
+            text="Filled in when sending: every __NAME__ below. __METRICS__ = the ticked tags.",
             wraplength=1000, foreground=themes.colour("muted"), justify="left",
         ).pack(anchor="w", padx=4, pady=(4, 0))
 
@@ -3709,51 +3712,51 @@ class OutputScreen(ttk.Frame):
 
         btns = ttk.Frame(tmpl_frame)
         btns.pack(anchor="w", padx=4, pady=(0, 6))
-        ttk.Button(btns, text="Preview JSON Now", command=self.preview_json_now).pack(side="left")
-        ttk.Button(btns, text="Use the commissioning layout", command=self.use_commissioning_layout).pack(side="left", padx=6)
+        ttk.Button(btns, text="Preview", command=self.preview_json_now).pack(side="left")
+        ttk.Button(btns, text="Standard layout", command=self.use_commissioning_layout).pack(side="left", padx=6)
 
-        est_frame = ttk.LabelFrame(root, text="Data estimate (how much mobile data this output will use)")
+        est_frame = ttk.LabelFrame(root, text="Mobile data estimate")
         est_frame.pack(fill="x", padx=20, pady=6)
         erow = ttk.Frame(est_frame)
         erow.pack(fill="x", padx=4, pady=2)
         self.est_vpn = tk.BooleanVar(value=True)
-        ttk.Checkbutton(erow, text="Count the VPN tunnel overhead", variable=self.est_vpn).pack(side="left", padx=(0, 12))
-        self.est_reconnects = self._labeled_entry(erow, "Reconnects per day", "0")
+        ttk.Checkbutton(erow, text="Include the VPN", variable=self.est_vpn).pack(side="left", padx=(0, 12))
+        self.est_reconnects = self._labeled_entry(erow, "Reconnects a day", "0")
         self.est_reconnects.configure(width=5)
-        self.est_margin = self._labeled_entry(erow, "Safety margin %", "10")
+        self.est_margin = self._labeled_entry(erow, "Margin %", "10")
         self.est_margin.configure(width=5)
-        self.est_days = self._labeled_entry(erow, "Days in the month", "30")
+        self.est_days = self._labeled_entry(erow, "Days", "30")
         self.est_days.configure(width=5)
-        ttk.Label(est_frame, text="An estimate, about plus or minus 20%. The dashboard's Data usage page shows the real use.", foreground=themes.colour("muted"), wraplength=1000, justify="left").pack(anchor="w", padx=4)
+        ttk.Label(est_frame, text="An estimate, plus or minus 20%.", foreground=themes.colour("muted"), wraplength=1000, justify="left").pack(anchor="w", padx=4)
         ebtns = ttk.Frame(est_frame)
         ebtns.pack(anchor="w", padx=4, pady=4)
-        ttk.Button(ebtns, text="Estimate data use", command=self.estimate_data_use).pack(side="left")
-        ttk.Button(ebtns, text="Copy MB per month", command=lambda: self.copy_estimate("mb")).pack(side="left", padx=6)
+        ttk.Button(ebtns, text="Estimate", command=self.estimate_data_use).pack(side="left")
+        ttk.Button(ebtns, text="Copy MB", command=lambda: self.copy_estimate("mb")).pack(side="left", padx=6)
         ttk.Button(ebtns, text="Copy report", command=lambda: self.copy_estimate("report")).pack(side="left")
         self.last_estimate = None
-        self.est_text = tk.Text(est_frame, height=14, font=("Consolas", 9))
+        self.est_text = tk.Text(est_frame, height=8, font=("Consolas", 9))
         self.app.dark_aware_texts.append(self.est_text)
         self.est_text.pack(fill="x", padx=4, pady=4)
 
-        mqtt_frame = ttk.LabelFrame(root, text="MQTT / Cloud publish (TLS + mTLS + AWS IoT Core compatible)")
+        mqtt_frame = ttk.LabelFrame(root, text="MQTT")
         mqtt_frame.pack(fill="x", padx=20, pady=6)
 
         mrow1 = ttk.Frame(mqtt_frame)
         mrow1.pack(fill="x", padx=4, pady=2)
-        self.mqtt_host = self._labeled_entry(mrow1, "Broker Host", "")
+        self.mqtt_host = self._labeled_entry(mrow1, "Broker", "")
         self.mqtt_port = self._labeled_entry(mrow1, "Port", "8883")
         self.mqtt_topic = self._labeled_entry(mrow1, "Topic", "iiot/AG221-Edge-01/telemetry")
 
         mrow2 = ttk.Frame(mqtt_frame)
         mrow2.pack(fill="x", padx=4, pady=2)
-        self.mqtt_username = self._labeled_entry(mrow2, "Username (optional)", "")
+        self.mqtt_username = self._labeled_entry(mrow2, "User (optional)", "")
         self.mqtt_password = self._labeled_entry(mrow2, "Password (optional)", "", show="*")
         self.mqtt_use_tls = tk.BooleanVar(value=True)
         ttk.Checkbutton(mrow2, text="Use TLS", variable=self.mqtt_use_tls).pack(side="left", padx=12)
 
         mrow3 = ttk.Frame(mqtt_frame)
         mrow3.pack(fill="x", padx=4, pady=2)
-        ttk.Label(mrow3, text="Client ID (empty = a random one)").pack(side="left")
+        ttk.Label(mrow3, text="Client ID (empty = random)").pack(side="left")
         self.mqtt_client_id = ttk.Entry(mrow3, width=22)
         self.mqtt_client_id.pack(side="left", padx=(4, 12))
         ttk.Label(mrow3, text="QoS").pack(side="left")
@@ -3778,14 +3781,14 @@ class OutputScreen(ttk.Frame):
         self.mqtt_tls.current(0)
         self.mqtt_tls.pack(side="left", padx=(4, 12))
         self.mqtt_verify = tk.BooleanVar(value=True)
-        ttk.Checkbutton(mqtt_frame, text="Verify the broker's certificate (recommended)", variable=self.mqtt_verify).pack(anchor="w", padx=8)
+        ttk.Checkbutton(mqtt_frame, text="Check the broker's certificate", variable=self.mqtt_verify).pack(anchor="w", padx=8)
 
-        ttk.Label(mqtt_frame, text="TLS 1.0 / 1.1 are insecure. Switch the certificate check off only for a test broker.", foreground=themes.colour("muted"), wraplength=1000, justify="left").pack(anchor="w", padx=4)
-        ttk.Label(mqtt_frame, text="CA cert (required for AWS IoT Core: AmazonRootCA1.pem)").pack(anchor="w", padx=4)
+        ttk.Label(mqtt_frame, text="Switch the check off only for a test broker.", foreground=themes.colour("muted"), wraplength=1000, justify="left").pack(anchor="w", padx=4)
+        ttk.Label(mqtt_frame, text="CA certificate").pack(anchor="w", padx=4)
         self.mqtt_ca_cert = self._file_picker_row(mqtt_frame)
-        ttk.Label(mqtt_frame, text="Client cert (mTLS device certificate)").pack(anchor="w", padx=4)
+        ttk.Label(mqtt_frame, text="Client certificate").pack(anchor="w", padx=4)
         self.mqtt_client_cert = self._file_picker_row(mqtt_frame)
-        ttk.Label(mqtt_frame, text="Client private key (mTLS device private key)").pack(anchor="w", padx=4)
+        ttk.Label(mqtt_frame, text="Client private key").pack(anchor="w", padx=4)
         self.mqtt_client_key = self._file_picker_row(mqtt_frame)
 
         mctrl = ttk.Frame(mqtt_frame)
@@ -3795,11 +3798,11 @@ class OutputScreen(ttk.Frame):
         self.mqtt_disconnect_btn = ttk.Button(mctrl, text="Disconnect", command=self.mqtt_disconnect, state="disabled")
         self.mqtt_disconnect_btn.pack(side="left", padx=4)
         self.mqtt_publish_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(mctrl, text="Actually publish each merge cycle", variable=self.mqtt_publish_var).pack(side="left", padx=12)
+        ttk.Checkbutton(mctrl, text="Publish", variable=self.mqtt_publish_var).pack(side="left", padx=12)
         self.mqtt_status_label = ttk.Label(mctrl, text="Status: not connected", foreground=themes.colour("muted"), wraplength=480, justify="right")
         self.mqtt_status_label.pack(side="right", padx=4)
 
-        log_frame = ttk.LabelFrame(root, text="JSON send log")
+        log_frame = ttk.LabelFrame(root, text="Sent messages")
         log_frame.pack(fill="both", expand=True, padx=20, pady=6)
         log_split = ttk.Frame(log_frame)
         log_split.pack(fill="both", expand=True)
@@ -4487,7 +4490,7 @@ class NetworkToolsScreen(ttk.Frame):
     def _build(self):
         ttk.Label(self, text="Network tools", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(12, 0))
         ttk.Label(
-            self, text="Find the devices on a network, then look at one device's ports. Nothing is written to any device.",
+            self, text="Find the devices, then look at one device's ports.",
             foreground=themes.colour("muted"), wraplength=900,
         ).pack(anchor="w", padx=20, pady=(0, 6))
         bar = ttk.LabelFrame(self, text="Troubleshoot a PLC connection")
@@ -4784,7 +4787,7 @@ class EvidenceScreen(ttk.Frame):
         self.alias_map = {}
         ttk.Label(self, text="Evidence for the AI review", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 2))
         ttk.Label(self, foreground=themes.colour("muted"), wraplength=1000, justify="left",
-                  text="Makes the file for the dashboard's AI review. Names, IPs, e-mails and IDs are removed. Read it, then save it: nothing is sent from here.").pack(anchor="w", padx=20)
+                  text="Makes the file for the dashboard's AI review, without names, IPs, e-mails and IDs. Read it before you save it.").pack(anchor="w", padx=20)
         top = ttk.Frame(self)
         top.pack(fill="x", padx=20, pady=8)
         self.missing_label = ttk.Label(top, text="", foreground=themes.colour("warn"), wraplength=640, justify="left")
@@ -4792,7 +4795,7 @@ class EvidenceScreen(ttk.Frame):
         ttk.Button(top, text="Open Commissioning questions", command=lambda: self.app.show_screen("commission")).pack(side="right")
         names = ttk.Frame(self)
         names.pack(fill="x", padx=20)
-        ttk.Label(names, text="Also remove these words (client, site, machine, people), separated by commas:").pack(side="left")
+        ttk.Label(names, text="Also remove these words (comma between them):").pack(side="left")
         self.extra_names = ttk.Entry(names, width=44)
         self.extra_names.pack(side="left", padx=6)
         self.include_raw = tk.BooleanVar(value=True)
@@ -4954,7 +4957,7 @@ class SettingsScreen(ttk.Frame):
 
         look = ttk.LabelFrame(self, text="Window and text")
         look.pack(fill="x", padx=20, pady=6)
-        ttk.Label(look, text="Window transparency (100% = solid; lower lets the desktop show through the whole window)", foreground=themes.colour("muted")).pack(anchor="w", padx=8, pady=(8, 2))
+        ttk.Label(look, text="Window transparency (100% = solid)", foreground=themes.colour("muted")).pack(anchor="w", padx=8, pady=(8, 2))
         row = ttk.Frame(look)
         row.pack(anchor="w", padx=8)
         self.opacity_var = tk.IntVar(value=int(round(getattr(self.app, "opacity", 1.0) * 100)))
@@ -4968,7 +4971,7 @@ class SettingsScreen(ttk.Frame):
         self.font_box = ttk.Combobox(look, state="readonly", width=30, textvariable=self.font_var, values=appearance.installed_fonts(self) or [ui_style.FONT])
         self.font_box.pack(anchor="w", padx=8)
         self.font_box.bind("<<ComboboxSelected>>", lambda e: self.app.set_font(self.font_var.get()))
-        ttk.Label(look, text="Some headings change after a restart. Keep transparency above 70% for reading.", foreground=themes.colour("muted"), wraplength=700, justify="left").pack(anchor="w", padx=8, pady=(6, 8))
+        ttk.Label(look, text="Some headings change after a restart.", foreground=themes.colour("muted"), wraplength=700, justify="left").pack(anchor="w", padx=8, pady=(6, 8))
 
         about_frame = ttk.LabelFrame(self, text="About")
         about_frame.pack(fill="x", padx=20, pady=6)
@@ -5284,9 +5287,6 @@ class App(tk.Tk):
         menubar.add_cascade(label="File", menu=file_menu)
         help_menu = tk.Menu(menubar, tearoff=0)
         help_menu.add_command(label="Take the tour", command=self.start_tour)
-        help_menu.add_command(label="Help for this screen\tF1", command=lambda: self.show_help(self.current_screen))
-        help_menu.add_command(label="Help topics\tCtrl+H", command=lambda: self.show_help())
-        help_menu.add_command(label="Troubleshooting", command=lambda: self.show_help("__troubleshooting__"))
         help_menu.add_command(label="Which PLC connects how...", command=self.show_plc_guide)
         help_menu.add_command(label="Gateway setup guide...", command=self.show_gateway_guide)
         help_menu.add_separator()
@@ -5517,6 +5517,7 @@ class App(tk.Tk):
             content, self, adapters=lambda: netcheck.named_adapters(hidden_kwargs=hidden_subprocess_kwargs()), add_tags=self.add_modbus_tags)
         self.screens["opcua_test"] = OpcUaScreen(content, self, cert_folder(os.path.dirname(workspace.default_path())), add_tags=self.add_opcua_tags)
         self.screens["project_files"] = ProjectFilesScreen(content, self)
+        self.screens["log_lab"] = LogLabScreen(content, self)
         self.screens["console"] = ConsoleScreen(content, self, self._console_host())
         self.screens["settings"] = SettingsScreen(content, self)
 
@@ -5987,6 +5988,7 @@ class App(tk.Tk):
                         conn.latest_values.update(values)
                         for tag_name in values:
                             conn.last_updated[tag_name] = ts
+                        self.screens["log_lab"].feed(name, [t["name"] for t in conn.tags], values)
                         self.update_oee_runtime()
                         live = dash = True
         except queue.Empty:

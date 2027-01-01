@@ -1,0 +1,227 @@
+"""Log lab: reading logs, gaps, the closest reading, drawing without losing a spike, zoom, points, marks, scatter, live. Made-up logs only."""
+import csv
+import gc
+import json
+import os
+import sys
+import tempfile
+import time
+import types
+import unittest
+
+HERE = os.path.dirname(__file__)
+sys.path[:0] = [os.path.join(HERE, ".."), os.path.join(HERE, "..", "edge-gateway"), HERE]
+import log_data as ld  # noqa: E402
+
+T0 = ld.moment("2026-01-05 10:00:00")
+
+
+def write(text, name="log.csv"):
+    path = os.path.join(tempfile.mkdtemp(), name)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    return path
+
+
+def stamp(s):
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(T0 + s))
+
+
+def signal(values, step=10, name="a"):
+    s = ld.Signal(name)
+    for i, v in enumerate(values):
+        (s.missing.append(T0 + i * step) if v is None else (s.t.append(T0 + i * step), s.v.append(v)))
+    return s.finish()
+
+
+class Reading(unittest.TestCase):
+    def load(self, *paths):
+        out = {}
+        self.notes = [ld.load(p, out) for p in paths]
+        return out
+
+    def test_time_forms(self):
+        for text in ("2026-01-05 10:00:00", "05-01-2026 10:00:00", "05/01/2026 10:00", "Jan 05, 2026, 10:00:00 AM", "05/01/2026, 10:00:00 AM", int(T0), str(int(T0 * 1000))):
+            self.assertEqual(ld.moment(text), T0, text)
+        for text in ("", "abc", "12", 1829345051000000, "2026-01-05", True, None):
+            self.assertIsNone(ld.moment(text), text)
+
+    def test_csv_groups_missing_cells_and_words(self):
+        s = self.load(write("machine,time,tk,kW,run\n" + "".join(f"{m},{stamp(i * 10)},{i},{'' if i == 2 else i + 5},{'true' if i else 'false'}\n" for i in range(5) for m in ("M1", "M2"))))
+        self.assertEqual(sorted(s), ["M1 kW", "M1 run", "M2 kW", "M2 run"])                # tk is a clock, not a signal
+        self.assertEqual(s["M1 kW"].v, [5, 6, 8, 9])
+        self.assertEqual(s["M1 kW"].gaps, {2})
+        self.assertEqual(s["M1 run"].v[:2], [0, 1])
+
+    def test_csv_without_a_heading_and_with_semicolons(self):
+        s = self.load(write("".join(f"{stamp(i)};{i};7.5\n" for i in range(4))))
+        self.assertEqual(s["column 2"].v, [0, 1, 2, 3])
+
+    def test_gateway_json_uses_timestamp_and_never_ttl(self):
+        rows = [{"ttl": int(T0) + 9_000_000, "gateway_id": "g", "data": {"kW": i, "state": "x"}, "timestamp": time.strftime("%b %d, %Y, %I:%M:%S %p", time.localtime(T0 + i))} for i in range(3)]
+        s = self.load(write(json.dumps(rows), "a.json"))
+        self.assertEqual((list(s), s["kW"].t[0]), (["kW"], T0))
+        s = self.load(write("\n".join(json.dumps({"ts": int(T0) + i, "kW": i}) for i in range(3)), "a.jsonl"))
+        self.assertEqual(s["kW"].v, [0, 1, 2])
+
+    def test_the_same_day_twice_is_not_doubled_and_days_join_in_order(self):
+        one = write("time,a\n" + "".join(f"{stamp(i * 10)},{i}\n" for i in range(5)))
+        two = write("time,a\n" + "".join(f"{stamp(-50 + i * 10)},{9}\n" for i in range(5)))
+        s = self.load(one, one, two)["a"]
+        self.assertEqual(len(s.t), 10)
+        self.assertEqual(s.t, sorted(s.t))
+
+    def test_not_a_log_is_said(self):
+        for text, name in (("a,b\n1,2\n", "x.csv"), ('[{"id": "1", "type": "tab"}]', "flow.json"), ("", "e.csv"), ("{bad", "b.json")):
+            with self.assertRaises(ValueError, msg=name):
+                ld.load(write(text, name), {})
+
+
+class Signals(unittest.TestCase):
+    def test_nearest_knows_a_gap(self):
+        s = signal([1, 2, 3] + [None] * 20 + [4, 5])
+        self.assertEqual(s.nearest(T0 + 11), 1)
+        self.assertIsNone(s.nearest(T0 + 120))
+        self.assertIsNone(s.nearest(T0 - 500))
+
+    def test_a_spike_is_never_lost_and_a_gap_is_never_bridged(self):
+        values = [10.0] * 20000
+        values[12345] = 999.0
+        values[15000:15100] = [None] * 100
+        s = signal(values, 1)
+        lines = ld.columns(s, s.t[0], s.t[-1], 300)
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(max(v for l in lines for _t, v in l), 999.0)
+        self.assertLess(sum(map(len, lines)), 1400)
+        self.assertEqual(len(ld.columns(s, s.t[100], s.t[120], 300)[0]), 23)              # zoomed in: every reading
+
+    def test_auto_draw_skips_flat_and_copies(self):
+        wave = [(i % 20) * 1.0 for i in range(400)]
+        s = {"flat": signal([5] * 400), "wave": signal(wave), "copy": signal([2 * v for v in wave]), "count": signal(list(range(400)))}
+        got = ld.best(s)
+        self.assertNotIn("flat", got)
+        self.assertEqual(len({"wave", "copy"} & set(got)), 1)
+        self.assertIn(got[0], ("wave", "copy"))
+
+    def test_pairs_need_the_same_moment(self):
+        a, b = signal([1, 2, 3, 4]), signal([10, None, None, 40])
+        self.assertEqual([(x, y) for _t, x, y in ld.pairs(a, b, T0, T0 + 100)][0], (1, 10))
+        far = ld.Signal("far")
+        far.t, far.v = [T0 + 9999], [1.0]
+        self.assertEqual(ld.pairs(a, far.finish(), T0, T0 + 100), [])
+
+    def test_live_keeps_gaps(self):
+        s = ld.Signal("x")
+        for i, v in enumerate([1, 2, None, 3, 4]):
+            s.add_live(T0 + i, v)
+        s.add_live(T0 + 100, 5)
+        self.assertEqual((s.v, s.gaps), ([1, 2, 3, 4, 5], {2, 4}))
+
+    def test_words(self):
+        self.assertEqual([ld.length(x) for x in (12, 200, 7500, 90000)], ["12 s", "3 min 20 s", "2 h 05 min", "1 d 1 h"])
+        marks, step = ld.ticks(T0, T0 + 3600)
+        self.assertEqual((step, marks[0]), (600, T0))
+
+
+class Screen(unittest.TestCase):
+    def setUp(self):
+        import tkinter as tk
+        import protoprobe as pp
+        self._saved_root = tk._default_root
+        tk._default_root = None
+        try:
+            self.app = pp.App()
+        except tk.TclError as exc:
+            tk._default_root = self._saved_root
+            self.skipTest(f"no display: {exc}")
+        self.app.geometry("1200x720")
+        self.app.show_screen("log_lab")
+        self.s = self.app.screens["log_lab"]
+        self.pump(lambda: self.s.chart.winfo_width() > 300)
+
+    def tearDown(self):
+        self.app.destroy()
+        gc.collect()
+        import tkinter
+        tkinter._default_root = self._saved_root
+
+    def pump(self, until, seconds=8):
+        end = time.time() + seconds
+        while time.time() < end and not until():
+            self.app.update()
+            time.sleep(0.02)
+        self.assertTrue(until())
+
+    def open(self):
+        self.path = write("time,kW,temp\n" + "".join(f"{stamp(i * 10)},{i % 30},{100 + i % 7}\n" for i in range(600)))
+        self.s.open([self.path])
+        self.pump(lambda: not self.s._busy)
+        self.app.update()
+
+    def event(self, x, y=100, delta=0):
+        return types.SimpleNamespace(x=x, y=y, delta=delta, x_root=0, y_root=0)
+
+    def test_open_hover_zoom_back_points_and_marks(self):
+        self.open()
+        c = self.s.chart
+        self.assertEqual({x.name for x in c.signals}, {"kW", "temp"})
+        whole = (c.start, c.end)
+        x = c.x_of(T0 + 3000)
+        c._hover(self.event(x))
+        texts = [c.itemcget(i, "text") for i in c.find_withtag("hover") if c.type(i) == "text"]
+        self.assertEqual(len(texts), 3)                                       # the time and one value per lane
+        self.assertIn(ld.show(c.reading(T0 + 3000)["kW"]), texts)
+        c._wheel(self.event(x, delta=120))
+        self.assertLess(c.end - c.start, whole[1] - whole[0])
+        self.assertAlmostEqual(c.t_of(x), T0 + 3000, delta=1)                # the moment under the mouse stays there
+        c._press(self.event(c.x_of(T0 + 2900)))
+        c._move(self.event(c.x_of(T0 + 3100)))
+        c._release(self.event(c.x_of(T0 + 3100)))
+        self.assertAlmostEqual(c.end - c.start, 200, delta=3)
+        c.back()
+        c.back()
+        self.assertEqual((c.start, c.end), whole)
+        for t in (T0 + 1000, T0 + 1200):
+            c._press(self.event(c.x_of(t)))
+            c._release(self.event(c.x_of(t)))
+        self.assertEqual(len(c.points), 2)
+        self.assertIn("3 min 20 s", self.s.info.cget("text"))
+        c.mark(T0 + 1000, "tap")
+        self.assertEqual(str(self.s.save_btn.cget("state")), "normal")
+        out = os.path.join(tempfile.mkdtemp(), "m.csv")
+        self.s.save_marks(out)
+        with open(out, encoding="utf-8", newline="") as f:
+            rows = list(csv.reader(f))
+        self.assertEqual(rows[1][:2], [stamp(1000), "tap"])
+        self.assertEqual(len(rows[1]), 4)
+
+    def test_scatter_choice_shows_on_the_chart(self):
+        self.open()
+        s = self.s
+        s.with_scatter.set(True)
+        s.toggle_scatter()
+        self.pump(lambda: s.scatter.winfo_width() > 100 and s.scatter.data and s.scatter.shown)
+        self.assertEqual(len(s.scatter.data), 600)
+        s.scatter._press(self.event(1, 1))
+        s.scatter._release(self.event(s.scatter.winfo_width(), s.scatter.winfo_height()))
+        self.assertEqual(len(s.chart.chosen), 600)
+        p = s.scatter.shown[10]
+        s.scatter._press(self.event(p[0], p[1]))
+        s.scatter._release(self.event(p[0], p[1]))
+        self.assertLessEqual(s.chart.end - s.chart.start, 601)
+
+    def test_live_values_arrive_and_a_bad_file_is_said(self):
+        s = self.s
+        s.toggle_live()
+        for i in range(5):
+            s.feed("press", ["Speed", "Count"], {"Speed": i}, T0 + i)
+        self.pump(lambda: bool(s.chart.signals))
+        self.assertEqual([x.name for x in s.chart.signals], ["press Speed"])     # Count never gave a value: no line for it
+        s.open([write("a,b\n1,2\n")])
+        self.pump(lambda: not s._busy)
+        self.assertFalse(s.live)
+        self.assertIn("not read", s.status.cget("text"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -28,7 +28,7 @@ class NodeRedScreen(ttk.Frame):
     def _build(self):
         ttk.Label(self, text="Node-RED flow", font=("Segoe UI", 16)).pack(anchor="w", padx=20, pady=(16, 2))
         ttk.Label(self, foreground=themes.colour("muted"), wraplength=1000, justify="left",
-                  text="Makes the Node-RED import file from a proved Modbus TCP connection. Needs the VPN. You paste it into the gateway yourself.").pack(anchor="w", padx=20)
+                  text="Makes the gateway's import file from a Modbus TCP connection. Needs the VPN.").pack(anchor="w", padx=20)
         top = ttk.Frame(self)
         top.pack(fill="x", padx=20, pady=8)
         ttk.Label(top, text="Connection:").pack(side="left")
@@ -82,7 +82,7 @@ class NodeRedScreen(ttk.Frame):
         self.lab_btn = ttk.Button(btns, text="Copy lab flow (this laptop only)", command=self.copy_lab_flow, state="disabled")
         self.lab_btn.pack(side="left")
         ttk.Label(btns, foreground=themes.colour("muted"),
-                  text="Gateway: menu > Import > paste. Then set the broker and a unique client ID. Try a TEST gateway first.").pack(side="left", padx=10)
+                  text="Gateway: Import > paste, set the broker and a unique client ID. Try a TEST gateway first.").pack(side="left", padx=10)
 
     # ---- data --------------------------------------------------------------------------------------------------------------
     def _saved_address(self):

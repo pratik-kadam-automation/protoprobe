@@ -202,7 +202,7 @@ class GuidedScreen(ttk.Frame):
     def _clock_widget(self, body):
         lab = ttk.Label(body, text="", font=("Consolas", 28, "bold"))
         lab.pack(anchor="w", pady=(8, 0))
-        ttk.Label(body, text="Put this clock in the first photo of each batch, so photo times can be matched to the PLC data.", foreground=themes.colour("muted")).pack(anchor="w")
+        ttk.Label(body, text="Photograph this clock first: it matches photo times to PLC data.", foreground=themes.colour("muted")).pack(anchor="w")
         self._clock_labels.append(lab)
 
     def _events_widget(self, body):
@@ -441,7 +441,7 @@ class GuidedScreen(ttk.Frame):
         self.phone_label = ttk.Label(row, text="", foreground=themes.colour("muted"))
         self.phone_label.pack(side="left", padx=10)
         self.phone_detail = ttk.Frame(box)              # filled while the page runs: QR code, address, hints
-        autowrap(ttk.Label(box, text="Phone on the same Wi-Fi as this PC, or its hotspot. If Windows asks, allow Private networks. Files stay on this PC.",
+        autowrap(ttk.Label(box, text="Phone on the same Wi-Fi or its hotspot. If Windows asks, allow Private networks.",
                            foreground=themes.colour("muted"), justify="left"), box, 40).pack(anchor="w", pady=(4, 0))
 
     # ---- sending the visit to the dashboard's drop box (drop_client.py): off until the person sets a pass AND presses Start sending ----
@@ -536,13 +536,13 @@ class GuidedScreen(ttk.Frame):
         win = tk.Toplevel(self)
         win.title("Enrol this laptop")
         win.transient(self.winfo_toplevel())
-        ttk.Label(win, text="Enrolment key (paste the one long text from the dashboard, Visits > Laptops; shown as dots):").pack(anchor="w", padx=12, pady=(12, 2))
+        ttk.Label(win, text="Enrolment key (dashboard: Visits > Laptops)").pack(anchor="w", padx=12, pady=(12, 2))
         key = tk.StringVar()
         ttk.Entry(win, textvariable=key, width=60, show="*").pack(anchor="w", padx=12)
         ttk.Label(win, text="Only if the key has no address in it:", foreground=themes.colour("muted")).pack(anchor="w", padx=12, pady=(10, 2))
         addr = tk.StringVar(value=os.environ.get("PROTOPROBE_DROP", ""))
         ttk.Entry(win, textvariable=addr, width=60).pack(anchor="w", padx=12)
-        ttk.Label(win, text="Done once. After this, each visit folder is sent to the dashboard by itself.",
+        ttk.Label(win, text="Done once. Visits are then sent by themselves.",
                   foreground=themes.colour("muted"), justify="left", wraplength=440).pack(anchor="w", padx=12, pady=(8, 0))
         msg = ttk.Label(win, text="", foreground=themes.colour("warn"), wraplength=420, justify="left")
         msg.pack(anchor="w", padx=12, pady=(8, 0))
@@ -563,13 +563,13 @@ class GuidedScreen(ttk.Frame):
         win = tk.Toplevel(self)
         win.title("Visit key")
         win.transient(self.winfo_toplevel())
-        ttk.Label(win, text="Visit key (paste the one long text from the dashboard; it is kept only in your profile):").pack(anchor="w", padx=12, pady=(12, 2))
+        ttk.Label(win, text="Visit key (from the dashboard)").pack(anchor="w", padx=12, pady=(12, 2))
         tok = tk.StringVar()
         ttk.Entry(win, textvariable=tok, width=60, show="*").pack(anchor="w", padx=12)
         ttk.Label(win, text="Only if you were given an address and a separate pass:", foreground=themes.colour("muted")).pack(anchor="w", padx=12, pady=(10, 2))
         addr = tk.StringVar(value=(self.drop.store.load()["url"] if self.drop else "") or os.environ.get("PROTOPROBE_DROP", ""))
         ttk.Entry(win, textvariable=addr, width=60).pack(anchor="w", padx=12)
-        ttk.Label(win, text="After this, the visit is sent by itself. Everything is saved on this PC first, so the key can wait.", foreground=themes.colour("muted"), justify="left", wraplength=440).pack(anchor="w", padx=12, pady=(8, 0))
+        ttk.Label(win, text="Everything is saved on this PC first, so the key can wait.", foreground=themes.colour("muted"), justify="left", wraplength=440).pack(anchor="w", padx=12, pady=(8, 0))
         msg = ttk.Label(win, text="", foreground=themes.colour("warn"), wraplength=420, justify="left")
         msg.pack(anchor="w", padx=12, pady=(8, 0))
 
@@ -720,7 +720,7 @@ class GuidedScreen(ttk.Frame):
         e.insert(0, url)
         e.configure(state="readonly")
         e.pack(anchor="w", pady=4)
-        autowrap(ttk.Label(side, text="This link is the phone's pass: do not share it. The phone sends by itself, even away from this PC.", foreground=themes.colour("muted"), justify="left"), side, 30).pack(anchor="w")
+        autowrap(ttk.Label(side, text="Do not share this link. The phone sends by itself.", foreground=themes.colour("muted"), justify="left"), side, 30).pack(anchor="w")
         return win
 
     def phone_toggle(self):

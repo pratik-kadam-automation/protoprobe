@@ -412,7 +412,7 @@ class CommissioningScreen(ttk.Frame):
         entry = ttk.Entry(row, textvariable=self.send_every, width=6)
         entry.pack(side="left", padx=(4, 12))
         entry.bind("<KeyRelease>", lambda _e: self._show_message())
-        ttk.Label(row, text="Key = machine prefix (step 1) + tag name. Double-click a tag on step 3's review to rename it.",
+        ttk.Label(row, text="Key = machine prefix + tag name. Rename a tag on step 3.",
                   foreground=themes.colour("muted")).pack(side="left")
         bar = ttk.Frame(self.t_c)
         bar.pack(side="bottom", fill="x", padx=14, pady=8)
@@ -1077,7 +1077,7 @@ class CommissioningScreen(ttk.Frame):
 
     def _build_review(self):
         ttk.Label(self.t_v, wraplength=980, foreground=themes.colour("muted"), justify="left",
-                  text="confirmed: two readings, 30 s apart, matched the HMI.  probable: fits, not proved.  unverified: not applied on the dashboard.  Double-click a name to rename it.").pack(anchor="w", padx=14, pady=(10, 4))
+                  text="confirmed: matched the HMI twice.   probable: fits, not proved.   unverified: not used.   Double-click a name to rename.").pack(anchor="w", padx=14, pady=(10, 4))
         cols = ("name", "address", "type", "scale", "role", "unit", "conf", "evidence")
         self.tree = ttk.Treeview(self.t_v, columns=cols, show="headings", height=14)
         for c, w in (("name", 170), ("address", 120), ("type", 110), ("scale", 60), ("role", 90), ("unit", 60), ("conf", 90), ("evidence", 300)):

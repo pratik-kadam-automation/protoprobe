@@ -1,56 +1,207 @@
-"""ask.py -- answers a typed question from ProtoProbe's own help: the screens, the troubleshooting list, the PLC guide and the commands. No AI and no network: it finds the right
-help text by its words, and says so when it finds nothing."""
+"""ask.py -- answers a typed question from written answers (TOPICS below), the PLC guide and the troubleshooting list. No AI, no network.
+
+A wrong answer is worse than none: a question is answered only when its own key words name a topic; otherwise the topics are listed. Typing mistakes are allowed for."""
+import difflib
 import re
 
-import console
 import help_content
 import plc_guide
+import quick_calc
 
-SMALL = set("a an and any are as at be can do does for from get have how i if in into is it me my no not of on or our please should show so some tell that the then there this to use want what "
-            "when where which who why will with you your protoprobe need we make about".split())
-SAME = {"wifi": "network", "excel": "csv", "error": "fail", "failed": "fail", "failing": "fail", "disconnected": "timeout", "answering": "answer", "answers": "answer", "reading": "read", "reads": "read",
-        "values": "value", "tags": "tag", "drawings": "drawing", "pictures": "picture", "photos": "photo", "scans": "scan", "connecting": "connect", "connected": "connect", "connection": "connect",
-        "connections": "connect", "reports": "report", "problems": "problem", "issue": "problem", "bug": "problem", "ports": "port", "addresses": "address", "plcs": "plc"}
+# (title, key words: the ones that name the topic / the ones that support it, answer lines, screen)
+TOPICS = (
+    ("Connect a PLC", "connect connection add link setup plc", "start begin new first controller machine",
+     ["1. Cable: laptop and PLC on the same switch, link light on.", "2. Laptop IP: first three numbers like the PLC's, the last one different. Mask 255.255.255.0.",
+      "3. Connections > Add: choose the PLC type and type its IP. Press Test connection.", "4. Read a Value on one address you can compare with the HMI.",
+      "Type the PLC name for its own settings, for example: S7-1200, FX5U, Q series."], "connections"),
+    ("PUT/GET on a Siemens PLC", "put get putget", "siemens s7 1200 1500 tia access permit permission enable allow where",
+     ["It is in TIA Portal, in the PLC's own project. ProtoProbe cannot switch it on.", "1. Device configuration > click the CPU > Properties.", "2. Protection & Security > Connection mechanisms.",
+      "3. Tick 'Permit access with PUT/GET communication from remote partner'.", "4. Compile and download the hardware configuration. This can stop the machine: the machine owner decides."], "connections"),
+    ("Optimized block access", "optimized optimised optimize", "block db data access siemens s7 tia where off untick attribute find",
+     ["It is in TIA Portal, on each data block (DB). Only S7-1200 and S7-1500 have it.", "1. Project tree > Program blocks > right-click the DB > Properties.", "2. Attributes > untick 'Optimized block access'.",
+      "3. Compile and download the block. The values in it can go back to their start values: ask the machine owner first.", "With it ticked the DB cannot be read. I, Q and M still can."], "connections"),
+    ("Siemens does not connect", "siemens s7 tia simatic", "connect connection answer help fail why problem timeout not read plc port",
+     ["1. Ping the PLC: type  ping IP  here. No answer: cable, or the laptop is in another network.", "2. Port 102 must be open: Network tools > Ports.",
+      "3. Rack and slot: S7-1200 / 1500 = 0 and 1. S7-300 = 0 and 2. S7-400 as in its hardware configuration.", "4. It connects but nothing reads: PUT/GET is off, or the DB is optimized.",
+      "Ask: where is PUT/GET   or   where is optimized block"], "connections"),
+    ("Rack and slot", "rack slot", "siemens s7 number", ["S7-1200 and S7-1500: rack 0, slot 1.", "S7-300: rack 0, slot 2.", "S7-400: as in the hardware configuration."], "connections"),
+    ("Mitsubishi does not connect", "mitsubishi melsec slmp mc gx open settings", "connect connection answer help fail why problem port fx5u q series not",
+     ["FX5U, in GX Works3: Module Parameter > Ethernet Port > External Device Configuration > add SLMP Connection Module. Note TCP or UDP and the port.",
+      "Q series, in GX Works2: PLC Parameter > Built-in Ethernet Port Setting > Open Setting > MC Protocol. The port may be shown in hex: 1388 = 5000.",
+      "Both: binary code. Write to the PLC, then power it off and on (the machine owner decides).", "ProtoProbe must use the same port and the same TCP or UDP. To find them, type:  probe IP"], "connections"),
+    ("No answer from a PLC", "timeout offline unreachable answer ping refused", "connect connection fail plc why problem not help",
+     ["Check in this order:", "1. Link light on at both ends?", "2. Does it answer a ping? Type  ping IP", "3. Is the laptop in the same network? First three numbers the same.", "4. Is the port right and open? Network tools > Ports.",
+      "5. Is reading allowed in the PLC? Siemens: PUT/GET. Mitsubishi: Open settings.", "Another program may also be using the PLC's last free connection."], "network"),
+    ("I don't know the PLC's IP", "ip find unknown search scan", "address plc know which device network forgot where",
+     ["1. Network tools > Devices: choose your network adapter, press Scan.", "2. If nothing is found, the laptop is in another network: look at the PLC's label, its display, the HMI or the drawing for its IP.",
+      "3. Give the laptop an address in that network and scan again.", "Port 102 open = Siemens. Port 502 open = Modbus."], "network"),
+    ("Set the laptop's IP", "laptop pc adapter subnet mask static", "ip address set change my network windows",
+     ["Windows > Network settings > the Ethernet adapter > Edit IP: Manual, IPv4.", "IP: the PLC's first three numbers, and a last number nobody uses. Mask 255.255.255.0. Gateway empty.",
+      "Change it back to Automatic (DHCP) afterwards."], "network"),
+    ("Modbus over RS485", "modbus rtu rs485 serial com baud parity unit slave meter mfm", "connect read wire setting port energy how",
+     ["1. Wire A to A and B to B. Nothing read: swap them once.", "2. Speed, parity and station number must equal the device's own menu. Often 9600, 8, N, 1.",
+      "3. Modbus test > RTU > choose the COM port > Read once. Scan serial tries the usual settings.", "4. An answer 'illegal address' means the link works: only the register number is wrong."], "modbus_test"),
+    ("Wrong or strange number", "wrong strange float byte order huge big small", "scale value number read shows real 32 bit swapped not same hmi",
+     ["Compare with the HMI at the same moment.", "1. Ten or a hundred times too big: set a scale of 0.1 or 0.01 on the tag.", "2. A huge or tiny number: wrong type or word order. Try float32 and the other order (CDAB / ABCD).",
+      "3. Still wrong: the address may be one off. Find by value searches the right one."], "live_values"),
+    ("Read values", "read value live watch monitor", "how show see tag start polling",
+     ["Once: Connections > Read a Value.", "All the time: Live values > Start All.", "Typed here:  read NAME", "Into a file:  log NAME 600 5 file.csv"], "live_values"),
+    ("Find or add tags", "tag tags scan import", "find add list address excel csv label unknown how get",
+     ["From a list: Connections > Import tags (GX Works, TIA or Excel / CSV).", "From the PLC backup or drawings: Files and logs > Project files.",
+      "Nothing at all: Scan on the connection, change something on the machine, and see what moved."], "connections"),
+    ("Read drawings or a PLC program", "drawing drawings pdf picture scan ocr program project backup symbols", "read file where how signal tag logic",
+     ["Files and logs > Project files > Choose folder, pick the files, Read selected files.", "For scanned pages tick Read scans. Handwriting is not read, and a small number can be wrong: check it on the drawing."], "project_files"),
+    ("Write a value to the PLC", "write writing control force change", "value plc set can output",
+     ["ProtoProbe cannot write to a PLC. It only reads, on purpose.", "Changes are made in the PLC's own software by the machine owner."], ""),
+    ("Look at old logs", "log logs history chart graph zoom scatter csv json", "old raw open see draw gateway furnace analyse",
+     ["Files and logs > Log lab > Open logs.", "Hover reads the values, the wheel zooms, two clicks compare two moments.", "To make a log:  log NAME 600 5 file.csv"], "log_lab"),
+    ("Commission a machine", "commission commissioning prove hmi", "start machine new step how tag ai check",
+     ["Commission machine, five steps: questions, readings, review, message, deploy.", "A tag counts as confirmed only after two readings that match the HMI.", "Practice mode shows it all without a PLC."], "commission"),
+    ("Send to the gateway", "gateway m300 pusr deploy nodered red flow", "send set setup export import how node use",
+     ["1. Prove the tags first: Commission machine, steps 1 to 3.", "2. Step 5 Deploy: gateway screens only, or a Node-RED file.", "3. Help > Gateway setup guide shows each field of the M300."], "commission"),
+    ("MQTT", "mqtt broker topic publish subscribe mosquitto", "practice practise test send message connect connection watch see viewer open",
+     ["Practise here: Test lab > Start the broker, then MQTT check. Type  open test lab", "Watch any broker: Test lab > Open MQTT viewer.",
+      "Send PLC values from this laptop: Tools > Publish from this laptop: broker, port, topic. Type  open publish",
+      "A gateway sends by itself: its broker is set in its own Node-RED."], "lab"),
+    ("Dashboard or VPN", "dashboard vpn cloud upload server", "send connect not reach open visit",
+     ["The dashboard opens only with the VPN connected.", "Visit files are kept on this PC and sent later by themselves.", "Test the link: type  ping  and the dashboard's IP."], "guided"),
+    ("OPC UA", "opc ua opcua kepware wincc ignition aveva scada", "connect read certificate endpoint login server",
+     ["1. OPC UA test: type opc.tcp://IP:4840 and press Find endpoints.", "2. Choose the security, type a login if it asks, Connect.", "3. Refused: someone must trust ProtoProbe's certificate on that server."], "opcua_test"),
+    ("See the network traffic", "capture wireshark packet traffic", "network see what happen record",
+     ["1. Start ProtoProbe with Run as administrator.", "2. Connections > Capture traffic: Start, do the read, Stop.", "It says in words where the link stops. Report a problem can add those findings without addresses."], "connections"),
+    ("Which chart", "chart plot draw graph visual visualise trend", "which what best suggest suggestion make type show signal value count temperature power compare furnace",
+     ["Temperature, pressure, level, power: a line over time.", "Running / stopped, alarms: a step line under it, to see what caused a change.", "Part count, kWh: a step line that only goes up; a drop is a reset. Chart the difference per hour to see the speed.",
+      "Does one value follow another (kWh and temperature): Scatter.", "Before and after a moment: click two points; the change of every signal is shown.",
+      "Make it: Files and logs > Log lab > Open logs > Auto draw, or pick up to a few signals."], "log_lab"),
+    ("Scaling formula", "scale scaling formula multiplier offset 20ma ma analog 27648", "raw value convert calculate make engineering unit",
+     ["value = raw x multiplier + offset", "multiplier = (high - low) / (raw high - raw low).  offset = low - raw low x multiplier", "Siemens analog input: raw 0 to 27648 is the full range of the card.",
+      "Let me work it out, type for example:  0-27648 to 0-10 bar value 13824"], "connections"),
+    ("Power and energy formula", "power energy kw kwh kva ampere amp volt formula", "calculate three phase consumption average meter how",
+     ["Three phase: kW = 1.732 x V x A x power factor / 1000", "Energy of a period: kWh = last reading - first reading", "Average power: kW = kWh / hours", "Type the sum and I work it out:  1.732*415*20*0.8/1000"], ""),
+    ("Counter formula", "counter count reset rollover delta rate formula", "calculate per hour shift production part speed how",
+     ["Made in a period = last - first.", "After a reset (new is smaller than old): add the new value.", "16-bit counter that rolls over: add 65536 when it falls.", "Per hour = difference x 3600 / seconds between the readings."], "log_lab"),
+    ("Limits (sigma) formula", "sigma limit limits deviation average outlier anomaly formula", "alarm normal calculate control how",
+     ["Average = sum / number of readings.", "Normal range = average - 3 x standard deviation to average + 3 x standard deviation.", "Use readings from ONE running condition only: stops and start-ups make the range too wide.",
+      "A slow furnace curve is not one condition: compare with the same moment of earlier batches."], "log_lab"),
+    ("32-bit value from two registers", "word words register registers dint combine 32 formula", "two high low value calculate bit float",
+     ["value = high word x 65536 + low word. If it is wrong, swap the two words.", "Below zero (signed): subtract 4294967296 when the value is 2147483648 or more.", "A float cannot be made like this: choose float32 on the tag, then try the other order."], "modbus_test"),
+    ("OEE", "oee availability performance quality", "calculate formula tag need signal count how",
+     ["OEE = Availability x Performance x Quality", "Availability = run time / planned time. Performance = ideal cycle time x parts / run time. Quality = good parts / all parts.", "It needs three signals: running (yes / no), a part count, and if possible a reject count.", "Tools > OEE config: choose the tag for each, and the ideal cycle time."], "oee"),
+    ("Report a problem", "report bug support problem crash", "send help tell owner error how",
+     ["Press Report a problem, top right, and write what went wrong.", "With the VPN: Send. Without it: Save file, and send it by mail or chat.", "Names and addresses are hidden."], ""),
+    ("Practise without a PLC", "practice practise simulate simulation simulator demo lab", "without plc try learn test",
+     ["Test lab > Practice PLC > Start, then Add as connection.", "Commission machine also has a practice mode."], "lab"),
+)
+ANY_PLC = ["This maker is not in my list, so check its manual for one of these, in this order:", "1. OPC UA server (often port 4840): OPC UA test.", "2. Modbus TCP (port 502): Modbus test > TCP.", "3. Modbus RTU on RS485: Modbus test > RTU. You need station number, speed and parity.",
+           "None of them: a gateway or a module of the same maker that gives Modbus or OPC UA.", "You always need: the PLC's IP or port, and its address or register list.", "To see which ports are open: Network tools > Ports."]
+MAKERS = set("schneider modicon panasonic keyence beckhoff twincat wago codesys yokogawa honeywell fuji koyo unitronics weintek messung emerson ge fanuc hitachi toshiba bosch rexroth vipa eaton selec danfoss yaskawa "
+             "lenze triconex invt wecon xinje kinco haiwell idec parker festo br turck phoenix".split())
+SMALL = set("a an and any are as at be can do does for from hot how i if in into is it its me my of on or our please should so some tell that the then there this to use want what when which who will with you your "
+            "about after could gettng getting got never worked would we hello hi".split())
+SAME = {"connecting": "connect", "connected": "connect", "connects": "connect", "communicate": "connect", "communication": "connect", "values": "value", "tags": "tag", "plcs": "plc", "logs": "log",
+        "reading": "read", "reads": "read", "readings": "read", "don't": "not", "dont": "not", "doesn't": "not", "doesnt": "not", "cannot": "not", "cant": "not", "can't": "not", "no": "not",
+        "isn't": "not", "isnt": "not", "won't": "not", "wont": "not", "answers": "answer", "answering": "answer", "respond": "answer", "response": "answer", "issue": "problem", "error": "fail",
+        "failed": "fail", "blocks": "block", "ethernet": "network", "wifi": "network", "graphs": "graph", "charts": "chart"}
 
 
-def words(text):
+def words(text, known=()):
+    """The telling words of a text. known: the vocabulary a mistyped word is corrected to."""
+    text = re.sub(r"put\s*(/|and|&)?\s*get", "put get", text.lower())
+    text = re.sub(r"\b(s7)[\s-]*(\d{3,4})\b", r"s7 \2", text)
     out = []
-    for w in re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)*", text.lower()):
-        for part in {w, *w.split("-"), w.replace("-", "")}:
-            if part and part not in SMALL:
-                out.append(SAME.get(part, part))
+    for w in re.findall(r"[a-z0-9]+(?:['-][a-z0-9]+)*", text):
+        for p in [w] if "'" in w else w.split("-"):
+            p = SAME.get(p, p)
+            if p in SMALL:
+                continue
+            if known and p not in known and len(p) >= 5 and p.isalpha():
+                p = (difflib.get_close_matches(p, [k for k in known if len(k) >= 5], 1, 0.8) or [p])[0]
+            out.append(p)
     return out
 
 
-def _entries():
-    """(title, strong words, other words, answer lines, screen key or "")"""
-    for key, s in help_content.SCREENS.items():
-        body = [s["summary"]] + [f"  {i}. {t}" for i, t in enumerate(s["steps"], 1)]
-        yield s["title"], s["title"] + " " + s.get("use_when", ""), " ".join([s["summary"]] + list(s["steps"]) + list(s["watch"])), body, key
-    for title, causes, fixes in help_content.TROUBLESHOOTING:
-        yield title, title, " ".join(list(causes) + list(fixes)), ["Likely causes:"] + ["  - " + c for c in causes] + ["What to do:"] + ["  - " + f for f in fixes], ""
+# other words people use for a screen (besides its key and its title)
+SCREEN_WORDS = {"publish": "output", "publish from this laptop": "output", "output json": "output", "lab": "lab", "simulator": "lab", "practice plc": "lab", "mqtt viewer": "lab", "logs": "log_lab",
+                "chart": "log_lab", "ip scanner": "network", "scanner": "network", "ports": "network", "modbus": "modbus_test", "modscan": "modbus_test", "opc ua": "opcua_test", "opcua": "opcua_test",
+                "visit": "guided", "commission machine": "commission", "commission": "commission", "drawings": "project_files", "files": "project_files", "tools": "output", "crosswalk": "crosswalk",
+                "oee": "oee", "live": "live_values", "tags": "connections", "plc": "connections", "ask": "console", "scan": "scan_results"}
+
+
+def screen_name(key):
+    return "Publish from this laptop" if key == "output" else help_content.SCREENS[key]["title"]
+
+
+def find_screen(text, keys):
+    """The screen a person means by 'live values', 'Test lab', 'modbus' or a mistyped name, or None."""
+    text = " ".join(re.sub(r"[_\W]+", " ", text.lower()).split())
+    text = re.sub(r"^(the )?|( screen| page| tab)$", "", text)
+    names = {**SCREEN_WORDS, **{k.replace("_", " "): k for k in keys}, **{help_content.SCREENS[k]["title"].lower().replace("-", " ").replace(" / ", " "): k for k in keys if k in help_content.SCREENS}}
+    names = {n: k for n, k in names.items() if k in keys}
+    if text in names:
+        return names[text]
+    near = difflib.get_close_matches(text, [n for n in names if len(n.split()) == len(text.split())], 1, 0.8)
+    return names[near[0]] if near else None
+
+
+def _vocabulary():
+    known = set(SMALL) | MAKERS
+    for title, main, more, _lines, _key in TOPICS:
+        known |= set((main + " " + more).split())
     for p in plc_guide.PLCS:
-        yield p.name, p.name + " " + p.words, p.link + " " + p.setting, plc_guide.lines(p)[1:], ""
-    for use, what in console.HELP:
-        if use.startswith("("):
-            continue
-        yield "Command: " + use, use.split()[0] + " " + what, "", [what], ""
+        known |= set(words(p.name + " " + p.words))
+    return known
 
 
-def answer(question, limit=2):
-    """-> (text, screen key or ""). Every hit is scored by its rare words first, so 'port' alone does not beat 'fx5u port'."""
-    asked = set(words(question))
-    entries = [(t, set(words(a)), set(words(b)), body, key) for t, a, b, body, key in _entries()]
+def _plc(asked):
+    """The PLC guide's row when the question names a model, not only a maker."""
+    best = None
+    for p in plc_guide.PLCS:
+        names = {w for w in words(p.name + " " + p.words) if re.search(r"\d", w) and w != "s7" or w in ("compactlogix", "micrologix", "nx", "dvp", "smart", "fatek", "inovance", "omron", "delta", "abb", "xgk", "dlms", "bacnet")}
+        hits = len(names & asked)
+        if hits and (best is None or hits > best[0]):
+            best = (hits, p)
+    return best[1] if best else None
+
+
+def answer(question):
+    """-> (text, screen key or "")"""
+    sum_ = quick_calc.answer(question)
+    if sum_:
+        return sum_, ""
+    known = _vocabulary()
+    asked = set(words(question, known))
     if not asked:
-        return "Type a question, for example: how do I connect an FX5U", ""
-    rare = {w: 1.0 / (1 + sum(1 for e in entries if w in e[1] or w in e[2])) for w in asked}
-    scored = sorted(((sum(rare[w] * (3 if w in strong else 1) for w in asked if w in strong or w in other), -i) for i, (_t, strong, other, _b, _k) in enumerate(entries)), reverse=True)
-    best = [(s, entries[-i]) for s, i in scored[:limit] if s > 0]
-    if not best:
-        return "Nothing about that in ProtoProbe's help. Try other words, or type help for the commands.", ""
-    best = [e for s, e in best if s >= best[0][0] * 0.6]
-    text = "\n\n".join("\n".join([t] + body) for t, _s, _o, body, _k in best)
-    key = best[0][4]
+        return "Type a question, for example: how do I connect an S7-1200", ""
+    scored = []
+    for i, (title, main, more, lines, key) in enumerate(TOPICS):
+        strong, weak = set(main.split()) & asked, set(more.split()) & asked
+        if title == "Connect a PLC" and "not" in asked:
+            continue                                                           # it does not connect: the checks, not the first steps
+        if strong:
+            share = (len(strong) + len(weak)) / len(asked)                     # how much of the question this topic explains
+            scored.append((3 * len(strong) + len(weak) + 2 * share, -i))
+    row = _plc(asked)
+    maker = asked & MAKERS
+    if maker and not row:
+        return "\n".join([sorted(maker)[0].capitalize()] + ANY_PLC), "connections"
+    hits = sorted(scored, reverse=True)
+    top = TOPICS[-hits[0][1]] if hits else None
+    if row and not (top and set(top[1].split()) & asked - {"connect", "connection", "plc", "siemens", "s7", "tia", "mitsubishi", "melsec", "read", "value", "port", "modbus", "meter", "add", "setup"}):
+        text = "\n".join(plc_guide.lines(row))
+        family = "Siemens does not connect" if "Siemens" in row.name else "Mitsubishi does not connect" if "Mitsubishi" in row.name else ""
+        extra = next((t for t in TOPICS if t[0] == family), None)
+        if extra and row.protoprobe.startswith("Yes"):
+            text += "\n\n" + "\n".join([extra[0]] + extra[3])
+        return text, "connections"
+    if top is None or hits[0][0] < 3.6:
+        trouble = [t for t, _c, _f in help_content.TROUBLESHOOTING if len(set(words(t)) & asked) >= 2]
+        return ("I have no written answer for that. I can answer about:\n  " + "\n  ".join(t[0] for t in TOPICS)
+                + ("\nHelp (F1) also has: " + "; ".join(trouble[:3]) if trouble else "") + "\nStill stuck? Press Report a problem."), ""
+    title, _m, _w, lines, key = top
+    text = "\n".join([title] + lines)
+    others = [TOPICS[-i][0] for s, i in hits[1:3] if s >= 0.7 * hits[0][0]]
+    if others:
+        text += "\nSee also: " + ", ".join(others)
     if key:
-        text += f"\n\nType  open {key}  to go there."
+        text += f"\nGo there:  open {screen_name(key).lower()}"
     return text, key

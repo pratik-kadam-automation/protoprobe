@@ -32,7 +32,7 @@ class OpcUaScreen(ttk.Frame):
         self.watch_names = {}       # node id -> name
 
         ttk.Label(self, text="OPC UA test", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(12, 0))
-        ttk.Label(self, text="Connect to an OPC UA server, browse it and watch values. Reading only: this screen cannot write.",
+        ttk.Label(self, text="Connect, browse and watch values.",
                   foreground=themes.colour("muted")).pack(anchor="w", padx=20)
 
         row = ttk.Frame(self)

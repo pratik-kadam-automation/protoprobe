@@ -47,7 +47,7 @@ class CrosswalkScreen(ttk.Frame):
     def _build(self):
         ttk.Label(self, text="Resolve crosswalk", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 2))
         ttk.Label(self, foreground=themes.colour("muted"), wraplength=1000, justify="left",
-                  text="Links a P&ID tag (graph.json) to its register. You confirm every link.").pack(
+                  text="Links a P&ID tag to its register.").pack(
             anchor="w", padx=20)
 
         btn_row = ttk.Frame(self)
