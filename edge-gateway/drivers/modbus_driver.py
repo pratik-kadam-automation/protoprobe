@@ -24,6 +24,9 @@ except ImportError:  # pragma: no cover
     AsyncModbusSerialClient = None
 
 
+RTU_REST_S = 0.1
+
+
 class ModbusDriver(BaseDriver):
     def __init__(self, group_id, group_config, transport: str):
         """transport: 'tcp' or 'rtu'"""
@@ -106,6 +109,8 @@ class ModbusDriver(BaseDriver):
         if fn is None:
             raise ValueError(f"Unsupported register_type: {register_type}")
         call = getattr(self.client, fn)
+        if self.transport == "rtu":                 # a Selec MFM384 drops a request that comes right after its own answer
+            await asyncio.sleep(RTU_REST_S)
         try:
             # pymodbus 3.10+ names the unit "device_id"; older versions call it "slave"
             return await call(address, count=count, device_id=unit_id)

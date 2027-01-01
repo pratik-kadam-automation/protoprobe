@@ -42,6 +42,21 @@ class Netstat(unittest.TestCase):
                 self.assertEqual(len(win.netstat_tree.get_children()), 2)               # only this PLC
                 text = [w for w in win.winfo_children() if w.winfo_class() == "Text"][0].get("1.0", "end")
                 self.assertIn("never answered", text)
+                win.update()
+                self.assertLessEqual(win.btn_who.winfo_rooty() + win.btn_who.winfo_height(), win.winfo_rooty() + win.winfo_height())     # not cut off
+                with mock.patch.object(netstat_tools, "port_users", side_effect=lambda p, **_kw: f"Port {p} is in use: demo.exe"):
+                    win.port_entry.insert(0, "1883")
+                    win.btn_who.invoke()
+                    for _ in range(40):
+                        app.update()
+                        if "demo.exe" in win.verdict.get("1.0", "end"):
+                            break
+                        app.after(50)
+                self.assertIn("Port 1883 is in use: demo.exe", win.verdict.get("1.0", "end"))
+                self.assertEqual(str(win.btn_who.cget("state")), "normal")
+                win.port_entry.insert(0, "x")
+                win.btn_who.invoke()
+                self.assertIn("Type a port number", win.verdict.get("1.0", "end"))
         finally:
             collect(app)
 

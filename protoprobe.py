@@ -2517,7 +2517,7 @@ class ConnectionsScreen(ttk.Frame):
         ttk.Entry(top, textvariable=words, width=22).pack(side="left")
         auto = tk.BooleanVar(value=False)
         ttk.Checkbutton(top, text="Refresh every 2 s", variable=auto).pack(side="left", padx=14)
-        tree = ttk.Treeview(win, columns=("local", "remote", "state", "process", "pid"), show="headings", height=14)
+        tree = ttk.Treeview(win, columns=("local", "remote", "state", "process", "pid"), show="headings", height=6)       # grows with the window; the buttons below stay visible
         for c, t, w in (("local", "This PC", 200), ("remote", "Other side", 200), ("state", "State", 120), ("process", "Program", 200), ("pid", "PID", 60)):
             tree.heading(c, text=t)
             tree.column(c, width=w)
@@ -2526,9 +2526,9 @@ class ConnectionsScreen(ttk.Frame):
         verdict.pack(fill="x", padx=8, pady=(0, 4))
         status = ttk.Label(win, text="", foreground=themes.colour("muted"))
         status.pack(anchor="w", padx=8)
-        state = {"rows": [], "busy": False}
+        state = {"rows": [], "busy": False, "who": ""}
         hidden = hidden_subprocess_kwargs()
-        results = queue.Queue()
+        results, answers = queue.Queue(), queue.Queue()
 
         def show():
             tree.delete(*tree.get_children())
@@ -2537,8 +2537,18 @@ class ConnectionsScreen(ttk.Frame):
                 tree.insert("", "end", values=(r["local"], r["remote"], r["state"], r["process"], r["pid"]))
             status.configure(text=f"Showing {len(shown)} of {len(state['rows'])} TCP connection(s)")
             verdict.delete("1.0", "end")
-            if ip:
+            if state["who"]:
+                verdict.insert("end", state["who"])                       # the answer stays when the list refreshes
+            elif ip:
                 verdict.insert("end", netstat_tools.plc_verdict(state["rows"], ip))
+
+        def who_uses(_e=None):
+            typed = port.get().strip()
+            if not typed.isdigit() or not 0 < int(typed) < 65536:
+                state["who"] = "Type a port number from 1 to 65535, for example 1883."
+                return show()
+            btn_who.configure(state="disabled")
+            threading.Thread(target=lambda: answers.put(netstat_tools.port_users(int(typed), hidden_kwargs=hidden)), daemon=True).start()
 
         def refresh():
             if state["busy"]:
@@ -2559,6 +2569,12 @@ class ConnectionsScreen(ttk.Frame):
                 if error:
                     verdict.delete("1.0", "end")
                     verdict.insert("end", error)
+            except queue.Empty:
+                pass
+            try:
+                state["who"] = answers.get_nowait()
+                btn_who.configure(state="normal")
+                show()
             except queue.Empty:
                 pass
             win.after(200, poll)
@@ -2582,7 +2598,14 @@ class ConnectionsScreen(ttk.Frame):
         row = ttk.Frame(win)
         row.pack(fill="x", padx=8, pady=(0, 8))
         ttk.Button(row, text="Refresh now", command=refresh).pack(side="left", padx=2)
+        ttk.Label(row, text="Port of this PC").pack(side="left", padx=(20, 4))
+        port = ttk.Entry(row, width=7)
+        port.pack(side="left")
+        port.bind("<Return>", who_uses)
+        btn_who = ttk.Button(row, text="Who uses this port", command=who_uses)
+        btn_who.pack(side="left", padx=6)
         ttk.Button(row, text="Close", command=win.destroy).pack(side="right", padx=2)
+        win.port_entry, win.btn_who, win.verdict = port, btn_who, verdict
         win.netstat_refresh, win.netstat_state, win.netstat_tree = refresh, state, tree
         poll()
         tick()
@@ -5349,6 +5372,7 @@ class App(tk.Tk):
             address=lambda c: connection_dialog.address_text(c.protocol, c.interface), folder=lambda: os.path.join(os.path.dirname(workspace.default_path()), "logs"))
         host.scan = lambda addresses, say, stopped: self.screens["network"].scanner.scan_fn(addresses, say, stopped, None, find_plc.DEFAULT_OPTIONS)
         host.tcp_open, host.laptop = tcp_open, lambda: netcheck.named_adapters(hidden_kwargs=hidden_subprocess_kwargs())
+        host.port_users = lambda port: netstat_tools.port_users(port, hidden_kwargs=hidden_subprocess_kwargs())
         return host
 
     def check_for_updates(self):

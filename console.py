@@ -10,6 +10,7 @@ import time
 import ask
 import find_plc
 import help_content
+import modbus_scan
 import netcheck
 import tag_import
 import where
@@ -21,6 +22,8 @@ HELP = (
     ("open SCREEN", "go to a screen, or to the screen of a button: open live values. The name alone works too"),
     ("scan [RANGE]", "finds the devices and PLCs on this laptop's network, or in a range such as 192.168.1.1-100"),
     ("ip", "this laptop's own addresses"),
+    ("com", "the COM ports: which one is the USB adapter"),
+    ("who PORT", "which program of this PC uses a port: who 1883"),
     ("ports IP [PORT ...]", "which PLC ports are open"),
     ("doctor NAME or IP", "why it does not connect: network, ping, ports, link"),
     ("status", "version, connections and what is running"),
@@ -47,7 +50,7 @@ class Host:
         self.ping, self.plcread, self.events, self.address, self.folder = ping, plcread, events, address, folder
         self.places = ()                                           # every button and menu entry, set by the screen
         self.answer, self.screens = answer, screens                # answer(question, places) -> (text, screen key); screens() -> the keys
-        self.scan = self.tcp_open = self.laptop = None             # scan(addresses, say, stopped) -> find_plc's result; tcp_open(ip, port); laptop() -> this PC's adapters
+        self.scan = self.tcp_open = self.laptop = self.port_users = None             # scan(addresses, say, stopped) -> find_plc's result; tcp_open(ip, port); laptop() -> this PC's adapters
 
 
 def table(rows, heads):
@@ -170,6 +173,11 @@ def meant(line, host):
         return "ping " + target
     if target and _TROUBLE.search(low) and not re.search(r"\b(how|where)\b", low):
         return "doctor " + target
+    if re.search(r"\bcom ?ports?\b|\b(serial|usb) (ports?|adapters?|converters?)\b|\bch340\b|\bwhich com\b", low) and re.match(r"(which|what|whats|show|list|find|check|scan|see|my|com|serial|usb|is|detect)\b", low):
+        return "com"
+    number = re.search(r"\bport (?:no |number )?(\d{1,5})\b|\b(\d{2,5}) port\b", low)
+    if number and not ip and not hit and re.search(r"\b(who|whos|using|uses|in use|used by|busy|blocked|blocking|free|occupied|occupying|holds?|holding|taken|engaged?|listening|active|program|application|app)\b", low):
+        return "who " + (number[1] or number[2])
     if ip and re.search(r"\bports?\b", low):
         return " ".join(["ports", ip[0]] + re.findall(r"\b\d{2,5}\b", IP.sub(" ", line)))
     if _MY_IP.search(low) and re.match(r"(what|whats|show|tell|which|my|this|laptop|pc)\b", low) and not _CHANGE.search(low) and "plc" not in low:
@@ -287,16 +295,16 @@ def run(line, host, say, stopped=lambda: False):
         cmd, args = words[0].lower(), words[1:]
         known = {u.split()[0] for u, _ in HELP if not u.startswith(("(", "where"))}
         names = {n.lower() for n in host.connections()}
-        exact = cmd in known and line.strip()[-1] != "?" and (cmd not in NAMED or bool(args) and (args[0].lower() in names or bool(IP.fullmatch(args[0])))) and (
+        exact = cmd in known and line.strip()[-1] != "?" and (cmd != "who" or len(args) == 1 and args[0].isdigit()) and (cmd not in NAMED or bool(args) and (args[0].lower() in names or bool(IP.fullmatch(args[0])))) and (
             cmd != "log" or len(args) < 2 or args[1][0].isdigit()) and (
-            cmd not in ("scan", "ip", "status", "list", "events", "report", "clear", "help") or not args or cmd == "events" or cmd == "scan" and args[0][0].isdigit())
+            cmd not in ("scan", "ip", "com", "status", "list", "events", "report", "clear", "help") or not args or cmd == "events" or cmd == "scan" and args[0][0].isdigit())
         if not exact:
             screen = ask.find_screen(line, host.screens()) if len(words) <= 3 and not line.strip().endswith("?") and line.strip().lower() not in names else None
             wish = None if screen and cmd != "open" else meant(line, host)
             if wish and wish != line.strip():
                 say("> " + wish)
                 return run(wish, host, say, stopped)
-            if cmd in ("scan", "ip", "status", "list", "report", "clear", "help") and args and not screen or line.strip().endswith("?") and len(words) > 1:
+            if cmd in ("scan", "ip", "com", "status", "list", "report", "clear", "help") and args and not screen or line.strip().endswith("?") and len(words) > 1:
                 return reply(line, host, say)
             if cmd in ("scan", "ip") and screen:
                 return "open:" + screen
@@ -304,7 +312,7 @@ def run(line, host, say, stopped=lambda: False):
                 raise ValueError("Which one?  " + "   ".join(f"{cmd} {_quoted(n)}" for n in host.connections()))
             if cmd == "ports" and not args:
                 raise ValueError("Which address?  For example: ports 192.168.1.50")
-        need = {"tags": 1, "ping": 1, "check": 1, "read": 1, "doctor": 1, "ports": 1, "log": 3, "probe": 1, "raw": 1, "open": 1}.get(cmd, 0)
+        need = {"tags": 1, "ping": 1, "check": 1, "read": 1, "doctor": 1, "ports": 1, "who": 1, "log": 3, "probe": 1, "raw": 1, "open": 1}.get(cmd, 0)
         if len(args) < need:
             raise ValueError("Use: " + next(u for u, _ in HELP if u.split()[0] == cmd))
         if cmd in ("help", "?"):
@@ -325,6 +333,13 @@ def run(line, host, say, stopped=lambda: False):
             scan(host, " ".join(args), say, stopped)
         elif cmd == "ip":
             say(table([(a["name"], a.get("kind", ""), a["ip"], a.get("mask", "")) for a in host.laptop()], ("Adapter", "Kind", "IP", "Mask")) if host.laptop() else "No network address found.")
+        elif cmd == "com":
+            found = modbus_scan.list_ports()
+            say(table(found, ("Port", "What it is")) if found else "No COM port. Plug in the USB adapter; nothing appears: its driver is missing.")
+        elif cmd == "who":
+            if not args[0].isdigit() or not 0 < int(args[0]) < 65536:
+                raise ValueError("Use: who PORT, for example: who 1883")
+            say(host.port_users(int(args[0])))
         elif cmd == "ports":
             ports(host, args[0], args[1:], say)
         elif cmd == "doctor":

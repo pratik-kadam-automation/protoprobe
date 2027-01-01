@@ -103,14 +103,14 @@ class Commands(unittest.TestCase):
                 ("is port 502 open on 192.168.1.50", "ports 192.168.1.50 502"), ("scan ports of 192.168.1.50", "ports 192.168.1.50"), ("scan my network", "scan"), ("find plc", "scan"), ("search devices on network", "scan"),
                 ("find plc in 192.168.1.1-100", "scan 192.168.1.1-100"), ("scan network 192.168.1", "scan 192.168.1"), ("what is my ip?", "ip"), ("show laptop ip address", "ip"),
                 ("log press line for 10 minutes every 5 sec", 'log "Press line" 600 5'), ("record oven2 for 1 hour", "log oven2 3600 5"), ("list tags of oven2", "tags oven2"),
-                ("log oven2 for 5 min", "log oven2 300 5"), ("status of oven2", "check oven2"), ("show status", "status"), ("plc list", "list"), ("show my connections", "list"), ("send report", "report"), ("temp", "read oven2 Temp"),
+                ("log oven2 for 5 min", "log oven2 300 5"), ("status of oven2", "check oven2"), ("show status", "status"), ("plc list", "list"), ("show my connections", "list"), ("send report", "report"), ("which com port is my usb converter", "com"), ("show com ports", "com"), ("com port", "com"), ("who is using port 1883", "who 1883"), ("is port 502 free?", "who 502"), ("which application is blocking port 1880", "who 1880"), ("1883 port busy", "who 1883"), ("temp", "read oven2 Temp"),
                 ("can you read press line", 'read "Press line"'), ("show all values", "read"), ("is the plc connected", "check")):
             self.assertEqual(console.meant(said, h), want, said)
 
     def test_a_question_or_a_change_is_never_turned_into_a_command(self):
         h = self.two()
         for said in ("how do I read press line", "write count 5", "set count to 5 on press line", "stop press line", "where is capture traffic", "how to scan network", "how to find plc ip", "delete oven2", "log press line", "read values", "restart plc", "start oven2",
-                     "find tags", "how do I change my ip", "what is modbus", "i dont know the plc ip", "read fast machine", "oee formula", "connect fx5u", "scan results", "find by value", "which port does s7 use"):
+                     "find tags", "how do I change my ip", "what is modbus", "i dont know the plc ip", "read fast machine", "oee formula", "connect fx5u", "scan results", "find by value", "which port does s7 use", "who won the match", "what is port 502 used for"):
             self.assertIsNone(console.meant(said, h), said)
 
     def test_it_runs_instead_of_pointing(self):
@@ -151,6 +151,24 @@ class Commands(unittest.TestCase):
         self.assertEqual([(t["device_code"], t["device_number"], t["data_type"]) for t in asked], [("D", 100, "int16"), ("X", "20", "bit")])
         self.assertIn("No tag or address called DB1.DBW4", run("read fx D100 DB1.DBW4", h)[1])
         self.assertIn("timer", run("read fx T5", h)[1])
+
+    def test_who_uses_a_port(self):
+        import netstat_tools as n
+        lines = ["  TCP    0.0.0.0:1883     0.0.0.0:0          LISTENING    62", "  TCP    [::]:1883        [::]:0             ABHOEREN     62", "  TCP    127.0.0.1:61364  127.0.0.1:1883     TIME_WAIT    0",
+                 "  TCP    127.0.0.1:61365  127.0.0.1:1883     ESTABLISHED  70", "  TCP    127.0.0.1:1880   0.0.0.0:0          LISTENING    70", "  UDP    0.0.0.0:161      *:*                             80"]
+        tasks = '"mosquitto.exe","62","mosquitto"\n"node.exe","70","N/A"\n"snmp.exe","80","SNMP"\n'
+        look = lambda port: n.port_users(port, runner=lambda cmd, **kw: types.SimpleNamespace(stdout=tasks if cmd[0] == "tasklist" else "\n".join(lines)))
+        said = look(1883)
+        for part in ("Port 1883 is in use: mosquitto.exe (process 62, Windows service mosquitto)", "open to the network", "node.exe (process 70): 1 connection(s)"):
+            self.assertIn(part, said)
+        self.assertEqual(said.count("in use"), 1)
+        self.assertIn("for this PC only", look(1880))
+        self.assertIn("UDP", look(161))
+        self.assertIn("is free", look(188))
+        h = host()
+        h.port_users = look
+        self.assertIn("mosquitto", run("who is using port 1883?", h)[1])
+        self.assertIn("Use: who PORT", run("who 99999", h)[1])
 
     def test_log_names_its_own_file(self):
         folder = tempfile.mkdtemp()

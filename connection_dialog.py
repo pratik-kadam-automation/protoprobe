@@ -207,12 +207,20 @@ class ConnectionDialog(tk.Toplevel):
         if field == "transport":
             for key in ("tcp", "udp"):
                 ttk.Radiobutton(row, text=key.upper(), value=key, variable=var).pack(side="left", padx=(0, 12))
-        elif com or field in CHOICES:
-            values = [str(p[0] if isinstance(p, (tuple, list)) else p) for p in modbus_scan.list_ports()] if com else CHOICES[field]
-            ttk.Combobox(row, textvariable=var, values=values, width=23, state="readonly" if field in ("parity", "xy_numbers") else "normal").pack(side="left")
+        elif com:
+            def labels():
+                return [modbus_scan.port_label(*p) for p in modbus_scan.list_ports()]
+            box = ttk.Combobox(row, textvariable=var, values=labels(), width=30, postcommand=lambda: box.configure(values=labels()))
+            box.pack(side="left")
+            ports = modbus_scan.list_ports()
+            if self.existing is None and value not in dict(ports):
+                var.set(modbus_scan.first_wired(ports) or value)                     # a new connection: the USB adapter that is plugged in
+            var.set(next((label for label in labels() if modbus_scan.port_of(label) == var.get()), var.get()))
+        elif field in CHOICES:
+            ttk.Combobox(row, textvariable=var, values=CHOICES[field], width=23, state="readonly" if field in ("parity", "xy_numbers") else "normal").pack(side="left")
         else:
             ttk.Entry(row, textvariable=var, width=36 if field == "endpoint" else 25).pack(side="left")
-        words = ("The serial port of the adapter on this PC, for example COM3. Windows lists it in Device Manager." if com
+        words = ("The USB-RS485 adapter on this PC. It is chosen by itself when it is plugged in; open the list after plugging it in later." if com
                  else help_content.FIELD_HELP.get(field))
         if words:
             note = ttk.Label(self.fields, text=words, foreground=themes.colour("muted"), wraplength=500, justify="left")
@@ -240,7 +248,7 @@ class ConnectionDialog(tk.Toplevel):
         out = {}
         if self.existing and self.existing.protocol == self.chosen_protocol:
             out.update(self.existing.interface)
-        out.update({k: self.host.coerce(v.get().strip()) for k, v in self.vars.items()})
+        out.update({k: self.host.coerce(modbus_scan.port_of(v.get()) if k == "port" else v.get().strip()) for k, v in self.vars.items()})
         return out
 
     # ---- test

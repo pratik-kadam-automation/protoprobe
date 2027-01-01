@@ -138,7 +138,7 @@ PLCS = (
         "weintek easyview cmt mt8000 easybuilder maple"),
     Plc("Messung NX-ERA", "Ethernet (Modbus TCP, or OPC UA)", "As set in the project (CODESYS)", "CODESYS project: Modbus TCP or OPC UA server on. NEXGEN (older): Modbus RTU slave block.", "Yes, by Modbus or OPC UA", YES_MODBUS, YES_MODBUS, "O M",
         "messung nxera nx-era nexgen"),
-    Plc("Selec MFM384 / MFM383 meter", "RS485 (Modbus RTU)", "Serial: 9600 N 8 1, slave 1", "Only the types with -C have RS485. Values: input registers from 30000, float (2 registers).", YES_MODBUS, YES_MODBUS, YES_MODBUS, "O M",
+    Plc("Selec MFM384 / MFM383 meter", "RS485 (Modbus RTU)", "Serial: 9600 N 8 1, slave 1", "Only the types with -C have RS485. Values: input registers from 30000, float, 2 registers, low word first (CDAB). It needs a pause of 0.1 s between requests: ProtoProbe keeps it.", YES_MODBUS, YES_MODBUS, YES_MODBUS, "O M",
         "selec mfm384 mfm383 mfm"),
     Plc("Any CODESYS PLC", "Ethernet (OPC UA)", "4840", "Symbol Configuration: tick 'Support OPC UA features' and choose the variables. Then download.", "By OPC UA, not tried", "Not checked", NET_ONLY, "O",
         "codesys"),

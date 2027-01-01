@@ -116,3 +116,53 @@ def plc_verdict(rows, plc_ip):
     if stuck:
         out.append("A connection stuck in SYN_SENT means the PLC never answered: check the IP and port, the subnet, a firewall and the cable (the Connection doctor and Capture traffic show more).")
     return "\n".join(out)
+
+
+def parse_port_users(netstat_text, port):
+    """`netstat -ano` -> ([(proto, address, pid)] that hold the port open, {pid: number of connections to or from it}). Closed connections (pid 0) are left out."""
+    holders, using = [], {}
+    for line in str(netstat_text or "").splitlines():
+        p = line.split()
+        if len(p) < 4 or p[0] not in ("TCP", "UDP") or not p[-1].isdigit():
+            continue
+        pid = int(p[-1])
+        here, there = p[1].rsplit(":", 1)[-1] == str(port), p[2].rsplit(":", 1)[-1] == str(port)
+        if here and (p[0] == "UDP" or p[2].endswith(":0")):              # a listener's other side is 0.0.0.0:0, in every Windows language
+            holders.append((p[0], p[1].rsplit(":", 1)[0], pid))
+        elif (here or there) and pid:
+            using[pid] = using.get(pid, 0) + 1
+    return holders, using
+
+
+def parse_services(text):
+    """`tasklist /SVC /FO CSV /NH` -> {pid: (program, 'service, service' or '')}."""
+    out = {}
+    for row in csv.reader(io.StringIO(str(text or ""))):
+        if len(row) >= 3 and row[1].strip().isdigit():
+            out[int(row[1])] = (row[0], "" if row[2].strip().upper() in ("N/A", "") else row[2].strip())
+    return out
+
+
+def port_users(port, runner=None, hidden_kwargs=None):
+    """Who uses a port of this PC, in words. Looks only: it closes nothing."""
+    runner = runner or subprocess.run
+    kw = hidden_kwargs or {}
+    try:
+        text = runner(["netstat", "-ano"], capture_output=True, text=True, timeout=20, **kw).stdout
+        programs = parse_services(runner(["tasklist", "/SVC", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=20, **kw).stdout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"Windows did not give the list: {exc}"
+    holders, using = parse_port_users(text, port)
+
+    def name(pid):
+        program, service = programs.get(pid, ("Windows" if pid == 4 else "a program that has just ended", ""))
+        return f"{program} (process {pid}" + (f", Windows service {service}" if service else "") + ")"
+    lines = []
+    for pid in dict.fromkeys(h[2] for h in holders):
+        mine = [h for h in holders if h[2] == pid]
+        only_here = all(h[1].startswith("127.") or h[1] == "[::1]" for h in mine)
+        lines.append(f"Port {port} is in use: {name(pid)} holds it, {' and '.join(sorted({h[0] for h in mine}))}, " + ("for this PC only." if only_here else "open to the network too, if the firewall allows it."))
+    if not holders:
+        lines.append(f"Port {port} is free on this PC: no program holds it.")
+    users = [f"  {name(pid)}: {n} connection(s)" for pid, n in using.items()]
+    return "\n".join(lines + (["Connected through it now:"] + users if users else ["Nobody is connected through it now."] if holders else []))

@@ -219,8 +219,69 @@ class Rtu(unittest.TestCase):
     def test_ports_list_does_not_fail(self):
         self.assertIsInstance(ms.list_ports(), list)
 
+    def test_the_usb_adapter_comes_before_bluetooth_and_by_number(self):
+        """From a real laptop: COM11 (Bluetooth) was offered and the CH340 on COM5 had to be looked up in Device Manager."""
+        blue = ("Standard Serial over Bluetooth link (%s)", "BTHENUM\\{0000}")
+        found = [("COM11", blue[0] % "COM11", blue[1]), ("COM5", "USB-SERIAL CH340 (COM5)", "USB VID:PID=1A86:7523"), ("COM1", "Communications Port (COM1)", "ACPI\\PNP0501"), ("COM12", "USB Serial Port (COM12)", "USB VID:PID=0403:6001"),
+                 ("COM7", blue[0] % "COM7", blue[1])]
+        ports = ms.order_ports(found)
+        self.assertEqual([p for p, _t in ports], ["COM5", "COM12", "COM1", "COM7", "COM11"])
+        self.assertEqual(ports[0][1], "USB-SERIAL CH340")
+        self.assertEqual(ms.first_wired(ports), "COM5")
+        self.assertEqual(ms.first_wired(ports[3:]), "")
+        self.assertEqual(ms.port_label(*ports[0]), "COM5  USB-SERIAL CH340")
+        for text, port in (("COM5  USB-SERIAL CH340", "COM5"), ("COM5", "COM5"), (" socket://127.0.0.1:5000 ", "socket://127.0.0.1:5000"), ("/dev/ttyUSB0  USB2.0-Ser!", "/dev/ttyUSB0"), ("", "")):
+            self.assertEqual(ms.port_of(text), port)
+
+    def test_a_pause_is_kept_after_an_answer(self):
+        import time
+        ms._answered["COM99"] = time.perf_counter()
+        t0 = time.perf_counter()
+        ms._rest("COM99")
+        self.assertGreater(time.perf_counter() - t0, 0.08)
+        t0 = time.perf_counter()
+        ms._rest("COM99")
+        ms._rest("COM98")
+        self.assertLess(time.perf_counter() - t0, 0.05)
+
+
+def modbus_port(screen):
+    return ms.port_of(screen.com.get())
+
 
 class Screen(unittest.TestCase):
+    def test_a_plugged_in_adapter_is_chosen_by_itself(self):
+        s, real, now = self.app.screens["modbus_test"], ms.list_ports, [("COM11", "Bluetooth")]
+        ms.list_ports = lambda: list(now)
+        try:
+            s._known_ports = None
+            s.com.set("")
+            s.mode.current(1)
+            s._mode_changed()
+            self.assertEqual(s.com.get(), "")                                   # never a Bluetooth port
+            self.assertIn("No USB-RS485 adapter", s.status.cget("text"))
+            now.insert(0, ("COM5", "USB-SERIAL CH340"))
+            s.refresh_ports()
+            self.assertEqual(s.com.get(), "COM5  USB-SERIAL CH340")
+            self.assertIn("Found COM5", s.status.cget("text"))
+            self.assertEqual(s._params()["port"], "COM5")
+            self.assertEqual(s.setup()["com"], "COM5")
+            now[0] = ("COM6", "USB-SERIAL CH340")                                # another socket: another number
+            s.refresh_ports()
+            self.assertEqual(modbus_port(s), "COM6")
+            now.append(("COM9", "USB Serial Port"))                              # a second adapter does not take over
+            s.refresh_ports()
+            self.assertEqual(modbus_port(s), "COM6")
+            s.com.set("socket://127.0.0.1:1")
+            s.refresh_ports()
+            self.assertEqual(s.com.get(), "socket://127.0.0.1:1")
+            del now[:]
+            s.com.set("COM6")
+            s.refresh_ports()
+            self.assertEqual(s.com.get(), "")
+        finally:
+            ms.list_ports = real
+
     def setUp(self):
         import tkinter as tk
         import protoprobe as pp

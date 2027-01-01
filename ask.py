@@ -152,7 +152,7 @@ TOPICS = (
      ["The link works, so look at the address.", "1. Does the HMI show something else than 0 at this moment? A standing machine is often all zero.", "2. Right area and number? Take one value from the HMI and use Live values > Find tags with this value.",
       "3. Modbus: try the other register type (holding 03 / input 04) and one address lower."], "live_values"),
     ("COM port", "comport", "com port usb serial driver rs485 adapter access denied show which",
-     ["Windows Device Manager > Ports (COM & LPT) shows the number, for example COM3.", "Not there: another USB socket, or the adapter's driver is missing.", "Access denied: another program has it open. Close that program, or unplug the adapter and plug it in again."], "modbus_test"),
+     ["Type  com  here: it lists the ports with their names. The USB adapter is chosen by itself in Modbus test.", "Not there: another USB socket, or the adapter's driver is missing.", "Access denied: another program has it open. Close that program, or unplug the adapter and plug it in again."], "modbus_test"),
     ("How often it reads", "polling interval", "time fast read second change value how",
      ["Each connection has its own time between reads, in the Every column on Connections (2 seconds to begin with).", "Shorter loads the PLC more. Signals shorter than a second: ask  fast signals"], "connections"),
     ("Look of the app", "colour color theme font dark", "change chart app text size small mode light",

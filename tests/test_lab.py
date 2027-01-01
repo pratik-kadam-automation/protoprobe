@@ -253,6 +253,21 @@ class Mqtt(unittest.TestCase):
         self.assertIn("refused", r["error"])
 
 
+class PortLook(unittest.TestCase):
+    def test_all_ports_are_asked_at_the_same_time(self):
+        import time
+        import types
+        from unittest import mock
+        import lab_screen
+        fake = types.SimpleNamespace(ports={}, _looking=True)
+        with mock.patch.object(lab, "port_open", side_effect=lambda h, p: time.sleep(0.3) or p == 1883):
+            t0 = time.perf_counter()
+            lab_screen.LabScreen.look(fake)
+        self.assertLess(time.perf_counter() - t0, 0.9)
+        self.assertTrue(fake.ports["mosquitto"] and not fake.ports["nodered"])
+        self.assertFalse(fake._looking)
+
+
 class Screen(unittest.TestCase):
     def setUp(self):
         import tkinter as tk

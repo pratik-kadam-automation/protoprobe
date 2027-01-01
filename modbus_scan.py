@@ -5,6 +5,7 @@ time and counters, and find which unit IDs answer.
 READ ONLY: only function codes 1 to 4 exist here. There is no function that writes (standing rule 5). Modbus TCP (Ethernet) and Modbus RTU over a serial
 port (RS-485 / RS-232, needs the pyserial package). Written from the Modbus specification; OpenModScan (MIT, C++/Qt) was used as a feature reference only, no code was copied.
 """
+import re
 import socket
 import struct
 import time
@@ -216,12 +217,51 @@ PARITIES = {"N": "None", "E": "Even", "O": "Odd"}
 
 
 def list_ports():
-    """[(device, description)] of the serial ports this computer has (COM3 ...), or [] when pyserial is missing."""
+    """[(device, description)] of the serial ports this computer has, or [] when pyserial is missing. USB adapters first, then built-in ports, Bluetooth last; COM5 before COM11."""
     try:
         from serial.tools import list_ports as lp
     except ImportError:
         return []
-    return [(p.device, p.description or "") for p in sorted(lp.comports(), key=lambda p: p.device)]
+    return order_ports([(p.device, p.description or "", p.hwid or "") for p in lp.comports()])
+
+
+def order_ports(found):
+    """[(device, description, hardware id)] -> [(device, description)]: USB, built-in, Bluetooth, each by number."""
+    def key(port):
+        number = re.search(r"\d+$", port[0])
+        kind = 2 if is_bluetooth(port[1]) or "BTHENUM" in port[2].upper() else 0 if "USB" in port[2].upper() else 1
+        return kind, int(number[0]) if number else 0, port[0]
+    return [(device, "Bluetooth" if key((device, text, hwid))[0] == 2 else " ".join(text.replace(f"({device})", "").split())) for device, text, hwid in sorted(found, key=key)]
+
+
+def is_bluetooth(text):
+    return "bluetooth" in text.lower()
+
+
+def port_label(device, text):
+    """What a list shows: 'COM5  USB-SERIAL CH340'."""
+    return f"{device}  {text}".strip() if text and text != "n/a" else device
+
+
+def port_of(label):
+    """The port in a list entry: 'COM5  USB-SERIAL CH340' -> 'COM5'. A typed port or address stays as it is."""
+    return (label or "").strip().split("  ")[0].strip()
+
+
+def first_wired(ports):
+    """The port to offer: the first one that is not Bluetooth, or ''. A Bluetooth port is never an RS485 adapter."""
+    return next((device for device, text in ports if not is_bluetooth(text)), "")
+
+
+REST_S = 0.1                            # a Selec MFM384 drops a request that comes right after its own answer (seen 2027-01-01: 0 ms every second read lost, 100 ms none)
+_answered = {}                          # port -> when a device on it last answered
+
+
+def _rest(port):
+    """Wait until the line has been quiet for REST_S since the last answer. Not for a network address (socket://)."""
+    left = _answered.get(port, 0) + REST_S - time.perf_counter() if "://" not in str(port) else 0
+    if left > 0:
+        time.sleep(left)
 
 
 def read_rtu(port, baud, parity, stopbits, unit, fn, start, count, timeout=1.0, stats=None, bytesize=8, flow="none", dtr=None, rts=None, gap_us=0):
@@ -231,6 +271,7 @@ def read_rtu(port, baud, parity, stopbits, unit, fn, start, count, timeout=1.0, 
     except ImportError:
         raise ModbusError("Modbus RTU needs the pyserial package: python -m pip install pyserial")
     req = build_rtu_request(unit, fn, start, count)
+    _rest(port)
     if stats:
         stats.sent += 1
     t0 = time.perf_counter()
@@ -259,6 +300,7 @@ def read_rtu(port, baud, parity, stopbits, unit, fn, start, count, timeout=1.0, 
                 raise ModbusError(f"no answer within {timeout:g} s: wrong unit ID, baud rate or parity, A and B swapped, or the device is off")
             more = 2 if head[1] & 0x80 else head[2] + 2
             rest = ser.read(more)
+            _answered[port] = time.perf_counter()
             frame = head + rest
             if len(rest) < more:
                 if stats:
