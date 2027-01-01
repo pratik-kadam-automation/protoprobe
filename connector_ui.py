@@ -1,4 +1,4 @@
-"""connector_ui.py -- Help > AI connector: switch it on for a visit, see every question and answer, stop one, allow a program to open, and copy the lines for the AI application."""
+"""connector_ui.py -- the AI button at the top right: switch it on for a visit, see every question and answer, stop one, allow a program to open, and copy the lines for the AI application."""
 import os
 import queue
 import sys
@@ -97,7 +97,7 @@ class ConnectorWindow(tk.Toplevel):
                     self.show_question(text)
                     continue
                 self.say(("\n" + time.strftime("%H:%M:%S  ") if kind == "ask" else "") + text, kind)
-                self.stop_btn.configure(state="normal" if kind == "ask" else "disabled")
+                self.stop_btn.configure(state="normal" if kind == "ask" or self.asked else "disabled")
         except queue.Empty:
             pass
         if self.asked and self.asked["done"].is_set():

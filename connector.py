@@ -138,7 +138,9 @@ class Work:
         except ValueError:
             raise ValueError(f"'{ip}' is not an address.") from None
         own = {find_plc.prefix_of(x["ip"]) for x in self.host.laptop()}
-        if a.is_loopback or a.is_multicast or a.is_unspecified or not (a.is_private or find_plc.prefix_of(ip) in own):
+        if a.is_loopback:
+            raise ValueError(f"{ip} is this laptop itself (a simulator), not a machine. For a device on a USB-RS485 adapter use find_serial_device, then read_registers.")
+        if a.is_multicast or a.is_unspecified or not (a.is_private or find_plc.prefix_of(ip) in own):
             raise ValueError(f"{ip} is not an address of a plant network. The connector does not ask it.")
 
     def _target(self, target):
@@ -158,8 +160,14 @@ class Work:
         say(console.table([(a["name"], a.get("kind", ""), a["ip"], a.get("mask", "")) for a in h.laptop()], ("Adapter", "Kind", "IP", "Mask")) if h.laptop() else "This laptop has no network address.")
         found = modbus_scan.list_ports()
         say(console.table(found, ("COM port", "What it is")) if found else "No COM port: no USB-RS485 adapter is plugged in.")
+        usb = [p for p, what in found if "usb" in what.lower()]
+        if usb:
+            say(f"{usb[0]} is a USB serial adapter. What is connected to it is not checked yet. Next for that: find_serial_device (com_port {usb[0]}), then read_registers.")
         conns = h.connections()
         say(console.table([(c.name, c.protocol, c.plc_type or "", len(c.tags), c.status) for c in conns.values()], ("Connection", "Protocol", "PLC", "Tags", "Status")) if conns else "No saved connection yet.")
+        own = [c.name for c in conns.values() if str(c.interface.get("ip", "")).startswith("127.")]
+        if own:
+            say(f"Only a simulator on this laptop, not a machine: {', '.join(own)}.")
         r = now["reader"]
         say(f"Project files: {len(r.signals)} signals read" if r else "Project files: none read. The engineer loads them in ProtoProbe > Project files.")
         say(f"Last network scan: {len(now['devices'])} devices" if now["devices"] else "Last network scan: none")
@@ -168,6 +176,9 @@ class Work:
 
     def do_help(self, question, say, stopped):
         text, _key = self.host.answer(question, self.host.places)
+        own = software_steps.own_connection(question)
+        if own:
+            say(own)
         say(text)
 
     def do_find_devices(self, say, stopped, range=""):
@@ -210,6 +221,9 @@ class Work:
             if m:
                 self.saw(f"{com_port or 'Serial adapter'}: a Modbus device answered at {m[1]} baud")
             say(text)
+            m = re.search(r"(?m)^(\d+) +answers", text)
+            if m:
+                say(f"Next: read_registers (where {com_port or 'the COM port above'}, device_id {m[1]}).")
         console.serial(self.host, com_port, told, stopped)
 
     def do_read_registers(self, where, say, stopped, device_id=None, kind="", first=0, last=None):
@@ -370,7 +384,7 @@ class Work:
             raise ValueError(f"{name} is installed, but it has no entry in the Start menu. The engineer opens it by hand.")
         answer = self.allow(f"The AI asks to open {found[0]} on this laptop.", stopped)
         if answer is None:
-            raise ValueError("The engineer did not answer. ProtoProbe's AI connector window must be open (Help > AI connector): press Open there, or open the software by hand.")
+            raise ValueError("The engineer did not answer. ProtoProbe's AI connector window must be open (the AI button at the top right): press Open there, or open the software by hand.")
         if not answer:
             raise ValueError("The engineer said no.")
         self.start(found[1])
@@ -459,6 +473,9 @@ class Work:
                 say(comm_faults.text_of(codes))
             say("\n".join(hits) if hits else "" if codes else "This message is not in ProtoProbe's list. The software's own help explains it.")
         say("ProtoProbe reads exports, not these files: GX Works program and comments as CSV, tag lists as CSV or Excel, the STEP 7 symbol table, PDF drawings. Load them in Project files.")
+
+
+QUICK = {"help", "plc_software", "software_steps", "note_step"}            # written answers of the laptop, no traffic: allowed while another question waits
 
 
 class Connector:
@@ -552,16 +569,18 @@ class Connector:
 
     def answer(self, tool, args, client="", gone=lambda: False):
         """(text that goes out, failed). One question at a time: two searches at once would disturb each other and the plant."""
-        if not self.turn.acquire(blocking=False):
+        mine = self.turn.acquire(blocking=False)
+        if not mine and tool not in QUICK:
             return "ProtoProbe is still busy with the question before. Wait for its answer.", True
         try:
-            self.cancel.clear()
+            if mine:
+                self.cancel.clear()
             self.count += 1
             shown = tool + (" " + json.dumps(args, ensure_ascii=False) if args else "")
             self.on_event("ask", shown)
             self._write(f"[{time.strftime('%H:%M:%S')}] {client or 'AI'} asks: {shown}")
             out, failed, t0 = [], False, time.time()
-            stopped = lambda: self.cancel.is_set() or gone()
+            stopped = lambda: (mine and self.cancel.is_set()) or gone()
             try:
                 self.work.run(tool, {k: self.mask.into(v) for k, v in args.items()}, lambda t: out.append(str(t)), stopped)
             except (ValueError, OSError, modbus_scan.ModbusError) as exc:
@@ -570,7 +589,7 @@ class Connector:
             except Exception as exc:                                     # a fault of ours: said, never a silent wait on the other side
                 out.append(f"ProtoProbe had an error in {tool}: {type(exc).__name__}")
                 failed = True
-            if self.cancel.is_set():
+            if mine and self.cancel.is_set():
                 out.append("The engineer stopped this question.")
                 failed = True
             text = self.mask.out("\n\n".join(t for t in out if t)) or "Nothing to say."
@@ -580,7 +599,8 @@ class Connector:
             self.on_event("failed" if failed else "answer", text)
             return text, failed
         finally:
-            self.turn.release()
+            if mine:
+                self.turn.release()
 
 
 def setup_text(frozen_exe="", python="", script="", kind="json"):

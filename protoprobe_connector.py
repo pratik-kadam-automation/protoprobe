@@ -11,7 +11,7 @@ import connector_tools as ct
 
 HANDSHAKE = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")      # versions that begin with initialize
 MODERN = "2026-07-28"                                                   # no handshake: every message says its version
-OFF = "ProtoProbe's AI connector is off. The engineer switches it on in ProtoProbe: Help > AI connector > Switch on. Then ask again."
+OFF = "ProtoProbe's AI connector is off. The engineer switches it on in ProtoProbe: the AI button at the top right, then Switch on. Then ask again."
 
 
 def key_file(env=None):

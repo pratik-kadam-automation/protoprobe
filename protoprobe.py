@@ -5065,7 +5065,7 @@ class App(tk.Tk):
             "last_run_status": None,
         }
         self.connections = {}
-        self.connector, self.connector_flow = None, ""      # Help > AI connector, made when first opened; the gateway flow its questions are about
+        self.connector, self.connector_flow = None, ""      # the AI button, made when first opened; the gateway flow its questions are about
         self.last_capture = None            # (packets, this PC's IP, the PLC's IP or None) of the last capture, for Report a problem
         self.out_queue = queue.Queue()
         self.send_log = []
@@ -5316,7 +5316,6 @@ class App(tk.Tk):
         help_menu.add_command(label="Which PLC connects how...", command=self.show_plc_guide)
         help_menu.add_command(label="Gateway setup guide...", command=self.show_gateway_guide)
         help_menu.add_separator()
-        help_menu.add_command(label="AI connector...", command=self.show_connector)
         help_menu.add_command(label="Check for updates...", command=self.check_for_updates)
         help_menu.add_command(label="Open connection reports folder", command=self.open_reports)
         self.send_reports_var = tk.BooleanVar(master=self, value=False)
@@ -5329,7 +5328,7 @@ class App(tk.Tk):
         self._menus = [menubar, file_menu, help_menu]
 
     def show_connector(self):
-        """Help > AI connector: the engineer's own AI asks ProtoProbe (reads and checks only)."""
+        """The AI button of the top bar: the engineer's own AI asks ProtoProbe (reads and checks only)."""
         win = getattr(self, "_connector_window", None)
         if win is not None and win.winfo_exists():
             win.lift()
@@ -5356,6 +5355,7 @@ class App(tk.Tk):
     def show_connector_state(self):
         on = self.connector is not None and self.connector.on
         self.status_labels["connector"].configure(text="AI connector ON" if on else "", foreground=themes.colour("warn"))
+        self.ai_button.configure(text="\u2726 AI on" if on else "\u2726 AI", style="Accent.TButton" if on else "TButton")
 
     def connector_log(self, most=8000):
         """The end of this session's AI log, for Report a problem."""
@@ -5591,6 +5591,8 @@ class App(tk.Tk):
         self.crumb.pack(side="left", padx=20, pady=6)
         ttk.Button(top_bar, text="? Help (F1)", command=lambda: self.show_help(self.current_screen)).pack(side="right", padx=(0, 14), pady=4)
         ttk.Button(top_bar, text="Report a problem", command=self.send_diagnostics).pack(side="right", padx=6, pady=4)
+        self.ai_button = ttk.Button(top_bar, text="\u2726 AI", command=self.show_connector)
+        self.ai_button.pack(side="right", padx=(6, 0), pady=4)
         ttk.Separator(content_outer).pack(side="top", fill="x")
         self.sub_bar = ttk.Frame(content_outer)          # the screens of one sidebar entry
         self.sub_labels = labels

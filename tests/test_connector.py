@@ -239,6 +239,26 @@ class Tools(Case):
         self.assertTrue(self.ask("try_connect", target="8.8.8.8")[1])
         self.assertIn("IP1 accepted", self.link.mask.out(work.steps_text()))
 
+    def test_a_fault_of_the_software_connection_gets_its_own_steps_first(self):
+        import software_steps as st
+        text = st.own_connection("GX Works3 connection test says: Cannot communicate with the PLC")
+        self.assertIn("Connection via HUB", text)
+        self.assertIn("does not make this test pass or fail", text)
+        self.assertIn("PUT/GET", st.own_connection("TIA does not find the PLC, accessible devices is empty"))
+        self.assertEqual(st.own_connection("the PLC does not connect"), "")
+
+    def test_the_first_240_characters_say_what_it_can_do(self):
+        first = ct.INSTRUCTIONS[:240]
+        for word in ("RS485", "live values", "opens PLC software", "does not connect", "Look at these tools"):
+            self.assertIn(word, first)
+        self.assertNotIn("only read", ct.INSTRUCTIONS)
+
+    def test_the_overview_leads_to_the_serial_adapter(self):
+        self.addCleanup(setattr, cn.modbus_scan, "list_ports", cn.modbus_scan.list_ports)
+        cn.modbus_scan.list_ports = lambda: [("COM5", "USB-SERIAL CH340"), ("COM11", "Bluetooth")]
+        self.assertIn("find_serial_device (com_port COM5)", self.ask("overview")[0])
+        self.assertIn("find_serial_device", self.ask("check_ports", target="127.0.0.1")[0])
+
     def test_a_serial_device_counts_as_seen(self):
         self.addCleanup(setattr, console, "serial", console.serial)
         self.addCleanup(setattr, console, "regs", console.regs)
@@ -310,6 +330,8 @@ class Link(Case):
         t.start()
         time.sleep(0.4)
         self.assertIn("still busy", pc.ask("overview", {}, path=path)[0])
+        self.assertIn("1.065T", pc.ask("plc_software", {"plc_model": "FX5UJ-24MT"}, path=path)[0])           # written answers do not wait
+        self.assertFalse(got)
         self.link.stop_question()
         t.join(5)
         self.assertIn("The engineer stopped", got[0][0])

@@ -43,7 +43,7 @@ Type a question and get the matching help, or type a command to read, check and 
 5. Stop ends a long command. The up arrow brings back the last line.
 6. Test a flow's logic on an old log: type replay, choose the Node-RED flow (export) and the gateway logs. It shows what the flow would have sent; nothing is sent.
 7. Then type logbook and choose the operator's book (CSV or Excel): every batch found, missed or extra, with the time difference. Changed the flow? Export it again and type replay again.
-8. Let your own AI help: Help > AI connector. It can search the network, find out why a PLC does not connect, look for tags and read values, but never write. Program code stays in ProtoProbe.
+8. Let your own AI help: the AI button at the top right. It can search the network, find out why a PLC does not connect, look for tags and read values, but never write. Program code stays in ProtoProbe.
 9. It also says which PLC software and version you need, opens it after you press Open, and gives the steps for GX Works3 and TIA Portal. What worked and where you were stuck is kept: Report a problem sends it.
 
 **Watch out:**

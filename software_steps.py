@@ -1,6 +1,7 @@
 """software_steps.py -- the clicks in the PLC maker's software to connect, read the program out and export it. Text only: the engineer clicks, the AI connector passes the steps on.
 Each guide names its sources, and what was not confirmed in a maker's document. No step writes to a PLC; where a setting in the PLC is needed the text says what it can stop."""
 import collections
+import re
 
 import ask
 
@@ -71,6 +72,15 @@ def find(software, task):
     """The guide, or None. 'TIA Portal V19' counts as TIA Portal."""
     name = next((s for s in (GX, TIA) if software.strip().lower().startswith(s.lower())), None)
     return GUIDES.get((name, task))
+
+
+def own_connection(question):
+    """A connection of the PLC software itself is asked about: its steps come first, since ProtoProbe's help is about reading by ProtoProbe and gateways. '' otherwise."""
+    q = question.lower()
+    name = GX if re.search(r"gx ?works ?3", q) else TIA if re.search(r"\btia\b", q) else ""
+    if not name or not re.search(r"connect|communicat|online|accessible|not found|find", q):
+        return ""
+    return text(name, "connect") + "\n\nWhat follows is for reading by ProtoProbe or a gateway, not for this connection:"
 
 
 def text(software, task):

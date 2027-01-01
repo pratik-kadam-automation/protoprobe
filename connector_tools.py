@@ -3,10 +3,12 @@ Every tool reads or checks, except two that stay on the laptop: open_software (o
 There is no tool that writes to a PLC, changes a setting, opens a file by path, or returns program code, ladder, Node-RED code or a raw capture."""
 
 INSTRUCTIONS = (
-    "ProtoProbe runs on the laptop of an industrial engineer and reads PLCs, meters and plant networks. It can only read. "
-    "Start with overview. Use it to find a PLC, to say why one does not connect, and to find likely tags (run, stop, count, alarm, energy) for a machine. "
+    # ChatGPT shows its model only about the first 240 characters until it looks at the tools: what ProtoProbe can do stands there.
+    "Checks what is connected to this laptop: finds RS485/USB Modbus meters and PLCs, reads their live values, opens PLC software, says why a PLC does not connect. "
+    "Look at these tools before you answer; do not say it cannot. "
+    "It never writes to a PLC or changes a setting. Start with overview, then go on by yourself to the tool that answers the question: do not stop at a list and do not ask for what a tool can find (device ID, baud rate, address). "
     "Never present a guess as a fact: a found tag is a suggestion until the engineer has switched the machine and seen the value follow. Say what you saw and what you assume. "
-    "Ask the engineer before a search of the network or of a serial line, since it takes time and puts requests on the plant network. "
+    "Ask the engineer before a search of the whole network. Looking at the USB-RS485 adapter needs no extra question when they asked what is connected or for its values. "
     "PLC programs, Node-RED code and captures are read by ProtoProbe itself; only findings come back, so do not ask for the code. "
     "For a new PLC go in this order: plc_software, open_software, software_steps, try_connect, then tags. The engineer clicks in the PLC software; you give one step at a time and ask for a screenshot when the screen differs. "
     "ProtoProbe cannot see the screenshots and answers in your chat. So after every step call note_step: what was tried, the exact message on the screen, and worked, stuck or solved with how. Leave passwords out. "
@@ -40,8 +42,8 @@ TOOLS = [
        target=("string", "The name of a saved connection, or an address")),
     _t("check_ports", "Which ports are open", "Which PLC ports (TCP) of a device are open.", target=("string", "The name of a saved connection, or an address"),
        ports=("integer[]", "?Up to 20 port numbers. Left out: the usual PLC ports")),
-    _t("find_serial_device", "Find a Modbus device on RS485", "Tries the usual settings on the USB-RS485 adapter, device IDs 1 to 20. About half a minute.", com_port=("string", "?For example COM5. Left out: the USB adapter")),
-    _t("read_registers", "Read Modbus registers", "Reads registers of a Modbus device and shows those that are not 0. It never says what a register means: that is in the maker's list.",
+    _t("find_serial_device", "Find a Modbus device on RS485", "Use it when somebody asks what is connected over USB or RS485, or for the values of a meter: it finds baud rate and device ID by itself (usual settings, IDs 1 to 20, up to half a minute). Then read_registers.", com_port=("string", "?For example COM5. Left out: the USB adapter")),
+    _t("read_registers", "Read Modbus registers", "Reads registers of a Modbus device and shows those that are not 0. No register list is needed for a first look: leave kind, first and last out. It never says what a register means: that is in the maker's list.",
        where=("string", "COM port or address of the device"), device_id=("integer", "?1 to 247"), kind=("string", "?holding or input. Left out: both"),
        first=("integer", "?First register, default 0"), last=("integer", "?Last register, default 79")),
     _t("list_tags", "Saved tags", "The tags of a saved connection with type and last value.", connection=("string", "Name of the connection")),
