@@ -59,7 +59,7 @@ TOOLS = [
        firmware=("string", "?The firmware of the PLC as on its label, for example V4.5 or 32.011")),
     _t("open_software", "Open the PLC software", "Opens PLC software that is installed on this laptop. ProtoProbe asks the engineer first: tell them to press Open in ProtoProbe's AI connector window within a minute.", reads=False,
        software=("string", "The name as plc_software gives it, for example GX Works3 or TIA Portal V19")),
-    _t("software_steps", "Steps in the PLC software", "The clicks to do one task in GX Works3 or TIA Portal. The engineer does them.", software=("string", "GX Works3 or TIA Portal"),
+    _t("software_steps", "Steps in the PLC software", "The clicks to do one task in GX Works3 or TIA Portal. The engineer does them. The settings of allow_reading (SLMP, PUT/GET) are for ProtoProbe, not for the software's own connection.", software=("string", "GX Works3 or TIA Portal"),
        task=("string", "connect, read_program, export, pdf or allow_reading")),
     _t("try_connect", "Try the usual settings", "A few read-only trials on one PLC with the ports and settings that are usual for it, and which of them the PLC accepted. Up to half a minute. It saves nothing.",
        target=("string", "The address, or the name of a saved connection"), plc_model=("string", "?The model on the nameplate: then only its own settings are tried")),

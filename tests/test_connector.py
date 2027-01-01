@@ -239,6 +239,17 @@ class Tools(Case):
         self.assertTrue(self.ask("try_connect", target="8.8.8.8")[1])
         self.assertIn("IP1 accepted", self.link.mask.out(work.steps_text()))
 
+    def test_a_serial_device_counts_as_seen(self):
+        self.addCleanup(setattr, console, "serial", console.serial)
+        self.addCleanup(setattr, console, "regs", console.regs)
+        console.serial = lambda host, port, say, stopped: say("Found at 9600 baud, parity None, 8 data bits, 1 stop bit:")
+        console.regs = lambda host, args, say, stopped: say("COM5, ID 1, input registers 40-90: 5 of 51 are not 0.")
+        self.ask("find_serial_device", com_port="COM5")
+        self.assertIn("answered at 9600 baud", self.link.work.steps_text())
+        self.ask("read_registers", where="COM5", device_id=1)
+        self.assertIn("COM5: registers read", self.link.work.steps_text())
+        self.assertNotIn("has not yet seen", self.ask("note_step", step="Meter", result="worked")[0])
+
     def test_the_steps_noted_and_what_protoprobe_saw(self):
         text = self.ask("note_step", step="Connection test in GX Works3", result="stuck", screen_said="Enter the security key. Password: hunter2")[0]
         self.assertIn("Only the machine's owner", text)

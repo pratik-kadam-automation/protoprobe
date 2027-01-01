@@ -205,7 +205,12 @@ class Work:
     def do_find_serial_device(self, say, stopped, com_port=""):
         if com_port and not re.fullmatch(r"(?i)com\d{1,3}", com_port):
             raise ValueError("com_port is for example COM5.")
-        console.serial(self.host, com_port, say, stopped)
+        def told(text):
+            m = re.search(r"Found at (\d+) baud", text)
+            if m:
+                self.saw(f"{com_port or 'Serial adapter'}: a Modbus device answered at {m[1]} baud")
+            say(text)
+        console.serial(self.host, com_port, told, stopped)
 
     def do_read_registers(self, where, say, stopped, device_id=None, kind="", first=0, last=None):
         if console.IP.fullmatch(where):
@@ -214,7 +219,11 @@ class Work:
             raise ValueError("where is a COM port or an address.")
         if kind and kind not in ("holding", "input"):
             raise ValueError("kind is holding or input.")
-        console.regs(self.host, [where, *(["id", str(device_id)] if device_id is not None else []), *([kind] if kind else []), f"{first}-{first + 79 if last is None else last}"], say, stopped)
+        def told(text):
+            if re.search(r" of \d+ are not 0", text):
+                self.saw(f"{where}: registers read")
+            say(text)
+        console.regs(self.host, [where, *(["id", str(device_id)] if device_id is not None else []), *([kind] if kind else []), f"{first}-{first + 79 if last is None else last}"], told, stopped)
 
     def do_list_tags(self, connection, say, stopped):
         conn = console.find(self.host, connection)
@@ -422,7 +431,7 @@ class Work:
         self.steps.append((time.strftime("%H:%M"), clean(step), result, clean(screen_said), clean(how_solved)))
         del self.steps[:-200]
         say("Noted.")
-        if result != "stuck" and not any("accepted" in t or "values read" in t for _w, t in self.seen):
+        if result != "stuck" and not any(re.search("accepted|values read|registers read|answered", t) for _w, t in self.seen):
             say("ProtoProbe itself has not yet seen a PLC answer. When the setup should work, prove it: try_connect or read_values.")
         if screen_said:
             hits = [text for rx, text in ASKS if re.search(rx, screen_said, re.I)]

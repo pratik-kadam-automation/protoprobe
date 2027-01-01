@@ -27,7 +27,7 @@ GUIDES = {
         "In GX Works3: Online > Specify Connection Destination.",
         "One cable straight from laptop to PLC: CPU Module Direct Coupled Setting > Ethernet > Ethernet Port Direct Connection.",
         "Through a switch: the other connection method, then 'Connection via HUB' and the PLC's IP address. Use this one whenever there is a switch in between.",
-        "Press Connection Test. It must say that it connected."), "", (_EMQX, _OWN_GX)),
+        "Press Connection Test. It must say that it connected."), "GX Works3 uses its own connection here. The SLMP setting of the PLC (allow_reading) is only for ProtoProbe and gateways: it does not make this test pass or fail.", (_EMQX, _OWN_GX)),
     (GX, "read_program"): Guide((
         "First do the steps of 'connect'. The connection test must pass.",
         "Online > Read from PLC. Check the word READ. 'Write to PLC' would replace the program in the machine.",
@@ -46,7 +46,7 @@ GUIDES = {
         "In TIA Portal: Online > Accessible devices.",
         "Type of the PG/PC interface: PN/IE. PG/PC interface: the laptop's network adapter.",
         "Start search. The PLC appears with its type and address.",
-        "Nothing found: check cable and adapter, then in ProtoProbe ask why it does not connect."), "",
+        "Nothing found: check cable and adapter, then in ProtoProbe ask why it does not connect."), "TIA Portal does not need PUT/GET. That setting (allow_reading) is only for ProtoProbe and gateways.",
         ("Siemens, Displaying accessible devices: https://docs.tia.siemens.cloud/r/en-us/v20/using-online-and-diagnostics-functions/displaying-accessible-devices",)),
     (TIA, "read_program"): Guide((
         "Create a new empty project in the machine's folder. Stay offline: the command is grey while online.",
