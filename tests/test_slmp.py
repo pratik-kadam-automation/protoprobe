@@ -7,10 +7,12 @@ import struct
 import sys
 import threading
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(__file__)
 sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(HERE, "..", "edge-gateway"))
+import lab_sims
 import slmp_probe as sp
 from drivers.mc_driver import MCProtocolDriver, MCProtocolError
 
@@ -121,6 +123,33 @@ class Frame(unittest.TestCase):
         valid, end = sp.parse_reply(bytes.fromhex(FIELD_REPLY_HEX))
         self.assertTrue(valid); self.assertEqual(end, 0)
         self.assertEqual(sp.parse_reply(b"junk"), (False, None))
+
+
+class AnyPort(unittest.TestCase):
+    def test_a_number_that_is_not_free_for_udp_is_left_and_a_fixed_one_is_not_changed(self):
+        sim, real, tried = lab_sims.McStandIn(port=0), lab_sims.McStandIn._start, []
+
+        def start(s):
+            tried.append(s.port)
+            if len(tried) < 3:
+                s.port = 50000                                          # the TCP half was given a number, then UDP refused it
+                raise PermissionError(10013, "forbidden by its access permissions")
+            return real(s)
+        with unittest.mock.patch.object(lab_sims.McStandIn, "_start", start):
+            self.assertGreater(sim.start(), 0)
+        sim.stop()
+        self.assertEqual(tried, [0, 0, 0])
+        tried.clear()
+        fixed = lab_sims.McStandIn(port=real_free_port())
+        with unittest.mock.patch.object(lab_sims.McStandIn, "_start", start), self.assertRaises(OSError):
+            fixed.start()
+        self.assertEqual(len(tried), 1)
+
+
+def real_free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 class OnOffDevices(unittest.TestCase):

@@ -94,6 +94,16 @@ class McStandIn(_Stand):
 
     def start(self):
         self._check_free()
+        wanted = self.port
+        for tries_left in range(19, -1, -1):
+            try:
+                return self._start()
+            except OSError:
+                self.port = wanted
+                if wanted or not tries_left:                        # any port was asked for (0): the free TCP number can be taken or reserved for UDP on Windows, so take another
+                    raise
+
+    def _start(self):
         tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
