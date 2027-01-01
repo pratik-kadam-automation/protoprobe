@@ -270,6 +270,8 @@ class Screens(unittest.TestCase):
             if not any(where.route(k) in got for k in keys) and not any(where.title(k) in got for k in keys if not k.startswith("menu:")):
                 missed.append((text, sorted(keys), got.splitlines()[0]))
         self.assertEqual(missed, [])
+        for item in ("Use Node-RED values", "Picture of the chart"):              # inside a button's menu
+            self.assertIn("Log lab", ask.answer("where is " + item, places)[0])
         # "Screen > Button" in any answer or help text: the button must be there
         names = {where.title(k): k for k in help_content.SCREENS}
         names["Tools"] = names["Commission machine"] = names["Files and logs"] = None

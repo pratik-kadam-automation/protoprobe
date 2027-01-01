@@ -1,5 +1,6 @@
 """log_lab_screen.py -- the Log lab: open gateway or CSV logs, or live readings, and look closely at what happened. Reading is in log_data.py, drawing in log_chart.py."""
 import csv
+import json
 import os
 import queue
 import threading
@@ -7,6 +8,8 @@ import time
 import tkinter as tk
 from tkinter import filedialog, ttk
 
+import lab
+import lab_mqtt_view
 import log_chart
 import log_data as ld
 import logbook as lb
@@ -15,6 +18,7 @@ import themes
 import ui_style
 
 MAX_LANES = 8
+NODE_RED_TOPIC = lab.LAB_TOPIC_PREFIX + "+/data"                    # what the standard flow in the Test lab sends, on this laptop's broker only
 
 
 class LogLabScreen(ttk.Frame):
@@ -30,7 +34,13 @@ class LogLabScreen(ttk.Frame):
         bar = ttk.Frame(self)
         bar.pack(fill="x", padx=20, pady=2)
         self.open_btn = ttk.Button(bar, text="Open logs...", command=self.choose)
-        self.live_btn = ttk.Button(bar, text="Use live values", command=self.toggle_live)
+        self.live_btn = ttk.Menubutton(bar, text="Live chart")
+        self.from_plc, self.from_nodered = tk.BooleanVar(self, value=False), tk.BooleanVar(self, value=False)
+        self.listener, self.node_note = None, ""
+        live_menu = tk.Menu(self.live_btn, tearoff=False)
+        live_menu.add_checkbutton(label="Use ProtoProbe values", variable=self.from_plc, command=self.live_changed)
+        live_menu.add_checkbutton(label="Use Node-RED values (Test lab)", variable=self.from_nodered, command=self.live_changed)
+        self.live_btn.configure(menu=live_menu)
         self.auto_btn = ttk.Button(bar, text="Auto draw", command=self.auto)
         for b in (self.open_btn, self.live_btn, self.auto_btn):
             b.pack(side="left", padx=(0, 6))
@@ -145,8 +155,7 @@ class LogLabScreen(ttk.Frame):
         self._stop.clear()
         self.open_btn.configure(state="disabled")
         base = {} if self.live else dict(self.signals)                      # live readings and files are not mixed
-        if self.live:
-            self.toggle_live()
+        self.stop_live()
         known = set(base)
 
         def work():
@@ -200,32 +209,84 @@ class LogLabScreen(ttk.Frame):
         self.status.configure(text="Live: waiting for values" if self.live else "No log open")
 
     # ---- live ----
-    def toggle_live(self):
-        """Collect what the running connections read. The Live values screen starts and stops the reading."""
-        self.live = not self.live
-        self.live_btn.configure(text="Stop live" if self.live else "Use live values")
-        if self.live:
+    def live_changed(self):
+        """Collect what the running connections read, what the lab Node-RED sends, or both on one chart. The Live values screen starts and stops the reading."""
+        was, self.live = self.live, self.from_plc.get() or self.from_nodered.get()
+        self.live_btn.configure(text="Live: on" if self.live else "Live chart")
+        if self.live and not was:
             self.clear()
-            running = any(c.thread is not None and c.thread.is_alive() for c in self.app.connections.values())
-            self.status.configure(text="Live: waiting for values" if running else "Live: press Start All on Live values first")
-            self.after(1000, self._live_tick)
-        else:
+        if self.from_nodered.get() and self.listener is None:
+            self.listener = lab_mqtt_view.Listener()
+            self.node_note = self.listener.connect("127.0.0.1", self.broker_port, NODE_RED_TOPIC) or "waiting for Node-RED"
+        elif not self.from_nodered.get():
+            self._stop_listening()
+        if not self.live:
             self.status.configure(text="Live stopped. The readings stay on screen.")
+            return
+        running = any(c.thread is not None and c.thread.is_alive() for c in self.app.connections.values())
+        self.plc_note = "waiting for values" if running else "press Start All on Live values first"
+        self._say_live()
+        if self._tick is None:
+            self._tick = self.after(1000, self._live_tick)
+
+    broker_port, plc_note, _tick = lab.MQTT_PORT, "", None
+
+    def stop_live(self):
+        if self.live:
+            self.from_plc.set(False)
+            self.from_nodered.set(False)
+            self.live_changed()
+
+    def _stop_listening(self):
+        listener, self.listener = self.listener, None
+        if listener is not None:
+            threading.Thread(target=listener.disconnect, daemon=True).start()          # it may wait for the network: never on the window's own thread
+
+    def _say_live(self):
+        """What came in from each chosen source, or what it is waiting for."""
+        def count(mine):
+            return max((len(s.t) for n, s in self.signals.items() if n.startswith("Node-RED ") == mine), default=0)
+        parts = []
+        if self.from_plc.get():
+            parts.append(f"{count(False)} readings" if count(False) else self.plc_note)
+        if self.from_nodered.get():
+            lost = "connected" not in self.node_note and self.node_note != "waiting for Node-RED"
+            parts.append("Node-RED: " + (self.node_note if lost or not count(True) else f"{count(True)} messages"))
+        self.status.configure(text="Live: " + "   ".join(parts))
+
+    def _hear(self):
+        """Take in what the lab broker passed on. A kept (retained) message is an old value: not drawn."""
+        while self.listener is not None and not self.listener.events.empty():
+            event = self.listener.events.get_nowait()
+            if event[0] == "status":
+                self.node_note = ("connected, waiting for the first message" if event[2] else "no MQTT broker on this laptop: press Start in Test lab" if event[1].startswith("cannot reach")
+                                  else event[1])
+                continue
+            _kind, when, _topic, payload, _qos, retained = event
+            try:
+                message = json.loads(payload.decode("utf-8"))
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(message, dict) and not retained:
+                self._take("Node-RED", ld.values_of(message), when)
 
     def feed(self, conn_name, tags, values, now=None):
         """Called by the app for every reading of a connection."""
-        if not self.live:
-            return
-        now = now or time.time()
-        for tag in tags:
-            name = f"{conn_name} {tag}"
+        if self.from_plc.get():
+            self._take(conn_name, {tag: values.get(tag) for tag in tags}, now or time.time())
+
+    def _take(self, source, values, now):
+        for tag, value in values.items():
+            name = f"{source} {tag}"
             s = self.signals.get(name) or self.signals.setdefault(name, ld.Signal(name))
-            s.add_live(now, ld.number(values.get(tag)))
+            s.add_live(now, ld.number(value))
         self._new = True
 
     def _live_tick(self):
+        self._tick = None
         if not self.live or not self.winfo_exists():
             return
+        self._hear()
         if self._new and self.winfo_ismapped():
             self._new = False
             if len(self.tree.get_children()) != len(self.signals) and not self.search.get():
@@ -238,8 +299,8 @@ class LogLabScreen(ttk.Frame):
             if self._follow:
                 self.chart.view(low if self._whole else high - size, high, remember=False)
             self._note_follow()
-            self.status.configure(text=f"Live: {max((len(s.t) for s in self.signals.values()), default=0)} readings")
-        self.after(1000, self._live_tick)
+        self._say_live()
+        self._tick = self.after(1000, self._live_tick)
 
     _follow = _whole = True
 
@@ -794,4 +855,5 @@ class LogLabScreen(ttk.Frame):
     def destroy(self):
         self._stop.set()
         self.live = False
+        self._stop_listening()
         super().destroy()

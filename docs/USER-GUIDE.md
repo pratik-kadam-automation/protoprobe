@@ -231,7 +231,7 @@ Draws gateway logs, CSV logs or live values so you can look closely at what happ
 7. Limits: choose a signal, type a number, press Set. Each time beyond it is listed with how long it lasted; click one to go there.
 8. Logbook / OEE: type, paste or open the operator's logbook (on time, off time, any numbers) and press Compare. Signals that tell the same story come first. Next difference shows where they do not agree. At the machine, press Start now and Stop now instead of typing.
 9. OEE there: choose the Running, Count and Reject signals and type the ideal seconds per part. What you do not choose stays not known. Click two points for a part of the log.
-10. Use live values collects what the running connections read, until you press Stop live.
+10. Live chart > Use ProtoProbe values collects what the running connections read. Use Node-RED values adds what the flow in the Test lab sends (Modbus TCP practice PLC, MQTT broker and Node-RED started): tick both to compare the PLC with Node-RED's result on one chart.
 
 **Watch out:**
 - A gap in the line means no reading: nothing is filled in.

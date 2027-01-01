@@ -291,7 +291,8 @@ class Screen(unittest.TestCase):
 
     def test_live_values_arrive_and_a_bad_file_is_said(self):
         s = self.s
-        s.toggle_live()
+        s.from_plc.set(True)
+        s.live_changed()
         for i in range(5):
             s.feed("press", ["Speed", "Count"], {"Speed": i}, T0 + i)
         self.pump(lambda: bool(s.chart.signals))
@@ -300,6 +301,54 @@ class Screen(unittest.TestCase):
         self.pump(lambda: not s._busy)
         self.assertFalse(s.live)
         self.assertIn("not read", s.status.cget("text"))
+
+    def test_node_red_and_plc_values_on_one_chart(self):
+        import json
+        import lab_broker
+        import lab_mqtt_view
+        import socket
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        broker, s = lab_broker.LabBroker(port), self.s
+        broker.start()
+        self.addCleanup(broker.stop)
+        s.broker_port = port
+        s.from_plc.set(True)
+        s.from_nodered.set(True)
+        s.live_changed()
+        self.pump(lambda: "waiting for the first message" in s.status.cget("text"))
+        import paho.mqtt.client as mqtt
+        api = getattr(mqtt, "CallbackAPIVersion", None)
+        sender = mqtt.Client(api.VERSION2, client_id="t") if api else mqtt.Client(client_id="t")
+        sender.connect("127.0.0.1", port)
+        sender.loop_start()
+        self.addCleanup(sender.loop_stop)
+        s.feed("plc", ["Speed"], {"Speed": 10})
+        sender.publish("protoprobe-lab/DP_DEMO_001/data", json.dumps({"deployment_id": "DP_DEMO_001", "gateway_id": "G", "data": {"L1_Speed": 12.5, "L1_run": True}}))
+        sender.publish("protoprobe-lab/test", json.dumps({"other": 1}))
+        sender.publish("protoprobe-lab/DP_DEMO_001/data", "not json")
+        self.pump(lambda: "Node-RED L1_run" in s.signals)
+        self.assertEqual({n: x.v for n, x in s.signals.items()}, {"plc Speed": [10.0], "Node-RED L1_Speed": [12.5], "Node-RED L1_run": [1.0]})
+        self.pump(lambda: "1 messages" in s.status.cget("text"))
+        s.listener.events.put(("message", 1.0, "protoprobe-lab/x/data", b'{"data": {"old": 1}}', 0, True))
+        s._hear()
+        self.assertNotIn("Node-RED old", s.signals)
+        s.from_nodered.set(False)
+        s.live_changed()
+        self.assertEqual((s.live, s.listener), (True, None))
+        s.stop_live()
+        self.assertFalse(s.live)
+        self.assertIn("plc Speed", s.signals)
+
+    def test_no_broker_is_said(self):
+        s = self.s
+        s.broker_port = 1                                       # nothing listens there
+        s.from_nodered.set(True)
+        s.live_changed()
+        self.pump(lambda: "Test lab" in s.status.cget("text"))
+        self.assertIn("no MQTT broker", s.status.cget("text"))
+        s.stop_live()
 
 
 if __name__ == "__main__":

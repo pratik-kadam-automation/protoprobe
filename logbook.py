@@ -389,7 +389,7 @@ def why_nothing(signals, entries):
         return "Write or open a logbook first."
     seen = [s for s in signals if s.t]
     if not seen:
-        return "Open a log, or use live values."
+        return "Open a log, or press Live chart."
     a, b = min(s.t[0] for s in seen), max(s.t[-1] for s in seen)
     last = max(e.end or e.start for e in entries)
     if last < a or entries[0].start > b:
