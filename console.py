@@ -141,7 +141,7 @@ def log_to_file(host, conn, seconds, every, path, say, stopped, clock=time.time,
                 failed += 1
                 if failed == 1:
                     say(f"reading {rows}: {error or 'some tags gave no value'}")
-            due += every
+            due = max(due + every, clock())                              # a late reading is not made up for by a quick burst
             while clock() < min(due, end) and not stopped():
                 sleep(min(0.2, max(0.0, due - clock())))
     return rows, failed

@@ -3,6 +3,7 @@
 Off until the engineer switches it on; listens on 127.0.0.1 only and wants the key from connector.json (new at every switch-on, removed at switch-off). It only reads.
 The PLC program, the Node-RED flow and the capture are read HERE; what goes out is a finding, never the rung, the code or a packet. Addresses, the names of the job and every
 word the engineer adds are replaced (Mask) and put back in the next question. The steps the AI notes and what ProtoProbe saw itself are kept apart (steps_text): only the second is proof. What an AI can open on the laptop without this connector is not in our hands: the window says so."""
+import contextlib
 import hmac
 import ipaddress
 import json
@@ -19,6 +20,7 @@ import capture
 import comm_faults
 import connector_tools as ct
 import device_registers
+import sample_record
 import console
 import find_plc
 import logic_replay
@@ -97,6 +99,9 @@ class Mask:
         return value
 
 
+READERS = {"read_registers", "read_values", "find_serial_device", "diagnose"}          # these ask a device themselves; a recording waits for them
+
+
 class Work:
     """The tools. host: console.Host. app(): {"capture", "reader", "folder", "devices", "flow", "sent"}: what the screens hold now."""
 
@@ -105,6 +110,7 @@ class Work:
         self.save = None                                                 # save({"mode", "port"/"host", ...}, tags) -> (connection, how many were new); the app gives it
         self.allow = lambda question, stopped, **_more: None                      # the window's own question to the engineer: True, False, or None when nobody could be asked
         self.links, self.start, self.slmp = plc_software.start_menu, plc_software.start, find_plc.check_mitsubishi
+        self.samples, self.busy = {}, threading.Lock()                   # connection -> its last recording; busy: one reader of the devices at a time
         self.steps, self.seen = [], []                                   # noted by the AI; seen by ProtoProbe itself
 
     def saw(self, text):
@@ -133,7 +139,8 @@ class Work:
             kind = wanted["properties"][name]["type"]
             if not isinstance(v, {"string": str, "integer": int, "array": list}[kind]) or isinstance(v, bool):
                 raise ValueError(f"'{name}' must be a {'list' if kind == 'array' else 'whole number' if kind == 'integer' else 'text'}.")
-        getattr(self, "do_" + tool)(say=say, stopped=stopped, **args)
+        with self.busy if tool in READERS else contextlib.nullcontext():
+            getattr(self, "do_" + tool)(say=say, stopped=stopped, **args)
 
     # ---- who may be asked ----
     def _near(self, ip):
@@ -479,6 +486,47 @@ class Work:
         elif not conn:
             say("M300 POINT TABLE, one line per tag, apart from the message: Name | Slave | Function (03 holding, 04 input, 01 coil) | Address from 0 | Data type | Word order | Unit | Kind (instantaneous, cumulative, boolean, delta).")
 
+    # ---- a sample of the values ----
+    def record(self, conn, tags, minutes=sample_record.MINUTES):
+        now = self.samples.get(conn.name)
+        if now and now.running:
+            raise ValueError(f"{conn.name} is being recorded already, {now.left()} seconds to go. Call sample_result then.")
+        others = [s.name for s in self.samples.values() if s.running]
+        if others:
+            raise ValueError(f"{others[0]} is being recorded now. One at a time.")
+        self.samples[conn.name] = s = sample_record.Sample(self.host, conn, tags, minutes, self.busy)
+        return s
+
+    def stop_samples(self):
+        for s in self.samples.values():
+            s.stop()
+
+    def do_record_sample(self, connection, say, stopped, minutes=sample_record.MINUTES):
+        conn = console.find(self.host, connection)
+        self._target(conn.name)
+        if not 1 <= minutes <= 60:
+            raise ValueError("minutes is 1 to 60.")
+        if not conn.tags or len(conn.tags) > 200:
+            raise ValueError(f"{conn.name} has {len(conn.tags)} tags. A recording takes 1 to 200.")
+        s = self.record(conn, conn.tags, minutes)
+        say(f"Recording {len(s.tags)} tags of {conn.name} every {s.every} seconds for {minutes} minutes. ProtoProbe and the AI connector must stay on. Then call sample_result.")
+
+    def do_sample_result(self, connection, say, stopped):
+        conn = console.find(self.host, connection)
+        s = self.samples.get(conn.name)
+        if s is None:
+            raise ValueError(f"Nothing was recorded for {conn.name} since ProtoProbe was started. record_sample does it.")
+        rows, seconds, tags = sample_record.summary(s.path)
+        if not rows:
+            raise ValueError(f"No reading yet.{' ' + s.error if s.error else ''}")
+        say(f"{rows} readings over {seconds // 60} min {seconds % 60} s." + (f" Still recording, {s.left()} seconds to go." if s.running else ""))
+        say(console.table(tags, ("Tag", "Readings", "Missing", "Lowest", "Highest", "Last", "What it did")))
+        if s.error:
+            say(f"First problem: {s.error}")
+        say("A short sample shows how a tag behaves, not that the register or the scaling is right: compare one value with the device's display.")
+        if not s.running and any(t[1] for t in tags):
+            self.saw(f"{conn.name}: sample of {rows} readings recorded")
+
     def do_known_registers(self, model, say, stopped):
         d = device_registers.find(model)
         if d is None:
@@ -531,7 +579,7 @@ class Work:
         if not made:
             raise ValueError("No tag was given.")
         box = []
-        answer = self.allow(f"The AI asks to save {len(made)} tags of {where}, ID {device_id} ({'checked with the list of the maker' if known else 'registers from: ' + source.strip()[:80] + ', NOT checked by ProtoProbe'}): {', '.join(t['name'] for t in made[:8])}{' ...' if len(made) > 8 else ''}", stopped, yes="Save", run=lambda: box.append(self.save(p, made)))
+        answer = self.allow(f"The AI asks to save {len(made)} tags of {where}, ID {device_id} ({'checked with the list of the maker' if known else 'registers from: ' + source.strip()[:80] + ', NOT checked by ProtoProbe'}): {', '.join(t['name'] for t in made[:8])}{' ...' if len(made) > 8 else ''}. Save also records their values for {sample_record.MINUTES} minutes into a file on this laptop.", stopped, yes="Save", run=lambda: box.append(self.save(p, made)))
         if answer is None:
             raise ValueError("The engineer did not answer. ProtoProbe's AI connector window must be open (the AI button at the top right): press Save there. Nothing was saved.")
         if not answer or not box:
@@ -540,6 +588,13 @@ class Work:
         self.saw(f"{name}: {new} tags saved (registers from: {source.strip()[:80]})")
         if known:
             say(console.table([(t["name"], t["address"], known.rows[t["address"]][0], t.get("unit", "")) for t in made], ("Tag", "Address", "In the maker's list", "Unit")))
+        conn, names = self.host.connections().get(name), {t["name"] for t in made}
+        if conn is not None:
+            try:
+                self.record(conn, [t for t in conn.tags if t["name"] in names])
+                say(f"Their values are now recorded for {sample_record.MINUTES} minutes. Call sample_result after that.")
+            except Exception as exc:                                     # the tags are saved all the same
+                say(f"Their values are not recorded: {exc}")
         say(f"Saved: {new} new tags on the connection {name}." + (f" {len(made) - new} were there already under that name and were left as they are." if new < len(made) else "") + (" Word order: known for this device." if proven else " The word order is NOT proven: compare one value that is not 0 with the display." if any(t["data_type"].startswith("float") for t in made) else "") + f" Next: read_values (connection {name}), compare with the device's display, then gateway_format.")
 
     def do_program_file_help(self, say, stopped, file_name="", message=""):
@@ -607,6 +662,7 @@ class Connector:
         if sock is None:
             return
         self.cancel.set()
+        self.work.stop_samples()
         sock.close()
         try:
             os.remove(self.key_path)

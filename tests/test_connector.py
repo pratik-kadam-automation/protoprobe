@@ -6,6 +6,8 @@ import socket
 import subprocess
 import sys
 import tempfile
+import tomllib
+import types
 import threading
 import time
 import unittest
@@ -14,12 +16,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 import ask  # noqa: E402
 import capture  # noqa: E402
+import codex_setup  # noqa: E402
 import connector as cn  # noqa: E402
 import connector_tools as ct  # noqa: E402
 import console  # noqa: E402
 import help_content  # noqa: E402
 import project_files as pf  # noqa: E402
 import protoprobe_connector as pc  # noqa: E402
+import sample_record as sr  # noqa: E402
 import test_logic_replay as made  # noqa: E402
 
 PLC, PC = "192.168.1.50", "192.168.1.70"
@@ -70,10 +74,92 @@ class Case(unittest.TestCase):
         return self.link.answer(tool, args)
 
 
+class Samples(Case):
+    """A recording after Save, on a fake device and a fast clock."""
+
+    def record(self, readings, tags):
+        now, feed, folder = [1000000.0], iter(readings), self.folder
+        h = types.SimpleNamespace(folder=lambda: folder, read=lambda _c, _t: next(feed))
+        s = sr.Sample(h, types.SimpleNamespace(name="modbus COM5"), [{"name": n} for n in tags], 1, threading.Lock(), clock=lambda: now[0], sleep=lambda sec: now.__setitem__(0, now[0] + max(sec, 0.01)))
+        s.thread.join(20)
+        return s
+
+    def test_the_file_and_what_each_tag_did(self):
+        s = self.record([({"kWh": 100.5 + i, "V": 230 + i % 3, "Run": i % 2, "Gone": None, "Zero": 0.0}, None) for i in range(40)], ["kWh", "V", "Run", "Gone", "Zero"])
+        rows, seconds, tags = sr.summary(s.path)
+        self.assertEqual((rows, s.rows, s.failed, s.running), (12, 12, 12, False))
+        self.assertEqual(seconds, 55)
+        did = {t[0]: t for t in tags}
+        self.assertIn("only went up", did["kWh"][6])
+        self.assertEqual((did["kWh"][3], did["kWh"][4], did["V"][6], did["Zero"][6]), ("100.5", "111.5", "went up and down", "did not change"))
+        self.assertIn("on / off, changed 11", did["Run"][6])
+        self.assertEqual(did["Gone"][1:3] + did["Gone"][6:], (0, 12, "no value"))
+
+    def test_a_driver_that_breaks_is_told(self):
+        s = self.record([({"V": 1}, None)], ["V"])                     # the second reading raises
+        self.assertIn("StopIteration", s.error)
+        self.assertFalse(s.running)
+
+    def test_the_tools(self):
+        self.host.folder = lambda: self.folder
+        self.assertIn("Nothing was recorded", self.ask("sample_result", connection="Press Acme")[0])
+        text, failed = self.ask("record_sample", connection="Press Acme", minutes=5)
+        self.assertFalse(failed, text)
+        self.assertIn("recorded already", self.ask("record_sample", connection="Press Acme")[0])
+        self.assertTrue(self.ask("record_sample", connection="Press Acme", minutes=61)[1])
+        s = self.link.work.samples["Press Acme"]
+        end = time.time() + 5
+        while os.path.getsize(s.path) < 40 and time.time() < end:
+            time.sleep(0.05)
+        text, failed = self.ask("sample_result", connection="Press Acme")
+        self.assertFalse(failed, text)
+        self.assertIn("Still recording", text)
+        self.assertNotIn("Acme", text)
+        self.assertNotIn(self.folder, text)
+        self.link.stop()                                                 # switching off ends it
+        s.thread.join(5)
+        self.assertFalse(s.running)
+
+
+class SetUpChatGPT(unittest.TestCase):
+    ENTRY = cn.setup_text("C:\\Program Files\\ProtoProbe\\protoprobe-connector.exe", kind="toml")
+
+    def put(self, text):
+        path = os.path.join(tempfile.mkdtemp(), "config.toml")
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        return path, codex_setup.set_up(self.ENTRY, path)
+
+    def test_everything_else_stays(self):
+        old = 'model = "x"\r\n# a note\r\n[mcp_servers.protoprobe]\r\ncommand = "old"\r\n\r\n[mcp_servers.protoprobe.env]\r\nA = "1"\r\n\r\n[mcp_servers.other]\r\ncommand = "o"\r\n'
+        path, (done, text) = self.put(old)
+        self.assertTrue(done, text)
+        with open(path, encoding="utf-8", newline="") as f:
+            new = f.read()
+        self.assertEqual(new.replace("\r\n", "").count("\n"), 0)
+        self.assertIn("# a note", new)
+        data = tomllib.loads(new)
+        self.assertEqual(data["mcp_servers"]["other"], {"command": "o"})
+        self.assertEqual(data["mcp_servers"]["protoprobe"], tomllib.loads(self.ENTRY)["mcp_servers"]["protoprobe"])
+        kept = [n for n in os.listdir(os.path.dirname(path)) if "before-protoprobe" in n]
+        with open(os.path.join(os.path.dirname(path), kept[0]), encoding="utf-8", newline="") as f:
+            self.assertEqual(f.read(), old)
+        self.assertIn("already", codex_setup.set_up(self.ENTRY, path)[1])
+
+    def test_nothing_is_changed_when_it_is_not_sure(self):
+        for old in ('mcp_servers = {protoprobe = {command = "k"}}\n', "a = \n"):
+            path, (done, _text) = self.put(old)
+            self.assertFalse(done)
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(f.read(), old)
+            self.assertEqual(os.listdir(os.path.dirname(path)), ["config.toml"])
+        self.assertIn("not on this laptop", codex_setup.set_up(self.ENTRY, os.path.join(tempfile.mkdtemp(), "no", "config.toml"))[1])
+
+
 class Tools(Case):
     def test_every_tool_is_there_and_only_reads(self):
         self.assertEqual({n[3:] for n in dir(cn.Work) if n.startswith("do_")}, ct.NAMES)
-        self.assertEqual({t["name"] for t in ct.TOOLS if not t["annotations"]["readOnlyHint"]}, {"open_software", "note_step", "save_tags"})      # both stay on the laptop
+        self.assertEqual({t["name"] for t in ct.TOOLS if not t["annotations"]["readOnlyHint"]}, {"open_software", "note_step", "save_tags", "record_sample"})      # both stay on the laptop
         for t in ct.TOOLS:
             self.assertFalse(t["annotations"]["destructiveHint"], t["name"])
             self.assertFalse(t["inputSchema"]["additionalProperties"])
@@ -261,6 +347,7 @@ class Tools(Case):
 
     def test_save_tags_only_after_the_button_and_only_what_can_be_read(self):
         work, kept, asked = self.link.work, [], []
+        self.host.folder = lambda: self.folder
         conns = self.host.connections()
         self.host.connections = lambda: conns
 
@@ -300,6 +387,8 @@ class Tools(Case):
         text, failed = call(good)
         self.assertFalse(failed, text)
         self.assertRegex(text, r"Total_kWh +58 +kWh")
+        self.assertIn("now recorded for 10 minutes", text)
+        self.assertEqual([t["name"] for t in work.samples["modbus_COM5"].tags], ["Voltage_L1_N", "Total_kWh"])
         self.assertEqual(kept[0][0]["baud"], 9600)
         self.assertEqual([t["data_type"] for t in kept[0][1]], ["float32_le", "float32_le"])
         text, failed = self.ask("gateway_format", connection="modbus_COM5", deployment_id="D1", gateway_id="G1")

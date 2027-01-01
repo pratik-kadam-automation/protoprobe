@@ -7,6 +7,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, ttk
 
+import codex_setup
 import connector
 import problem_report
 import themes
@@ -37,7 +38,8 @@ class ConnectorWindow(tk.Toplevel):
         self.state_label = ttk.Label(row, text="")
         self.state_label.pack(side="left", padx=10)
         ttk.Button(row, text="Open log folder", command=self.open_logs).pack(side="right")
-        setup = ttk.Menubutton(row, text="Copy setup for the AI application")
+        ttk.Button(row, text="Set up ChatGPT", command=self.set_up_chatgpt).pack(side="right")
+        setup = ttk.Menubutton(row, text="Other AI")
         menu = tk.Menu(setup, tearoff=False)
         for name in APPS:
             menu.add_command(label=name, command=lambda n=name: self.copy_setup(n))
@@ -65,6 +67,9 @@ class ConnectorWindow(tk.Toplevel):
         self.ask_bar = ttk.Frame(self)
         self.ask_bar.pack(fill="x", **pad)
         self.asked, self.ask_row = None, None
+        self.sample_row = ttk.Frame(self)
+        self.sample_row.pack(fill="x", **pad)
+        self.sample_label, self.sample_stop = ttk.Label(self.sample_row, text=""), ttk.Button(self.sample_row, text="Stop recording", command=link.work.stop_samples)
         row = ttk.Frame(self)
         row.pack(fill="x", pady=(10, 2), **pad)
         ttk.Label(row, text="Questions and what went out").pack(side="left")
@@ -102,7 +107,21 @@ class ConnectorWindow(tk.Toplevel):
             pass
         if self.asked and self.asked["done"].is_set():
             self.hide_question()
+        self.show_sample()
         self.after(150, self._pump)
+
+    def show_sample(self):
+        s = next((s for s in list(self.link.work.samples.values()) if s.running), None)
+        if s:
+            self.sample_label.configure(text=f"Recording {len(s.tags)} tags of {s.name}: {s.left() // 60}:{s.left() % 60:02d} to go")
+        if bool(s) != bool(self.sample_label.winfo_manager()):
+            for w, side in ((self.sample_label, "left"), (self.sample_stop, "right")):
+                w.pack(side=side, pady=(8, 0)) if s else w.pack_forget()
+            if not s:
+                self.sample_row.configure(height=1)
+                last = max(self.link.work.samples.values(), key=lambda x: x.path, default=None)
+                if last:
+                    self.say(f"Recorded {last.rows} readings of {last.name}: {last.path}" + (f" ({last.failed} with a value missing)" if last.failed else ""))
 
     # ---- may this program open? ----
     def allow(self, question, stopped, seconds=60, yes="Open", run=None):
@@ -181,6 +200,13 @@ class ConnectorWindow(tk.Toplevel):
             return connector.setup_text(os.path.join(os.path.dirname(sys.executable), "protoprobe-connector.exe"), kind=kind)
         python = os.path.join(os.path.dirname(sys.executable), "python.exe") if sys.executable.lower().endswith("pythonw.exe") else sys.executable
         return connector.setup_text("", python, os.path.join(here, "protoprobe_connector.py"), kind)
+
+    def set_up_chatgpt(self):
+        try:
+            done, text = codex_setup.set_up(self.setup("toml"))
+        except OSError as exc:
+            done, text = False, f"ChatGPT's settings file could not be written, nothing was changed: {exc}"
+        self.say(text, "" if done else "failed")
 
     def copy_setup(self, name="Claude Desktop"):
         kind, where = APPS[name]
