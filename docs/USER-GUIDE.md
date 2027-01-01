@@ -226,11 +226,14 @@ Draws gateway logs, CSV logs or live values so you can look closely at what happ
 3. Click one moment, then a second one: the time between them and every change is shown.
 4. Right-click to mark a moment. Save marks writes them with the values to a CSV.
 5. Scatter draws two signals against each other. Drag a box over dots to see those moments on the chart; click a dot to go there.
-6. Use live values collects what the running connections read, until you press Stop live.
+6. Batches draws every batch from the same start. Red is the one furthest from the typical curve. Click a line to see that batch.
+7. Limits: choose a signal, type a number, press Set. Each time beyond it is listed with how long it lasted; click one to go there.
+8. Use live values collects what the running connections read, until you press Stop live.
 
 **Watch out:**
 - A gap in the line means no reading: nothing is filled in.
 - Zoomed out, each pixel keeps its highest and lowest value, so a short spike stays visible.
+- A batch is called odd only among four or more finished ones. Odd is not the same as bad: look at it.
 - A date such as 03/04 is read as day first. Times without a zone are taken as this laptop's time.
 
 **Can I skip it?** Skip it if you have no logs yet.

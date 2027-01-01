@@ -3,6 +3,7 @@ Data and text only. The facts come from documents, not from trying each PLC; eve
   W  Wecon PIStudio manual, PLC protocol pages (a third party: its values are the defaults of that HMI)   https://wecon.gitbook.io/pistudio-manual
   M  PUSR M300 manual, protocol table, and the protocol list of a gateway with firmware V1.1.90 (docs/m300-protocols.md)
   T  Teltonika RUT956 and RUTC41 datasheets: Modbus, OPC UA, DNP3, DLMS, BACnet router. No Siemens, Mitsubishi, Omron or EtherNet/IP reader is listed.
+  O  other makers' pages and manuals, and a few third-party ones, listed with links in comm_faults.SOURCES
   P  ProtoProbe's own drivers and docs/plc-connection-guide.html
 Before this is relied on at a site, the PLC maker's manual decides."""
 import collections
@@ -46,6 +47,42 @@ PLCS = (
     Plc("Any OPC UA server (SCADA, HMI, newer PLC)", "Ethernet", "Often 4840; the server decides", "Server on, a login or security policy, and the certificate trusted.", "Yes", "Not listed as a source; it can serve OPC UA",
         "Yes (OPC UA client)", "M T P", "opc ua opcua scada wincc ignition aveva kepware"),
     Plc("BACnet/IP building controller", "Ethernet", "47808 (UDP)", "Device number.", "Yes, not tried on a device", "Yes", "Router only", "M T P", "bacnet hvac bms chiller"),
+    Plc("Siemens LOGO!", "Ethernet", "102", "An S7 connection set up in LOGO!Soft Comfort.", "Not tried", "Not checked", NET_ONLY, "W",
+        "siemens logo"),
+    Plc("Mitsubishi L series", "Ethernet (built in)", "Set in GX Works2, example 1025", "Binary code; own port number. Write, then restart the PLC.", "Not tried", "Not checked", NET_ONLY, "W",
+        "l02 l series melsec gx works2 mitsubishi"),
+    Plc("Omron NJ / NX with OPC UA", "Ethernet (OPC UA)", "4840", "OPC UA server on in Sysmac Studio; trust the client's certificate there.", "By OPC UA, not tried", "Not checked", NET_ONLY, "O",
+        "omron nj nx102 nx502 nx701 nj501 sysmac opc ua"),
+    Plc("Schneider M221", "Ethernet or RS485 (Modbus)", "502", "Machine Expert Basic: ETH1 > Security Parameters > Modbus Server on.", YES_MODBUS, YES_MODBUS, YES_MODBUS, "O M",
+        "schneider modicon m221"),
+    Plc("Schneider M241 / M251", "Ethernet or RS485 (Modbus)", "502, can be changed by a script", "Modbus server in the project.", YES_MODBUS, YES_MODBUS, YES_MODBUS, "O M",
+        "schneider modicon m241 m251"),
+    Plc("Beckhoff TwinCAT 3", "Ethernet (ADS), or OPC UA / Modbus TCP", "48898 for ADS; PLC program on ADS port 851", "An AMS route on both sides.", "No ADS. OPC UA or Modbus if the PC has it", "Not checked", NET_ONLY, "O",
+        "beckhoff twincat ads cx ipc"),
+    Plc("Keyence KV-8000", "Ethernet (upper link)", "8501", "KV Studio, Unit settings: Upper Link Communication on. Then power off and on.", "No", "Not checked", NET_ONLY, "O",
+        "keyence kv kv8000 kv7500"),
+    Plc("Panasonic FP0H / FP7", "Ethernet (MEWTOCOL)", "FP0H 9094; FP7 set in the PLC", "System connection: MEWTOCOL-COM slave, TCP server.", "No", "Not checked", NET_ONLY, "O",
+        "panasonic fp0h fp7 mewtocol fpwin"),
+    Plc("Hitachi EHV", "Ethernet", "3004 to 3007", "IP address in the PLC, save, restart.", "No", "Not checked", NET_ONLY, "W",
+        "hitachi ehv"),
+    Plc("Yaskawa MP (iec types)", "Ethernet (Modbus TCP)", "502 for Modbus TCP", "Other MP types speak MEMOBUS through the 218IF module.", YES_MODBUS, YES_MODBUS, YES_MODBUS, "O M",
+        "yaskawa mp3300iec mp2000iec mp2300 memobus motion servo sigma"),
+    Plc("Delta ASDA-B2 servo", "RS485 / RS232 (Modbus), connector CN3", "Serial", "P3-00 station, P3-01 speed, P3-02 format (6 = RTU 8 N 2), P3-05 RS485 or RS232.", YES_MODBUS, YES_MODBUS, YES_MODBUS, "O M",
+        "delta asda b2 servo drive motion"),
+    Plc("FANUC CNC", "Ethernet (FOCAS)", "8193", "FOCAS over Ethernet, an option on some controls; IP and TCP port on the CNC.", "No", "Not checked", NET_ONLY, "O",
+        "fanuc cnc focas 0i 30i 31i"),
+    Plc("Siemens SINUMERIK 840D sl / 828D", "Ethernet X130 (OPC UA)", "4840", "Licence Access MyMachine / OPC UA, administrator password, port open in the control's firewall, restart.", "By OPC UA, not tried", "Not checked", NET_ONLY, "O",
+        "sinumerik 840d 828d cnc opc ua"),
+    Plc("Haas CNC (Next Gen)", "Ethernet (MTConnect, or data collection)", "8082, or the port in Setting 143", "Setting 143 = port for data collection; not 8082 or 9090 to 9999.", "No", "Not checked", NET_ONLY, "O",
+        "haas cnc ngc mtconnect"),
+    Plc("Mitsubishi CNC M70 / M80 / M800", "Ethernet", "683", "IP address on the CNC.", "No", "Not checked", NET_ONLY, "O",
+        "cnc m70 m80 m800 mitsubishi meldas"),
+    Plc("Heidenhain TNC", "Ethernet (OPC UA, or DNC)", "19000 for DNC; OPC UA as set on the control", "TNC 640 / TNC7: option 56 (OPC UA) or option 18 (DNC).", "By OPC UA, not tried", "Not checked", NET_ONLY, "O",
+        "heidenhain tnc 640 530 cnc"),
+    Plc("Mazak / Okuma / Hurco CNC", "Ethernet (MTConnect)", "Often 5000 or 7878", "MTConnect, often an option of the machine maker.", "No", "Not checked", NET_ONLY, "O",
+        "mazak okuma hurco cnc mtconnect"),
+    Plc("BACnet MS/TP controller", "RS485", "Serial; same speed everywhere", "Own MAC number 0 to 127; Max Masters at least the highest one.", "Only through a BACnet router", "Not checked", NET_ONLY, "O",
+        "bacnet mstp ms/tp hvac bms chiller"),
 )
 CAPTION = "From makers' and gateway documents, not tried on every PLC. The PLC's own manual decides."
 

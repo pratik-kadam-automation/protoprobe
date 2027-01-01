@@ -241,11 +241,98 @@ def pairs(a, b, start, end):
     return out
 
 
-def columns(s, start, end, width):
+def starts(s):
+    """(times, rule): the moments a batch begins, from one signal. On / off signal: it switches on. Otherwise a counter: it falls back (kWh of the batch) or steps up (batches done),
+    whichever it does more often. ([], "") when the signal does neither."""
+    v = s.v
+    if len(v) < 3:
+        return [], ""
+    if s.two_state():
+        low = min(v)
+        on = [s.t[i] for i in range(1, len(v)) if v[i - 1] == low < v[i]]
+        return (on, "switches on") if on else ([], "")
+    ups = sum(1 for a, b in zip(v, v[1:]) if b > a)
+    downs = sum(1 for a, b in zip(v, v[1:]) if b < a)
+    if downs * 5 > ups:                                                                   # it moves both ways: not a counter
+        return [], ""
+    size, peak, back = max(v) - min(v), v[0], []
+    for i in range(1, len(v)):
+        if v[i] < 0.5 * peak and peak > 0.05 * size:
+            back.append(s.t[i])
+            peak = v[i]
+        peak = max(peak, v[i])
+    steps = [s.t[i] for i in range(1, len(v)) if v[i] > v[i - 1]]
+    if len(steps) <= len(v) / 20 and len(steps) > len(back):
+        return steps, "steps up"
+    return (back, "starts again from zero") if back else ([], "")
+
+
+def spans(s, times):
+    """[(start, end, finished)] of the batches of a signal. What lies before the first start is left out; the last one is not finished."""
+    if not s.t:
+        return []
+    times = [t for t in sorted(set(times)) if s.t[0] <= t < s.t[-1]]
+    return [(a, b, n + 1 < len(times)) for n, (a, b) in enumerate(zip(times, times[1:] + [s.t[-1]]))]
+
+
+def at(s, t, part=None):
+    """The value at a time, or None. part: a batch; the reading that ends it already belongs to the next one."""
+    i = s.nearest(t)
+    if i is not None and part and part[2] and s.t[i] >= part[1]:
+        i = i - 1 if i not in s.gaps and s.t[i - 1] >= part[0] else None
+    return None if i is None else s.v[i]
+
+
+def typical(s, parts, points=60):
+    """(curve, odd): the middle value of the finished batches at each time after the start, [(seconds, value)], and the index of the batch that is furthest from it, or None.
+    Four finished batches are needed to call one odd, and it must be three times further away than the middle batch is."""
+    done = [n for n, p in enumerate(parts) if p[2]]
+    if len(done) < 4:
+        return [], None
+    size = statistics.median(parts[n][1] - parts[n][0] for n in done)
+    grid = [size * k / points for k in range(points + 1)]
+    rows = {n: [at(s, parts[n][0] + g, parts[n]) if parts[n][0] + g < parts[n][1] else None for g in grid] for n in done}
+    curve = []
+    for k, g in enumerate(grid):
+        have = [rows[n][k] for n in done if rows[n][k] is not None]
+        curve.append((g, statistics.median(have)) if len(have) * 2 >= len(done) else None)
+    far = {}
+    for n in done:
+        d = [abs(x - c[1]) for x, c in zip(rows[n], curve) if x is not None and c is not None]
+        if len(d) * 4 >= points:                                                          # a batch that is mostly a gap says nothing
+            far[n] = statistics.fmean(d)
+    odd = max(far, key=far.get) if len(far) >= 4 else None
+    if odd is not None and (far[odd] <= 3 * statistics.median(far.values()) or far[odd] == 0):
+        odd = None
+    return [c for c in curve if c], odd
+
+
+def crossings(s, limit, above=True):
+    """[(start, end, worst value, how it ended)] for each time the signal is beyond a limit. How: "back" (a reading inside the limit again), "gap" (no reading after it) or "end" (the log
+    ends). A gap is never counted as beyond the limit."""
+    out, first, worst = [], None, None
+    for i, v in enumerate(s.v):
+        if first is not None and i in s.gaps:
+            out.append((first, s.t[i - 1], worst, "gap"))
+            first = None
+        if v > limit if above else v < limit:
+            first, worst = (s.t[i], v) if first is None else (first, max(worst, v) if above else min(worst, v))
+        elif first is not None:
+            out.append((first, s.t[i], worst, "back"))
+            first = None
+    if first is not None:
+        out.append((first, s.t[-1], worst, "end"))
+    return out
+
+
+def columns(s, start, end, width, part=None):
     """What to draw between two times: a list of lines, each [(time, value), ...]. With more readings than pixels, each pixel keeps its lowest and highest value, so a short spike
-    is never lost."""
+    is never lost. part: one batch, and nothing of the next one."""
     i, j = s.span(start, end)
-    i, j = max(0, i - 1), min(len(s.t), j + 1)                                            # one outside on each side, so the line reaches the edge
+    if part:
+        j = bisect.bisect_left(s.t, part[1]) if part[2] else j
+    else:
+        i, j = max(0, i - 1), min(len(s.t), j + 1)                                        # one outside on each side, so the line reaches the edge
     if i >= j:
         return []
     cuts = [i] + sorted(g for g in s.gaps if i < g < j) + [j]

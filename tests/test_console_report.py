@@ -15,6 +15,7 @@ import ask  # noqa: E402
 import capture  # noqa: E402
 import console  # noqa: E402
 import help_content  # noqa: E402
+import comm_faults  # noqa: E402
 import plc_guide  # noqa: E402
 import problem_report  # noqa: E402
 
@@ -121,6 +122,43 @@ class Ask(unittest.TestCase):
                                 ("3 sigma formula", "Limits"), ("counter reset formula", "Counter formula"), ("combine two words", "32-bit")):
             self.assertTrue(ask.answer(question)[0].startswith(title), (question, ask.answer(question)[0][:60]))
 
+    def test_faults_of_every_kind_of_machine(self):
+        for question, title in (("fanuc cnc not connecting", "FANUC CNC"), ("how to read haas machine", "Haas"), ("sinumerik 840d opc ua", "Siemens SINUMERIK"), ("cnc data", "Data from a CNC"),
+                                ("bacnet ms/tp device missing", "BACnet MS/TP"), ("bacnet not finding device", "BACnet/IP"), ("servo not communicating", "Servo or drive"), ("delta asda servo modbus", "Delta ASDA"),
+                                ("ethercat drive not running", "EtherCAT"), ("high speed counter missing pulses", "Fast signals"), ("intouch opc ua", "InTouch"), ("connect ignition", "Ignition"), ("wincc opc ua not connecting", "WinCC"),
+                                ("kepware connection", "Kepware"), ("opc da dcom problem", "OPC DA"), ("ipc connect", "Industrial PC"), ("opc ua certificate", "OPC UA"), ("opc ua", "OPC UA"), ("omron fins not connecting", "Omron"),
+                                ("schneider m221 not connecting", "Schneider M221"), ("rs485 termination", "RS485 line"), ("plc connection drops sometimes", "Connected, then it drops"), ("panasonic plc", "Panasonic"),
+                                ("allen bradley not connecting", "Allen-Bradley"), ("mitsubishi cnc m80", "Mitsubishi CNC"), ("beckhoff plc", "Beckhoff"), ("opc ua not connecting", "OPC UA"),
+                                ("mitsubishi cnc", "Data from a CNC"), ("s7 1500 connection drops", "Connected, then"), ("plc communication problem", "No answer"), ("yaskawa servo", "Yaskawa")):
+            self.assertTrue(ask.answer(question)[0].startswith(title), (question, ask.answer(question)[0][:60]))
+
+    def test_error_codes(self):
+        for question, family, code in (("modbus exception 2", "modbus", "2"), ("exception code 0x0B", "modbus", "0B"), ("0xC059", "mc", "C059"), ("mitsubishi error C05Bh", "mc", "C05B"), ("fins error 1101", "fins", "1101"),
+                                       ("fanuc error -16", "focas", "-16"), ("ethercat 001B", "ethercat", "001B"), ("allen bradley error 0x0204", "cip", "01/0204"), ("BadCertificateUntrusted", "ua", "BadCertificateUntrusted"),
+                                       ("Bad_Timeout opc ua", "ua", "BadTimeout"), ("CPU : Item not available", "s7", "Item not available"), ("F08501", "drive", "F08501"), ("servo AL.8E", "drive", "AL.8E"),
+                                       ("twincat error 1861", "ads", "1861"), ("0x80070005", "dcom", "80070005")):
+            self.assertIn((family, code), [(c.family, c.code) for c in comm_faults.find(question)], question)
+        for question in ("s7-1200 port?", "ping 192.168.1.50", "rack 0 slot 1", "connect 2 plc", "port 502 open", "log Count 600 5 a.csv", "4-20 ma scaling", "read 4 values", "fx5u 5007", "opc.tcp://192.168.1.50:4840"):
+            self.assertEqual(comm_faults.find(question), [], question)
+        self.assertLessEqual(len(comm_faults.find("modbus exception 2")), 1)
+
+    def test_every_fault_has_a_source(self):
+        for c in comm_faults.CODES:
+            self.assertTrue(c.family in comm_faults.FAMILIES and c.source in comm_faults.SOURCES and c.meaning and c.check, c)
+        self.assertEqual(len({(c.family, c.code) for c in comm_faults.CODES}), len(comm_faults.CODES))
+        for topic in comm_faults.TOPICS:
+            self.assertEqual(len(topic), 6)
+            self.assertTrue(set(topic[5].split()) <= set(comm_faults.SOURCES), topic[0])
+        for name, link in comm_faults.SOURCES.values():
+            self.assertTrue(name and link.startswith("https://"))
+
+    def test_an_error_met_while_reading_is_explained(self):
+        import protoprobe
+        text = protoprobe.explain_exception(RuntimeError("MC protocol end code error: 0xC056"), "mc_protocol_3e")
+        self.assertIn("past the last address", text)
+        self.assertIn("PUT/GET", protoprobe.explain_exception(RuntimeError("b'CLI : function refused by CPU (Unknown error)'"), "s7comm"))
+        self.assertEqual(protoprobe.explain_exception(ValueError("bad address"), "s7comm"), "bad address")
+
     def test_sums(self):
         text = ask.answer("scale 0-27648 to 0-10 bar value 13824")[0]
         self.assertIn("Result: raw 13824 = 5 bar", text)
@@ -150,7 +188,7 @@ class Guide(unittest.TestCase):
     def test_every_row_is_complete_and_search_works(self):
         for p in plc_guide.PLCS:
             self.assertTrue(all(p), p.name)
-            self.assertTrue(set(p.source.split()) <= set("WMTP"), p.name)
+            self.assertTrue(set(p.source.split()) <= set("WMTPO"), p.name)
         self.assertEqual([p.name for p in plc_guide.search("fx5u")], ["Mitsubishi FX5U"])
         self.assertEqual(len(plc_guide.search("")), len(plc_guide.PLCS))
         self.assertEqual(plc_guide.search("nosuch"), [])
@@ -253,6 +291,10 @@ class Screens(unittest.TestCase):
         self.app.update()
         self.assertEqual(len(win.tree.get_children()), 1)
         self.assertIn("SLMP", win.detail.cget("text"))
+        win.book.select(1)
+        win.query.set("C059")
+        self.app.update()
+        self.assertEqual(len(win.code_tree.get_children()), 1)
         self.app.show_screen("project_files")
         self.assertEqual(self.app.current_screen, "project_files")
 

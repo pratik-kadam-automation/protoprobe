@@ -117,6 +117,32 @@ class Signals(unittest.TestCase):
         s.add_live(T0 + 100, 5)
         self.assertEqual((s.v, s.gaps), ([1, 2, 3, 4, 5], {2, 4}))
 
+    def test_batch_starts_from_a_counter_a_step_and_a_switch(self):
+        kwh = signal([x for _ in range(4) for x in range(0, 100, 5)])
+        self.assertEqual(ld.starts(kwh), ([T0 + 10 * i for i in (20, 40, 60)], "starts again from zero"))
+        self.assertEqual(ld.starts(signal([0] * 30 + [1] * 30 + [2] * 30)), ([T0 + 300, T0 + 600], "steps up"))
+        self.assertEqual(ld.starts(signal([0, 0, 1, 1, 0, 1, 0])), ([T0 + 20, T0 + 50], "switches on"))
+        for values in ([5] * 50, [1, 9, 2, 8, 3, 7] * 10, [1, 2]):
+            self.assertEqual(ld.starts(signal(values)), ([], ""))
+
+    def test_batches_end_before_the_next_and_the_odd_one_is_found(self):
+        runs = [range(0, 200, 5)] * 3 + [[0] * 20 + list(range(0, 100, 5))] + [range(0, 200, 5)] * 3
+        s = signal([x + 1 for r in runs for x in r])
+        parts = ld.spans(s, [T0 + 400 * k for k in range(7)])
+        self.assertEqual([p[2] for p in parts], [True] * 6 + [False])
+        self.assertEqual(ld.typical(s, parts)[1], 3)
+        self.assertEqual(ld.at(s, parts[0][1] - 1, parts[0]), 196)                            # not the 1 of the next batch
+        self.assertEqual(max(t for line in ld.columns(s, *parts[0][:2], 300, parts[0]) for t, _v in line), T0 + 390)
+        self.assertEqual(ld.typical(s, parts[:3]), ([], None))                                # too few to call one odd
+        same = signal([x for _ in range(6) for x in range(0, 200, 5)])
+        self.assertIsNone(ld.typical(same, ld.spans(same, [T0 + 400 * k for k in range(6)]))[1])
+
+    def test_crossings_never_count_a_gap(self):
+        s = signal([1, 9, 9, 1, 9, None, 1, 1, 9, 9])
+        self.assertEqual(ld.crossings(s, 5), [(T0 + 10, T0 + 30, 9, "back"), (T0 + 40, T0 + 40, 9, "gap"), (T0 + 80, T0 + 90, 9, "end")])
+        self.assertEqual([c[3] for c in ld.crossings(s, 5, above=False)], ["back", "back", "back"])
+        self.assertEqual(ld.crossings(s, 9), [])                                              # on the limit is not beyond it
+
     def test_words(self):
         self.assertEqual([ld.length(x) for x in (12, 200, 7500, 90000)], ["12 s", "3 min 20 s", "2 h 05 min", "1 d 1 h"])
         marks, step = ld.ticks(T0, T0 + 3600)
@@ -209,6 +235,52 @@ class Screen(unittest.TestCase):
         s.scatter._press(self.event(p[0], p[1]))
         s.scatter._release(self.event(p[0], p[1]))
         self.assertLessEqual(s.chart.end - s.chart.start, 601)
+
+    def test_batches_and_limits_panels(self):
+        self.open()                                                            # kW: 0 to 29 again and again, a batch of 300 s
+        self.s.with_scatter.set(True)
+        self.s.toggle_scatter()
+        self.s.with_batches.set(True)
+        self.s.toggle_batches()
+        self.assertFalse(self.s.with_scatter.get())
+        self.s.batch_signal.set("kW")
+        self.s.batch_start.set("kW")
+        self.s.draw_batches()
+        self.app.update()
+        o = self.s.overlay
+        self.assertEqual(len(o.parts), 19)
+        self.assertIn("None is far", self.s.batch_note.cget("text"))
+        box, size, low, high = o._scale
+        o._hover(self.event(box[0] + 100 / size * (box[2] - box[0]), box[3] - 10 / (high - low) * (box[3] - box[1])))
+        self.assertIn("10", " ".join(o.itemcget(i, "text") for i in o.find_withtag("hover") if o.type(i) == "text"))
+        o.on_go(*o.parts[2][:2])
+        self.assertLess(self.s.chart.end - self.s.chart.start, 500)
+        self.s.chart.mark(T0 + 1000)
+        self.s.chart.mark(T0 + 2000)
+        self.s.batch_start.set("my marks")
+        self.s.draw_batches()
+        self.assertEqual(len(o.parts), 2)
+        self.s.with_limits.set(True)
+        self.s.toggle_limits()
+        self.assertFalse(self.s.with_batches.get())
+        self.s.limit_signal.set("kW")
+        self.s.limit_value.set("abc")
+        self.s.set_limit()
+        self.assertEqual((self.s.limit_note.cget("text"), self.s.chart.bounds), ("Type a number.", {}))
+        self.s.limit_value.set("19.5")
+        self.s.set_limit()
+        self.assertEqual(len(self.s.limit_list.get_children()), 20)
+        self.assertEqual(self.s.limit_list.item("0", "values")[1], "1 min 40 s")
+        self.s.limit_list.selection_set("3")
+        self.app.update()
+        self.assertTrue(self.s.chart.start < T0 + 1100 < self.s.chart.end)
+        self.s.remove_limit()
+        self.assertEqual((self.s.chart.bounds, self.s.chart.over), ({}, {}))
+        self.s.limit_value.set("500")
+        self.s.set_limit()
+        self.assertEqual(self.s.limit_note.cget("text"), "Never above 500.")
+        self.s.clear()
+        self.assertEqual(self.s.chart.bounds, {})
 
     def test_live_values_arrive_and_a_bad_file_is_said(self):
         s = self.s

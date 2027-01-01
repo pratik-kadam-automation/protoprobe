@@ -84,6 +84,7 @@ from project_files_screen import ProjectFilesScreen
 from console_screen import ConsoleScreen
 from log_lab_screen import LogLabScreen
 import ask
+import comm_faults
 import console
 import plc_guide_ui
 import problem_report
@@ -411,7 +412,8 @@ def explain_exception(exc, protocol=None, ip=None, adapters=None):
         return "the PLC's address cannot be reached from this PC: check the IP and that this PC is in the same subnet (or has a route)." + _net_hint(ip, adapters)
     if isinstance(exc, (ConnectionResetError, ConnectionAbortedError)):
         return "the PLC closed the connection. " + (text or "") + mc_hint
-    return text or exc.__class__.__name__
+    hint = comm_faults.hint(text, protocol)
+    return (text + " -- " + hint if hint else text) or exc.__class__.__name__
 
 
 def read_tag_once(conn, tag, driver_factory=None):

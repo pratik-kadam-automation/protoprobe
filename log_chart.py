@@ -1,4 +1,4 @@
-"""log_chart.py -- the chart of the Log lab: one lane per signal on a shared time axis, hover, zoom, points and marks; and the scatter of two signals. Plain Tk canvas."""
+"""log_chart.py -- the chart of the Log lab: one lane per signal on a shared time axis, hover, zoom, points and marks; and the scatter of two signals; and all batches over each other. Plain Tk canvas."""
 import bisect
 import tkinter as tk
 
@@ -18,6 +18,7 @@ class TimeChart(tk.Canvas):
         self.on_points, self.on_view = on_points, on_view
         self.signals, self.start, self.end, self.history = [], 0.0, 1.0, []
         self.points, self.marks, self.chosen = [], [], []                 # picked times (two at most), [(time, label)], times chosen in the scatter
+        self.bounds, self.over = {}, {}                                   # {name: (limit, above)}, {name: crossings}
         self._drag, self._later, self._menu = None, None, None
         for event, handler in (("<Configure>", lambda e: self.redraw_soon()), ("<Motion>", self._hover), ("<Leave>", lambda e: self.delete("hover")), ("<ButtonPress-1>", self._press),
                                ("<B1-Motion>", self._move), ("<ButtonRelease-1>", self._release), ("<MouseWheel>", self._wheel), ("<Button-3>", self._right),
@@ -91,6 +92,8 @@ class TimeChart(tk.Canvas):
             a, b = s.span(self.start, self.end)
             part = s.v[max(0, a - 1):b + 1]
             low, high = (min(part), max(part)) if part else (0.0, 1.0)
+            if s.name in self.bounds:                                     # the limit is always in sight
+                low, high = min(low, self.bounds[s.name][0]), max(high, self.bounds[s.name][0])
             if low == high:
                 low, high = low - 0.5, high + 0.5
             out.append((s, TOP + i * height + 16, TOP + (i + 1) * height - 5, low, high))
@@ -141,6 +144,14 @@ class TimeChart(tk.Canvas):
                     for t, v in line:
                         x, y = self.x_of(t), low_y - (v - low) * scale
                         self.create_oval(x - 2, y - 2, x + 2, y + 2, fill=c("accent"), outline="")
+            if s.name in self.bounds:
+                y = low_y - (self.bounds[s.name][0] - low) * scale
+                self.create_line(LEFT, y, right, y, fill=c("fail"), dash=(6, 3))
+                self.create_text(right - 2, y - 10, anchor="e", text=f"limit {ld.show(self.bounds[s.name][0])}", fill=c("fail"), font=SMALL)
+                for a, b, _worst, _how in self.over.get(s.name, ()):
+                    if b >= self.start and a <= self.end:
+                        x = self.x_of(max(a, self.start))
+                        self.create_line(x, y, max(x + 2, self.x_of(min(b, self.end))), y, fill=c("fail"), width=4)
         self.create_rectangle(0, TOP, LEFT - 72, bottom, fill=c("field"), outline="")
         for t in self.chosen[:3000]:
             if self.start <= t <= self.end:
@@ -282,6 +293,91 @@ class TimeChart(tk.Canvas):
         self.points = []
         self.redraw()
         self.on_points([])
+
+
+class Overlay(tk.Canvas):
+    """Every batch of one signal from the same start. The odd one is red, the typical curve dashed. Hover names the nearest batch, a click shows it on the chart."""
+    MOST = 150
+
+    def __init__(self, parent, on_go=lambda a, b: None):
+        super().__init__(parent, highlightthickness=0, borderwidth=0, background=themes.colour("field"), width=420)
+        self.on_go, self.signal, self.parts, self.curve, self.odd = on_go, None, [], [], None
+        for event, handler in (("<Configure>", lambda e: self.redraw()), ("<Motion>", self._hover), ("<Leave>", lambda e: self.delete("hover")), ("<Button-1>", self._click)):
+            self.bind(event, handler)
+
+    def show(self, signal, parts):
+        self.signal, self.parts = signal, parts[-self.MOST:]
+        self.curve, self.odd = ld.typical(signal, self.parts) if signal else ([], None)
+        self.redraw()
+
+    def _xy(self, part, width=2, **look):
+        box, size, low, high = self._scale
+        for line in ld.columns(self.signal, part[0], part[1], box[2] - box[0], part):
+            xy = [p for t, v in line for p in (box[0] + (t - part[0]) / size * (box[2] - box[0]), box[3] - (v - low) / (high - low) * (box[3] - box[1]))]
+            if len(xy) > 3:
+                self.create_line(*xy, width=width, **look)
+
+    def redraw(self):
+        self.delete("all")
+        c = themes.colour
+        self.configure(background=c("field"))
+        w, h = self.winfo_width(), self.winfo_height()
+        self._scale = None
+        if not self.parts:
+            self.create_text(w / 2, h / 2, text="No batch found. Choose another signal at 'Starts with',\nor right-click the chart to mark each start and choose 'my marks'.", fill=c("muted"), justify="center",
+                             width=max(100, w - 30))
+            return
+        box, size = (64, 12, max(90, w - 12), max(40, h - 36)), max(1.0, max(b - a for a, b, _f in self.parts))
+        i, j = self.signal.span(self.parts[0][0], self.parts[-1][1])
+        low, high = min(self.signal.v[i:j]), max(self.signal.v[i:j])
+        high = high if high > low else low + 1
+        self._scale = (box, size, low, high)
+        self.create_rectangle(*box, outline=c("border"))
+        for text, x, y, anchor in (("0", box[0], box[3] + 10, "w"), (ld.length(size), box[2], box[3] + 10, "e"), (ld.show(low), box[0] - 4, box[3], "e"), (ld.show(high), box[0] - 4, box[1] + 4, "e")):
+            self.create_text(x, y, text=text, anchor=anchor, fill=c("muted"), font=SMALL)
+        self.create_text((box[0] + box[2]) / 2, h - 12, text=f"{self.signal.name}, time since the start", fill=c("fg"), font=SMALL)
+        for n, part in enumerate(self.parts):
+            if n != self.odd:
+                self._xy(part, 1, fill=c("accent"), dash=() if part[2] else (2, 3))
+        if self.odd is not None:
+            self._xy(self.parts[self.odd], 3, fill=c("fail"))
+        if len(self.curve) > 1:
+            self.create_line(*[p for g, v in self.curve for p in (box[0] + g / size * (box[2] - box[0]), box[3] - (v - low) / (high - low) * (box[3] - box[1]))], fill=c("fg"), width=2, dash=(6, 4))
+
+    def _near(self, x, y):
+        """(batch index, time, value) of the line closest to the pointer, or None."""
+        if not self._scale:
+            return None
+        box, size, low, high = self._scale
+        after, found = (x - box[0]) / (box[2] - box[0]) * size, None
+        if not 0 <= after <= size:
+            return None
+        for n, (a, b, _f) in enumerate(self.parts):
+            v = ld.at(self.signal, a + after, self.parts[n]) if a + after <= b else None
+            if v is not None:
+                d = abs(box[3] - (v - low) / (high - low) * (box[3] - box[1]) - y)
+                if found is None or d < found[0]:
+                    found = (d, n, a + after, v)
+        return found[1:] if found and found[0] <= 25 else None
+
+    def _hover(self, event):
+        self.delete("hover")
+        hit = self._near(event.x, event.y)
+        if not hit:
+            return
+        n, t, v = hit
+        c, (a, b, done) = themes.colour, self.parts[n]
+        self._xy(self.parts[n], 3, fill=c("ok"), tags="hover")
+        item = self.create_text(74, 18, anchor="nw", tags="hover", fill=c("accent_fg"), font=(ui_style.FONT, 9, "bold"),
+                                text=f"Batch {n + 1} of {len(self.parts)}{'  (odd one)' if n == self.odd else ''}\nStart {ld.clock(a, True)}\nLength {ld.length(b - a)}{'' if done else ', not finished'}\n"
+                                     f"After {ld.length(t - a)}: {ld.show(v)}")
+        box = self.bbox(item)
+        self.tag_raise(item, self.create_rectangle(box[0] - 4, box[1] - 2, box[2] + 4, box[3] + 2, fill=c("accent"), outline="", tags="hover"))
+
+    def _click(self, event):
+        hit = self._near(event.x, event.y)
+        if hit:
+            self.on_go(*self.parts[hit[0]][:2])
 
 
 class Scatter(tk.Canvas):

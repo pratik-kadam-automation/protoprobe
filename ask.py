@@ -1,9 +1,10 @@
-"""ask.py -- answers a typed question from written answers (TOPICS below), the PLC guide and the troubleshooting list. No AI, no network.
+"""ask.py -- answers a typed question from written answers (TOPICS below, comm_faults.TOPICS), error codes (comm_faults.CODES), the PLC guide and the troubleshooting list. No AI, no network.
 
 A wrong answer is worse than none: a question is answered only when its own key words name a topic; otherwise the topics are listed. Typing mistakes are allowed for."""
 import difflib
 import re
 
+import comm_faults
 import help_content
 import plc_guide
 import quick_calc
@@ -65,7 +66,7 @@ TOPICS = (
       "A gateway sends by itself: its broker is set in its own Node-RED."], "lab"),
     ("Dashboard or VPN", "dashboard vpn cloud upload server", "send connect not reach open visit",
      ["The dashboard opens only with the VPN connected.", "Visit files are kept on this PC and sent later by themselves.", "Test the link: type  ping  and the dashboard's IP."], "guided"),
-    ("OPC UA", "opc ua opcua kepware wincc ignition aveva scada", "connect read certificate endpoint login server",
+    ("OPC UA", "opc opcua scada", "connect read endpoint login server not",
      ["1. OPC UA test: type opc.tcp://IP:4840 and press Find endpoints.", "2. Choose the security, type a login if it asks, Connect.", "3. Refused: someone must trust ProtoProbe's certificate on that server."], "opcua_test"),
     ("See the network traffic", "capture wireshark packet traffic", "network see what happen record",
      ["1. Start ProtoProbe with Run as administrator.", "2. Connections > Capture traffic: Start, do the read, Stop.", "It says in words where the link stops. Report a problem can add those findings without addresses."], "connections"),
@@ -91,22 +92,30 @@ TOPICS = (
      ["Press Report a problem, top right, and write what went wrong.", "With the VPN: Send. Without it: Save file, and send it by mail or chat.", "Names and addresses are hidden."], ""),
     ("Practise without a PLC", "practice practise simulate simulation simulator demo lab", "without plc try learn test",
      ["Test lab > Practice PLC > Start, then Add as connection.", "Commission machine also has a practice mode."], "lab"),
-)
+) + tuple(t[:5] for t in comm_faults.TOPICS)
+# the topic added under a PLC guide row whose name holds the text
+FAMILY = (("Siemens S7", "Siemens does not connect"), ("Mitsubishi CNC", "Data from a CNC"), ("Mitsubishi", "Mitsubishi does not connect"), ("Omron", "Omron does not connect"), ("Allen-Bradley", "Allen-Bradley does not connect"),
+          ("Schneider", "Schneider does not connect"), ("Beckhoff", "Beckhoff TwinCAT does not connect"), ("Keyence", "Keyence does not connect"), ("Panasonic", "Panasonic does not connect"), ("FANUC", "FANUC CNC does not connect"),
+          ("BACnet MS/TP", "BACnet MS/TP does not work"), ("BACnet/IP", "BACnet/IP finds no device"))
 ANY_PLC = ["This maker is not in my list, so check its manual for one of these, in this order:", "1. OPC UA server (often port 4840): OPC UA test.", "2. Modbus TCP (port 502): Modbus test > TCP.", "3. Modbus RTU on RS485: Modbus test > RTU. You need station number, speed and parity.",
            "None of them: a gateway or a module of the same maker that gives Modbus or OPC UA.", "You always need: the PLC's IP or port, and its address or register list.", "To see which ports are open: Network tools > Ports."]
-MAKERS = set("schneider modicon panasonic keyence beckhoff twincat wago codesys yokogawa honeywell fuji koyo unitronics weintek messung emerson ge fanuc hitachi toshiba bosch rexroth vipa eaton selec danfoss yaskawa "
+MAKERS = set("wago codesys yokogawa honeywell fuji koyo unitronics weintek messung emerson ge toshiba bosch rexroth vipa eaton selec danfoss "
              "lenze triconex invt wecon xinje kinco haiwell idec parker festo br turck phoenix".split())
 SMALL = set("a an and any are as at be can do does for from hot how i if in into is it its me my of on or our please should so some tell that the then there this to use want what when which who will with you your "
             "about after could gettng getting got never worked would we hello hi".split())
 SAME = {"connecting": "connect", "connected": "connect", "connects": "connect", "communicate": "connect", "communication": "connect", "values": "value", "tags": "tag", "plcs": "plc", "logs": "log",
         "reading": "read", "reads": "read", "readings": "read", "don't": "not", "dont": "not", "doesn't": "not", "doesnt": "not", "cannot": "not", "cant": "not", "can't": "not", "no": "not",
         "isn't": "not", "isnt": "not", "won't": "not", "wont": "not", "answers": "answer", "answering": "answer", "respond": "answer", "response": "answer", "issue": "problem", "error": "fail",
-        "failed": "fail", "blocks": "block", "ethernet": "network", "wifi": "network", "graphs": "graph", "charts": "chart"}
+        "failed": "fail", "failing": "fail", "fault": "fail", "drives": "drive", "servos": "servo", "signals": "signal", "devices": "device", "blocks": "block", "ethernet": "network", "wifi": "network", "graphs": "graph", "charts": "chart"}
 
 
 def words(text, known=()):
     """The telling words of a text. known: the vocabulary a mistyped word is corrected to."""
     text = re.sub(r"put\s*(/|and|&)?\s*get", "put get", text.lower())
+    text = re.sub(r"\bopc[\s-]*ua\b", "opcua", text)
+    text = re.sub(r"\bms\s*/?\s*tp\b", "mstp", text)
+    text = re.sub(r"\bhigh[\s-]*speed\b", "highspeed", text)
+    text = re.sub(r"\bsoft[\s-]*plc\b", "softplc", text)
     text = re.sub(r"\b(s7)[\s-]*(\d{3,4})\b", r"s7 \2", text)
     out = []
     for w in re.findall(r"[a-z0-9]+(?:['-][a-z0-9]+)*", text):
@@ -156,8 +165,9 @@ def _plc(asked):
     """The PLC guide's row when the question names a model, not only a maker."""
     best = None
     for p in plc_guide.PLCS:
-        names = {w for w in words(p.name + " " + p.words) if re.search(r"\d", w) and w != "s7" or w in ("compactlogix", "micrologix", "nx", "dvp", "smart", "fatek", "inovance", "omron", "delta", "abb", "xgk", "dlms", "bacnet")}
-        hits = len(names & asked)
+        names = {w for w in words(p.name + " " + p.words) if re.search(r"\d", w) and w != "s7" or w in ("compactlogix", "micrologix", "nx", "dvp", "smart", "fatek", "inovance", "omron", "delta", "abb", "xgk", "dlms", "bacnet", "mstp",
+                                                                                                   "schneider", "beckhoff", "twincat", "keyence", "panasonic", "hitachi", "fanuc", "haas", "heidenhain", "sinumerik", "yaskawa", "logo", "asda", "mazak", "okuma", "hurco")}
+        hits = len(names & asked) + len(names & asked & set(words(p.name)))          # a model in the row's own name counts double
         if hits and (best is None or hits > best[0]):
             best = (hits, p)
     return best[1] if best else None
@@ -168,6 +178,9 @@ def answer(question):
     sum_ = quick_calc.answer(question)
     if sum_:
         return sum_, ""
+    codes = comm_faults.find(question)
+    if codes:
+        return comm_faults.text_of(codes), ""
     known = _vocabulary()
     asked = set(words(question, known))
     if not asked:
@@ -175,8 +188,10 @@ def answer(question):
     scored = []
     for i, (title, main, more, lines, key) in enumerate(TOPICS):
         strong, weak = set(main.split()) & asked, set(more.split()) & asked
-        if title == "Connect a PLC" and "not" in asked:
+        if title == "Connect a PLC" and asked & {"not", "problem", "fail"}:
             continue                                                           # it does not connect: the checks, not the first steps
+        if title == "Report a problem" and "connect" in asked and "report" not in asked:
+            continue
         if strong:
             share = (len(strong) + len(weak)) / len(asked)                     # how much of the question this topic explains
             scored.append((3 * len(strong) + len(weak) + 2 * share, -i))
@@ -185,12 +200,14 @@ def answer(question):
     if maker and not row:
         return "\n".join([sorted(maker)[0].capitalize()] + ANY_PLC), "connections"
     hits = sorted(scored, reverse=True)
+    if not hits and "connect" in asked and not row:
+        hits = [(9, -next(i for i, t in enumerate(TOPICS) if t[0] == "No answer from a PLC"))]
     top = TOPICS[-hits[0][1]] if hits else None
-    if row and not (top and set(top[1].split()) & asked - {"connect", "connection", "plc", "siemens", "s7", "tia", "mitsubishi", "melsec", "read", "value", "port", "modbus", "meter", "add", "setup"}):
+    if row and not (top and set(top[1].split()) & asked - {"connect", "connection", "plc", "siemens", "s7", "tia", "mitsubishi", "melsec", "read", "value", "port", "modbus", "meter", "add", "setup"} - set(words(row.name + " " + row.words))):
         text = "\n".join(plc_guide.lines(row))
-        family = "Siemens does not connect" if "Siemens" in row.name else "Mitsubishi does not connect" if "Mitsubishi" in row.name else ""
+        family = next((t for start, t in FAMILY if row.name.startswith(start)), "")
         extra = next((t for t in TOPICS if t[0] == family), None)
-        if extra and row.protoprobe.startswith("Yes"):
+        if extra:
             text += "\n\n" + "\n".join([extra[0]] + extra[3])
         return text, "connections"
     if top is None or hits[0][0] < 3.6:
