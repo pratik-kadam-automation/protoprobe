@@ -3159,36 +3159,25 @@ class ConnectionsScreen(ttk.Frame):
 
         def fetch_objects():
             async def _fetch():
-                import bacpypes3.app
-                import bacpypes3.local.device
+                from drivers.bacnet_driver import make_app, read_point
                 from bacpypes3.pdu import Address
                 from bacpypes3.primitivedata import ObjectIdentifier
 
                 iface = conn.interface
-                device_obj = bacpypes3.local.device.LocalDeviceObject(
-                    objectName="protoprobe-browse",
-                    objectIdentifier=int(iface.get("device_instance", 599999)),
-                    maxApduLengthAccepted=1024,
-                    segmentationSupported="segmentedBoth",
-                )
-                app = bacpypes3.app.Application.from_object_name_and_address(
-                    device_obj, f"{iface['local_ip']}/24"
-                )
+                app = make_app(iface["local_ip"], iface.get("device_instance", 599999), "protoprobe-browse")
                 try:
                     dest = Address(f"{iface['device_ip']}:{iface.get('device_port', 47808)}")
                     dev_oid = ObjectIdentifier(("device", int(iface["remote_device_instance"])))
 
-                    length = int(await app.read_property(dest, dev_oid, "objectList", 0))
+                    length = int(await read_point(app, dest, dev_oid, "objectList", 0))
                     results = []
                     for i in range(1, length + 1):
                         try:
-                            oid = await app.read_property(dest, dev_oid, "objectList", i)
+                            oid = await read_point(app, dest, dev_oid, "objectList", i)
                             obj_type, obj_inst = oid[0], int(oid[1])
                             obj_type_str = obj_type if isinstance(obj_type, str) else str(obj_type)
                             try:
-                                name = await app.read_property(
-                                    dest, ObjectIdentifier((obj_type_str, obj_inst)), "objectName"
-                                )
+                                name = await read_point(app, dest, ObjectIdentifier((obj_type_str, obj_inst)), "objectName")
                             except Exception:
                                 name = "?"
                             results.append((str(name), obj_type_str, obj_inst))
