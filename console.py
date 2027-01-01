@@ -5,6 +5,7 @@ import csv
 import os
 import re
 import shlex
+import struct
 import time
 
 import ask
@@ -26,6 +27,7 @@ HELP = (
     ("wifi", "which Wi-Fi this laptop is on"),
     ("traffic", "how much each network adapter of this laptop sends and receives now"),
     ("serial [COMx]", "find the Modbus device on the USB-RS485 adapter: tries the usual settings, IDs 1 to 5"),
+    ("regs [COM5 | IP] [id N] [holding|input] [0-79]", "read a Modbus device that has no connection yet: every register that is not 0"),
     ("internet", "does the internet work on this laptop"),
     ("com", "the COM ports: which one is the USB adapter"),
     ("who PORT", "which program of this PC uses a port: who 1883"),
@@ -55,7 +57,8 @@ class Host:
         self.ping, self.plcread, self.events, self.address, self.folder = ping, plcread, events, address, folder
         self.places = ()                                           # every button and menu entry, set by the screen
         self.answer, self.screens = answer, screens                # answer(question, places) -> (text, screen key); screens() -> the keys
-        self.scan = self.tcp_open = self.laptop = self.port_users = self.wifi = self.traffic = self.serial = None             # scan(addresses, say, stopped) -> find_plc's result; tcp_open(ip, port); laptop() -> this PC's adapters
+        self.scan = self.tcp_open = self.laptop = self.port_users = self.wifi = self.traffic = self.serial = self.registers = None
+        self.device = None                                         # (COM port or IP, ID, baud, parity) of the Modbus device that answered last
 
 
 def table(rows, heads):
@@ -139,7 +142,7 @@ _TROUBLE = re.compile(r"\b(not|cant|cannot|wont|isnt|doesnt|no)\b.*\b(connect\w*
 _FIND = re.compile(r"\b(scan|search|find|detect|discover|look for)\b.*\b(network|lan|plcs?|devices?|ips?|ip address(es)?)\b|\bscan$|\b(what|which|show|list)\b.*\b(devices?|plcs?)\b.*\bnetwork\b")
 _MY_IP = re.compile(r"\b(my|this|laptop|laptops|pc|pcs|computer)\b.*\bip\b|\bip\b.*\b(my|this|laptop|pc|computer)\b")
 _READ = re.compile(r"\b(read|show|get|give|display|what|whats|value|values|reading|readings|current|now|monitor|tell)\b")
-_SERIAL = re.compile(r"\b(rs ?485|rs ?232|modbus rtu|rtu|serial)\b|\b(energy |power |selec )?(meter|mfm)\b.*\b(laptop|usb|connected|modbus)\b")
+_SERIAL = re.compile(r"\b(rs ?485|rs ?232|modbus rtu|rtu|serial)\b|\b(meter|mfm)\b")
 _IP_WORDS = set("check show tell give get see find list what whats is me my the a all ip ips ipconfig addres adress address addresses wifi lan ethernet of for laptop this pc now please details number config".split())
 _SPAN = re.compile(r"(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)\b")
 _FILLER = set("read show get give display what whats is are the value values reading readings current now monitor tell me all every tag tags of from in on for please plc my data to a an and once connection it its".split())
@@ -195,7 +198,8 @@ def meant(line, host):
     if re.search(r"\b(what|who|which|show|list|devices?|everything)\b.*\b(connected|devices?)\b.*\b(over|on|to|in|via|by|through)\b( \w+)? (wifi|network|lan)\b", low) and not re.search(r"\bam i\b|\bwhich (wifi|network)\b|\blaptop\b", low):
         own = [find_plc.prefix_of(a["ip"]) for a in host.laptop() if a.get("kind") == "Wi-Fi"] if "wifi" in low.split() else []
         return "scan " + own[0] if own else "scan"
-    if not hit and not ip and _SERIAL.search(low) and re.search(r"\b(test|check|run|scan|read|detect|find|connected)\b", low) and not _TROUBLE.search(low) and not _HOW.search(low) and not _CHANGE.search(low) and (
+    reads = re.search(r"\b(read|values?|readings?)\b", low) and re.search(r"\b(meter|mfm|com ?\d+)\b", low)                       # "read meter": its values, not only the search
+    if not hit and not ip and not reads and _SERIAL.search(low) and re.search(r"\b(test|check|run|scan|read|detect|find|connected)\b", low) and not _TROUBLE.search(low) and not _HOW.search(low) and not _CHANGE.search(low) and (
             not re.match(r"(what|is|why|can|does|when)\b", low)):
         port = re.search(r"\bcom ?(\d{1,3})\b", low)
         return "serial" + (f" COM{port[1]}" if port else "")
@@ -224,6 +228,12 @@ def meant(line, host):
         return "check " + _quoted(conns[0].name) if len(conns) == 1 else "check" if conns else None
     if hit and re.search(r"\b(which|list|names?)\b.*\btags\b|^tags( of| in)?$", rest):
         return "tags " + target
+    if not hit and (_READ.search(low) or re.search(r"\bvalues?\b", low)) and not re.search(r"\b(change|changing|wrong|same|strange|formula)\b", low) and not _TROUBLE.search(low) and low != "read values" and (
+            _DEVICE.search(low) and not (ip and len(conns) == 1 and conns[0].interface.get("ip") == ip[0]) or host.device and (_QUANTITY.search(low) or not set(rest.split()) - _FILLER)):
+        if not any(_has(rest, t["name"]) for c in conns for t in c.tags):
+            wish = regs_wish(low, line, host)
+            if wish:
+                return wish
     if not _READ.search(rest) and not any(_plain(t["name"]) == low for c in conns for t in c.tags):
         return None
     owners = [hit] if hit else conns
@@ -233,7 +243,7 @@ def meant(line, host):
         return " ".join(["read", _quoted(tags[0][0].name)] + [_quoted(n) for _c, n in tags])
     owner = hit or (conns[0] if len(conns) == 1 else None)
     if owner is None:
-        return "read" if conns and re.search(r"\ball\b.*\b(tags?|values?|readings?)\b|^read all$", low) else None
+        return "read" if conns and (re.search(r"\ball\b.*\b(tags?|values?|readings?)\b|^read all$", low) or low != "read values" and re.search(r"\b(values?|readings?)\b", low) and not set(rest.split()) - _FILLER) else None
     words = [w.strip(",;?!") for w in line.split()]
     found = [w for w in words if re.search(r"\d", w) and not _has(_plain(owner.name), w) and not IP.fullmatch(w) and address_tag(owner, w)]
     if found:
@@ -301,6 +311,104 @@ def traffic(host, say, stopped, seconds=3):
     say("To see what is in it: Network tools > Capture traffic (Run as administrator).")
 
 
+_DEVICE = re.compile(r"\bcom ?\d{1,3}\b|\b(energy |power |flow |selec )?(meter|mfm)\b|\bdevice\b|\breg(ister)?s?\b|\bmodbus\b|\b(holding|input) \d")
+_QUANTITY = re.compile(r"\b(voltages?|volts?|currents?|amps?|power|kw|kwh|energy|frequency|hz|pf|power factor)\b")
+
+
+def regs_wish(low, line, host):
+    """'read meter', 'values from com5 id 1', 'read modbus 192.168.1.50 register 0 to 10' -> the regs command, or None."""
+    ip, com = IP.search(line), re.search(r"\bcom ?(\d{1,3})\b", low)
+    if not (com or ip or host.device or re.search(r"\b(meter|mfm|reg(ister)?s?)\b", low)):
+        return None
+    out = ["regs"] + ([f"COM{com[1]}"] if com else [ip[0]] if ip else [])
+    unit = re.search(r"\b(?:id|unit|slave|station)(?: no| number| id)? ?(\d{1,3})\b", low)
+    kind = re.search(r"\b(holding|input)\b", low)
+    plain = IP.sub(" ", line.lower())
+    span = re.search(r"\b(\d{1,5}) ?(?:to|-) ?(\d{1,5})\b", plain) or re.search(r"\b(?:holding|input|reg(?:ister)?s?|address)\D{0,3}(\d{1,5})\b()", plain)
+    count = re.search(r"\b(?:1st|first|top) (\d{1,3})\b", plain) or re.search(r"\b(\d{1,3}) reg(?:ister)?s?\b", plain)
+    if unit:
+        out += ["id", unit[1]]
+    if kind:
+        out.append(kind[1])
+    if span:
+        out.append(f"{span[1]}-{span[2] or span[1]}")
+    elif count and 0 < int(count[1]):
+        out.append(f"0-{int(count[1]) - 1}")
+    return " ".join(out)
+
+
+def regs(host, args, say, stopped):
+    """Read registers of a device without a connection. Shows what is there; it never says what a register means."""
+    where_, unit, kinds, span, rest = "", None, ("holding", "input"), (0, 79), [a.lower() for a in args]
+    while rest:
+        a = rest.pop(0)
+        if re.fullmatch(r"com\d{1,3}", a):
+            where_ = a.upper()
+        elif IP.fullmatch(a):
+            where_ = a
+        elif a == "id" and rest and rest[0].isdigit():
+            unit = int(rest.pop(0))
+        elif a in kinds:
+            kinds = (a,)
+        elif re.fullmatch(r"\d{1,5}(-\d{1,5})?", a):
+            first, _, last = a.partition("-")
+            span = (int(first), int(last or first))
+        else:
+            raise ValueError("Use: regs COM5 id 1 input 0-79")
+    if not (0 <= span[0] <= span[1] <= 65535 and span[1] - span[0] < 1000):
+        raise ValueError("Registers: from 0 to 65535, at most 1000 at once, for example 0-79.")
+    if unit is not None and not 1 <= unit <= 247:
+        raise ValueError("The device ID is 1 to 247.")
+    known = host.device if host.device and where_ in ("", host.device[0]) else None
+    if known is None and (not where_ or where_.startswith("COM")):
+        known = serial(host, where_, say, stopped)                                         # settings not known yet: find them first
+        if known is None:
+            return
+        say("")
+    where_, known_unit, baud, parity = known or (where_, 1, None, None)
+    unit = unit or known_unit
+    shown = failed = 0
+    for kind in kinds:
+        words, error = {}, ""
+        for first in range(span[0], span[1] + 1, 40):
+            if stopped():
+                return
+            try:
+                got = host.registers(where_, unit, baud, parity, 3 if kind == "holding" else 4, first, min(40, span[1] + 1 - first))
+                words.update(enumerate(got, first))
+            except modbus_scan.ModbusError as exc:
+                error = str(exc)
+                if "exception" not in error:
+                    break                                                                  # silent: the other blocks would only wait as well
+        if error and not words:
+            failed += 1
+            say(f"{kind} registers {span[0]}-{span[1]}: {error}")
+            if "exception" not in error:
+                break
+            continue
+        rows = []
+        for n in sorted(words):
+            if not words[n] and not (n + 1 in words and words[n + 1] and (n - span[0]) % 2 == 0):
+                continue
+            if not words[n] and not _real(words[n], words[n + 1]) and not _real(words[n + 1], words[n]):
+                continue
+            pair = (words[n], words[n + 1]) if n + 1 in words and (n - span[0]) % 2 == 0 else None
+            rows.append((n, words[n], _real(*pair) if pair else "", _real(pair[1], pair[0]) if pair else ""))
+        shown += len(words)
+        say(f"{where_}, ID {unit}, {kind} registers {min(words)}-{max(words)}: {sum(1 for v in words.values() if v)} of {len(words)} are not 0." + (f" Some did not answer: {error}" if error else ""))
+        if rows:
+            say(table(rows, (kind, "Number", "32-bit ABCD", "32-bit CDAB")))
+    if shown:
+        host.device = (where_, unit, baud, parity)
+        say("These are register numbers as the device sends them. Which one is voltage or kWh is in the maker's register list. To keep and name them: Modbus test > add as tags.")
+
+
+def _real(high, low):
+    """Two registers as a decimal number, or '' when that gives nothing sensible."""
+    v = struct.unpack(">f", struct.pack(">HH", high, low))[0]
+    return f"{v:.6g}" if v == v and (v == 0 or 1e-4 < abs(v) < 1e9) and (high or low) else ""
+
+
 SERIAL_TRIES = [(b, p) for b in (9600, 19200, 38400, 4800, 115200) for p in "NEO"]
 
 
@@ -319,11 +427,12 @@ def serial(host, port, say, stopped):
             return
         got = host.serial(port, baud, parity, range(1, 6), stopped)
         if got:
+            host.device = (port, got[0][0], baud, parity)
             got += host.serial(port, baud, parity, range(6, 21), stopped)
             say(f"Found at {baud} baud, parity {modbus_scan.PARITIES[parity]}, 8 data bits, 1 stop bit:")
             say(table([(unit, "answers" if note == "answers" else "answers (register 0 is not there, the link works)") for unit, note in got], ("Device ID", "Answer")))
-            say("IDs 1 to 20 were tried. Read its values: Modbus test, Modbus RTU (serial), with these settings.")
-            return
+            say("IDs 1 to 20 were tried. To read it, type: regs")
+            return host.device
     say("No device answered. Check: power of the device, A and B (swap them once), its own menu for baud rate, parity and ID (only 1 to 5 were tried). Modbus test > Scan serial tries more.")
 
 
@@ -376,7 +485,7 @@ def run(line, host, say, stopped=lambda: False):
             if wish and wish != line.strip():
                 say("> " + wish)
                 return run(wish, host, say, stopped)
-            if cmd in ("who", "scan", "ip", "com", "wifi", "traffic", "serial", "internet", "status", "list", "report", "clear", "help") and args and not screen or line.strip().endswith("?") and len(words) > 1:
+            if cmd in ("who", "scan", "ip", "com", "wifi", "traffic", "serial", "regs", "internet", "status", "list", "report", "clear", "help") and args and not screen or line.strip().endswith("?") and len(words) > 1:
                 return reply(line, host, say)
             if cmd == "check" and args and args[0].lower() not in names and not IP.fullmatch(args[0]):           # "check parity": not a connection, but the help may know it
                 text, _key = host.answer(line, host.places)
@@ -421,6 +530,8 @@ def run(line, host, say, stopped=lambda: False):
             if args and not re.fullmatch(r"com\d{1,3}", args[0], re.I):
                 raise ValueError("Use: serial COM5 (com shows the ports)")
             serial(host, args[0] if args else "", say, stopped)
+        elif cmd == "regs":
+            regs(host, args, say, stopped)
         elif cmd == "internet":
             say("Internet works on this laptop." if any(host.tcp_open(ip, 443) for ip in ("1.1.1.1", "8.8.8.8")) else "No internet on this laptop, or a firewall blocks it. Reading a PLC does not need it.")
         elif cmd == "who":
@@ -448,6 +559,8 @@ def run(line, host, say, stopped=lambda: False):
             values, error = host.read(conn, tags)
             if error:
                 say(error)
+            if error and "connect" in error.lower() and modbus_scan.list_ports() and not modbus_scan.is_bluetooth(modbus_scan.list_ports()[0][1]):
+                say(f"{conn.name} does not answer. For the device on the USB adapter type: read meter")
             say(table([(t["name"], "no value" if values.get(t["name"]) is None else values[t["name"]]) for t in tags], ("Tag", "Value")))
         elif cmd == "log":
             conn = find(host, args[0])

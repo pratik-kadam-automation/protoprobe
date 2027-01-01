@@ -5370,6 +5370,11 @@ class App(tk.Tk):
             modbus_scan.search_serial(port, [baud], [parity], [1], ids, timeout=0.25, stop=stopped, found=lambda *a: got.append(a[-2:]))
             return got
 
+        def registers(where, unit, baud, parity, fn, start, count):
+            if where.startswith("COM"):
+                return modbus_scan.read_rtu(where, baud, parity, 1, unit, fn, start, count, 1.0)["values"]
+            return modbus_scan.read(where, 502, unit, fn, start, count)["values"]
+
         def ping(ip):
             import doctor
             return doctor.ping(ip, hidden_kwargs=hidden_subprocess_kwargs())
@@ -5381,7 +5386,7 @@ class App(tk.Tk):
         host.tcp_open, host.laptop = tcp_open, lambda: netcheck.named_adapters(hidden_kwargs=hidden_subprocess_kwargs())
         host.wifi = lambda: netcheck.wifi(hidden_kwargs=hidden_subprocess_kwargs())
         host.traffic = lambda: netcheck.traffic(hidden_kwargs=hidden_subprocess_kwargs())
-        host.serial = serial_try
+        host.serial, host.registers = serial_try, registers
         host.port_users = lambda port: netstat_tools.port_users(port, hidden_kwargs=hidden_subprocess_kwargs())
         return host
 

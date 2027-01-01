@@ -176,7 +176,7 @@ class Commands(unittest.TestCase):
         h.laptop = lambda: [{"name": "Wi-Fi", "kind": "Wi-Fi", "ip": "192.168.1.70", "mask": "255.255.255.0"}]
         for said, command in (("check usb port", "com"), ("check wifi ips", "wifi"), ("check ip", "ip"), ("check ipconfig", "ip"), ("tell me ip", "ip"), ("what is ip of laptop", "ip"), ("ipconfig", "ip"),
                               ("what is connected over wifi", "scan 192.168.1"), ("devices connected to my network", "scan"), ("tell me wifi traffic", "traffic"), ("network speed", "traffic"),
-                              ("now selec energy meter connected with laptop using rs485 to usb", "serial"), ("test this selec meter modbus over rs485 run it", "serial"), ("scan rs485 on com5", "serial COM5")):
+                              ("now selec energy meter connected with laptop using rs485 to usb", "serial"), ("test this selec meter modbus over rs485 run it", "serial"), ("test this selec meter", "serial"), ("check energy meter", "serial"), ("scan rs485 on com5", "serial COM5")):
             got = console.meant(said, h) or ""
             self.assertEqual(got.split(".1-")[0] if command.startswith("scan 1") else got, command, said)
         for said in ("rs485 not reading", "how to connect rs485 meter", "what is rs485", "what is ip of plc", "modbus over rs485 wiring", "plc ip change", "why is traffic blocked"):
@@ -199,6 +199,61 @@ class Commands(unittest.TestCase):
             self.assertIn("cannot open COM5", run("serial", h)[1])
         with mock.patch.object(modbus_scan, "list_ports", lambda: [("COM7", "Bluetooth")]):
             self.assertIn("No USB-RS485 adapter", run("serial", h)[1])
+
+    def test_read_a_device_without_a_connection(self):
+        """'tell me values' with the meter found but no connection made for it."""
+        import modbus_scan
+        h, asked = self.two(), []
+        h.serial = lambda port, baud, parity, ids, stopped: [(1, "answers")] if 1 in ids else []
+
+        def registers(where, unit, baud, parity, fn, start, count):
+            asked.append((where, unit, baud, parity, fn, start, count))
+            if fn == 3:
+                raise modbus_scan.ModbusError("exception 2: illegal data address")
+            return [{48: 0, 49: 16256, 51: 17000}.get(n, 0) for n in range(start, start + count)]
+        h.registers = registers
+        self.assertIn("Which one?", run("tell me values", h)[1])                     # nothing found yet: two connections, so it asks
+        with mock.patch.object(modbus_scan, "list_ports", lambda: [("COM5", "USB-SERIAL CH340")]):
+            text = run("read meter", h)[1]
+        self.assertIn("Found at 9600", text)
+        self.assertIn("exception 2", text)
+        row = next(line for line in text.splitlines() if line.startswith("48"))
+        self.assertEqual(row.split(), ["48", "0", "1"])                                # 0x0000 0x3F80, low word first = 1.0
+        self.assertEqual(h.device, ("COM5", 1, 9600, "N"))
+        del asked[:]
+        for said, want in (("tell me values", "regs"), ("tell me voltage", "regs"), ("read com5 id 2 input 0 to 10", "regs COM5 id 2 input 0-10"), ("read 10 registers from com5", "regs COM5 0-9"),
+                           ("read modbus 192.168.1.99 register 0 to 10", "regs 192.168.1.99 0-10"), ("read holding[5] from com5", "regs COM5 holding 5-5"), ("values from com5 id 1", "regs COM5 id 1")):
+            self.assertEqual(console.meant(said, h), want, said)
+        h.device = None                                                                 # the sentences of support report 6
+        for said, want in (("values from this meter", "regs"), ("tell me modbus values of 1st 100 of this meter", "regs 0-99"), ("tell me data reg from 1 to 100", "regs 1-100"), ("read reg 1 to 100", "regs 1-100"),
+                           ("show register values 1-100", "regs 1-100"), ("read meter", "regs")):
+            self.assertEqual(console.meant(said, h), want, said)
+        self.assertEqual(console.meant("read press line count", h), 'read "Press line" Count')
+        self.assertEqual(console.meant("read oven2", h), "read oven2")
+        run("regs 192.168.1.99 holding 0-50", h)
+        self.assertEqual([a[0] for a in asked], ["192.168.1.99"] * 2)
+        for bad in ("regs com5 id 300", "regs 70000", "regs banana"):
+            self.assertRegex(run(bad, h)[1], "Use: regs|ID is|Registers:", bad)
+        for said in ("meter value is wrong", "voltage not reading", "how to read meter", "what is energy meter"):
+            self.assertFalse((console.meant(said, h) or "").startswith("regs"), said)
+
+    def test_a_dead_connection_points_to_the_usb_device(self):
+        import modbus_scan
+        h = host(read=lambda c, tags: ({}, "[conn] Modbus connect failed"))
+        with mock.patch.object(modbus_scan, "list_ports", lambda: [("COM5", "USB-SERIAL CH340")]):
+            self.assertIn("type: read meter", run("tell me values?", h)[1])
+        with mock.patch.object(modbus_scan, "list_ports", lambda: [("COM7", "Bluetooth")]):
+            self.assertNotIn("read meter", run("tell me values?", h)[1])
+
+    def test_every_button_opens_a_screen_that_exists(self):
+        """Home > Modbus test raised KeyError: 'modbus' (crash file of 2027-01-01)."""
+        import glob
+        import re
+        root = os.path.join(os.path.dirname(__file__), "..")
+        for path in glob.glob(os.path.join(root, "*.py")):
+            with open(path, encoding="utf-8") as f:
+                for key in re.findall(r"show_screen\(\"(\w+)\"\)", f.read()):
+                    self.assertIn(key, help_content.SCREENS, path)
 
     def test_traffic(self):
         import netcheck
