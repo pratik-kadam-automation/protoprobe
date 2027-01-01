@@ -243,6 +243,30 @@ Draws gateway logs, CSV logs or live values so you can look closely at what happ
 
 **Can I skip it?** Skip it if you have no logs yet.
 
+### Check sent data
+
+Holds the messages a gateway sends against what the receiver expects, and names each mistake: wrong type, wrong machine ID, wrong tag name, wrong scale, wrong time.
+
+**Use it:** When the dashboard or the receiving company says a value is wrong or missing, or before you hand over a new gateway.
+
+**You need:**
+- One message, better a log of some minutes: a total shows itself only after about ten readings.
+- What the receiver expects: the commissioning pack, or its tag list as CSV with the headings name, type, unit.
+
+**Steps:**
+1. What is sent: press Listen to MQTT, connect, wait for some messages and press Check these messages. Or open a log, or paste a message or a webhook request with its headers.
+2. What is expected: press This job's pack, or open a pack or the receiver's tag list.
+3. Press Check. Wrong is a mistake, Check can also be right, Fine needs nothing.
+4. Click a line: what to do is shown below, and the tag is marked in the message. Broken JSON is marked at its line.
+5. Copy report puts the whole list on the clipboard for a mail.
+
+**Watch out:**
+- It shows what left your side, not what the receiver does with it afterwards.
+- The type (instantaneous, cumulative) is usually set at the receiver, not in the message: the check looks at how the value moves.
+- Nothing is sent, changed or saved. Remove a password or token before you paste.
+
+**Can I skip it?** Skip it when the receiver shows the same values as the machine.
+
 ## Commission
 
 ### Workflow

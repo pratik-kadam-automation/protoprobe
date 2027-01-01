@@ -83,6 +83,7 @@ from modbus_screen import ModbusTestScreen
 from opcua_screen import OpcUaScreen, cert_folder
 from project_files_screen import ProjectFilesScreen
 from console_screen import ConsoleScreen
+from send_check_screen import SendCheckScreen
 from log_lab_screen import LogLabScreen
 import ask
 import comm_faults
@@ -122,6 +123,7 @@ NAV_ITEMS = [
     ("crosswalk", "Resolve crosswalk"),
     ("project_files", "Project files"),
     ("log_lab", "Log lab"),
+    ("send_check", "Check sent data"),
     ("network", "Network tools"),
     ("modbus_test", "Modbus test"),
     ("opcua_test", "OPC UA test"),
@@ -5363,6 +5365,11 @@ class App(tk.Tk):
                 pass                                                       # a wrong option: argparse wrote what is wrong
             say(out.getvalue().strip() or "No answer.")
 
+        def serial_try(port, baud, parity, ids, stopped):
+            got = []
+            modbus_scan.search_serial(port, [baud], [parity], [1], ids, timeout=0.25, stop=stopped, found=lambda *a: got.append(a[-2:]))
+            return got
+
         def ping(ip):
             import doctor
             return doctor.ping(ip, hidden_kwargs=hidden_subprocess_kwargs())
@@ -5372,6 +5379,9 @@ class App(tk.Tk):
             address=lambda c: connection_dialog.address_text(c.protocol, c.interface), folder=lambda: os.path.join(os.path.dirname(workspace.default_path()), "logs"))
         host.scan = lambda addresses, say, stopped: self.screens["network"].scanner.scan_fn(addresses, say, stopped, None, find_plc.DEFAULT_OPTIONS)
         host.tcp_open, host.laptop = tcp_open, lambda: netcheck.named_adapters(hidden_kwargs=hidden_subprocess_kwargs())
+        host.wifi = lambda: netcheck.wifi(hidden_kwargs=hidden_subprocess_kwargs())
+        host.traffic = lambda: netcheck.traffic(hidden_kwargs=hidden_subprocess_kwargs())
+        host.serial = serial_try
         host.port_users = lambda port: netstat_tools.port_users(port, hidden_kwargs=hidden_subprocess_kwargs())
         return host
 
@@ -5551,6 +5561,7 @@ class App(tk.Tk):
         self.screens["opcua_test"] = OpcUaScreen(content, self, cert_folder(os.path.dirname(workspace.default_path())), add_tags=self.add_opcua_tags)
         self.screens["project_files"] = ProjectFilesScreen(content, self)
         self.screens["log_lab"] = LogLabScreen(content, self)
+        self.screens["send_check"] = SendCheckScreen(content, self)
         self.screens["console"] = ConsoleScreen(content, self, self._console_host())
         self.screens["settings"] = SettingsScreen(content, self)
 

@@ -115,7 +115,7 @@ class Listener:
 
 
 class MqttViewer:
-    def __init__(self, parent, host="127.0.0.1", port="1883", topic="protoprobe-lab/#", listener=None):
+    def __init__(self, parent, host="127.0.0.1", port="1883", topic="protoprobe-lab/#", listener=None, on_check=None):
         self.listener = listener or Listener()
         self.messages = []                                # (row id, time, topic, payload, qos, retained), oldest first
         self.count = 0
@@ -148,6 +148,9 @@ class MqttViewer:
         ttk.Button(bar, text="Disconnect", command=self.disconnect).pack(side="left", padx=4)
         ttk.Button(bar, text="Clear", command=self.clear).pack(side="left")
         ttk.Button(bar, text="Copy message", command=self.copy).pack(side="left", padx=4)
+        if on_check:                                      # the Check sent data screen: hand over the messages that are listed now
+            ttk.Button(bar, text="Check these messages", style="Accent.TButton",
+                       command=lambda: on_check([(m[1], m[2], m[3]) for m in self.messages if self._matches(m[2])])).pack(side="left", padx=4)
         ttk.Label(bar, text="Show topics containing:").pack(side="left", padx=(12, 2))
         ttk.Entry(bar, textvariable=v["find"], width=22).pack(side="left")
         ttk.Checkbutton(bar, text="Follow newest", variable=self.follow).pack(side="left", padx=8)

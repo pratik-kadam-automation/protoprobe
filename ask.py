@@ -5,6 +5,7 @@ import difflib
 import re
 
 import comm_faults
+import glossary
 import help_content
 import plc_guide
 import quick_calc
@@ -221,7 +222,7 @@ ENGLISH = set("able again always because before best better brand change changes
 TYPOS = {"lenz": "lenze", "fx5": "fx5u", "conn": "connect", "comm": "connect", "temp": "temperature", "pls": "please", "alen": "allen", "bradly": "bradley", "omran": "omron", "semens": "siemens", "simens": "siemens", "seimens": "siemens", "intuch": "intouch", "putget": "put get", "modbuss": "modbus", "conect": "connect", "recieve": "receive"}
 # how people put it -> the topic. Looked at before the word count; the text has its spelling corrected and not / connect / read / value in one form.
 PHRASES = tuple((re.compile(rx), title) for rx, title in (
-    (r"^(help( me)?|plc)$|what (is|does) (a )?(this|protoprobe|plc)( (app|software|tool|program))?( for| do)?$|what can (you|it|this|protoprobe) do|what (is )?this (app|software|tool)|^(from )?where (do |should |can )?i (start|begin)|\bi am new\b|^how (to|do i) start$|new (user|engineer)",
+    (r"^(help( me)?|plc)$|what (is|does) (a )?(this|protoprobe|plc)( (app|software|tool|program))?( for| do)?$|what can (you|it|this|protoprobe) do|^who are you|what (is )?this (app|software|tool)|^(from )?where (do |should |can )?i (start|begin)|\bi am new\b|^how (to|do i) start$|new (user|engineer)",
      "What ProtoProbe does, and where to start"),
     (r"^(the |my |this )?(app|software|protoprobe|program)\b.*\b(hang|hangs|hung|crash\w*|froze|frozen)\b", "Report a problem"),
     (r"\b(stop|stopped|tripped|hang|hung|hangs|crash|crashed|froze|frozen)\b.*\b(after|when|because)\b.*\b(connect\w*|read\w*|plug\w*|scan\w*|protoprobe|laptop)\b|\b(after|when)\b.*\b(connect|read|plug)\w*\b.*\b(stop|stopped|tripped)\b", "The machine stopped"),
@@ -334,7 +335,7 @@ def words(text, known=()):
 # other words people use for a screen (besides its key and its title)
 SCREEN_WORDS = {"publish": "output", "publish from this laptop": "output", "output json": "output", "lab": "lab", "simulator": "lab", "practice plc": "lab", "mqtt viewer": "lab", "logs": "log_lab",
                 "chart": "log_lab", "ip scanner": "network", "scanner": "network", "ports": "network", "modbus": "modbus_test", "modscan": "modbus_test", "opc ua": "opcua_test", "opcua": "opcua_test",
-                "visit": "guided", "commission machine": "commission", "commission": "commission", "drawings": "project_files", "files": "project_files", "tools": "output", "crosswalk": "crosswalk",
+                "visit": "guided", "commission machine": "commission", "sent data": "send_check", "check sent data": "send_check", "payload": "send_check", "webhook": "send_check", "check payload": "send_check", "commission": "commission", "drawings": "project_files", "files": "project_files", "tools": "output", "crosswalk": "crosswalk",
                 "oee": "oee", "live": "live_values", "tags": "connections", "plc": "connections", "ask": "console", "scan": "scan_results"}
 
 
@@ -426,6 +427,9 @@ def answer(question, places=()):
     codes = comm_faults.find(question)
     if codes:
         return comm_faults.text_of(codes), ""
+    word = glossary.find(question)
+    if word:
+        return f"{word[0]}: {word[1]}", ""
     known = _vocabulary()
     plain_text = fixed(question, known)
     meant_topic = next((title for rx, title in PHRASES if rx.search(plain_text)), "")

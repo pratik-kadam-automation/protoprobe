@@ -271,7 +271,7 @@ abb plc port | ABB AC500
 lathe machine cnc data | Data from a CNC
 ups modbus | Modbus over RS485
 weighing scale rs232 | Modbus over RS485
-what is subnet mask | Set the laptop's IP
+what is subnet mask | Subnet mask: Says which part of the IP address is the network. With 255.255.255.0 the first three numbers must be equal for two devices to talk directly.
 beckhof ads route | Beckhoff TwinCAT 3
 s7 1500 opc ua certificate | OPC UA refused (certificate)
 """

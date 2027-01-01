@@ -12,14 +12,14 @@ SAFETY = ("ProtoProbe only READS. Nothing in it writes a value to a PLC, and the
 GROUPS = [
     ("Overview", ["dashboard", "console"]),
     ("Connect", ["connections", "live_values"]),
-    ("Discover", ["scan_results", "network", "modbus_test", "opcua_test", "project_files", "log_lab"]),
+    ("Discover", ["scan_results", "network", "modbus_test", "opcua_test", "project_files", "log_lab", "send_check"]),
     ("Commission", ["workflow", "guided", "commission", "nodered", "lab", "evidence", "oee", "output", "crosswalk"]),
     ("System", ["settings"]),
 ]
 
 # Sidebar entries that hold several screens: one button, the screens side by side on a row above the page.
 MENU_GROUPS = (
-    ("Files and logs", ("project_files", "log_lab")),
+    ("Files and logs", ("project_files", "log_lab", "send_check")),
     ("Commission machine", ("commission", "nodered", "evidence", "workflow")),
     ("Site visit", ("guided",)),
     ("Test lab", ("lab",)),
@@ -148,6 +148,18 @@ SCREENS = {
         "watch": ["Every signal is a suggestion: prove it against the machine.", "Printed text is read well; handwriting is not, and a small device number can be misread: compare with the drawing.",
                   "Password-protected program blocks are never opened."],
         "skip": "Skip it if you already have a proved tag list.",
+    },
+    "send_check": {
+        "title": "Check sent data",
+        "summary": "Holds the messages a gateway sends against what the receiver expects, and names each mistake: wrong type, wrong machine ID, wrong tag name, wrong scale, wrong time.",
+        "use_when": "When the dashboard or the receiving company says a value is wrong or missing, or before you hand over a new gateway.",
+        "needs": ["One message, better a log of some minutes: a total shows itself only after about ten readings.", "What the receiver expects: the commissioning pack, or its tag list as CSV with the headings name, type, unit."],
+        "steps": ["What is sent: press Listen to MQTT, connect, wait for some messages and press Check these messages. Or open a log, or paste a message or a webhook request with its headers.",
+                  "What is expected: press This job's pack, or open a pack or the receiver's tag list.", "Press Check. Wrong is a mistake, Check can also be right, Fine needs nothing.",
+                  "Click a line: what to do is shown below, and the tag is marked in the message. Broken JSON is marked at its line.", "Copy report puts the whole list on the clipboard for a mail."],
+        "watch": ["It shows what left your side, not what the receiver does with it afterwards.", "The type (instantaneous, cumulative) is usually set at the receiver, not in the message: the check looks at how the value moves.",
+                  "Nothing is sent, changed or saved. Remove a password or token before you paste."],
+        "skip": "Skip it when the receiver shows the same values as the machine.",
     },
     "log_lab": {
         "title": "Log lab",
