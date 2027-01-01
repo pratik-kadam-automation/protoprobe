@@ -73,8 +73,9 @@ class Case(unittest.TestCase):
 class Tools(Case):
     def test_every_tool_is_there_and_only_reads(self):
         self.assertEqual({n[3:] for n in dir(cn.Work) if n.startswith("do_")}, ct.NAMES)
+        self.assertEqual({t["name"] for t in ct.TOOLS if not t["annotations"]["readOnlyHint"]}, {"open_software", "note_step"})      # both stay on the laptop
         for t in ct.TOOLS:
-            self.assertTrue(t["annotations"]["readOnlyHint"], t["name"])
+            self.assertFalse(t["annotations"]["destructiveHint"], t["name"])
             self.assertFalse(t["inputSchema"]["additionalProperties"])
             self.assertFalse({"path", "file", "folder", "command", "value"} & set(t["inputSchema"]["properties"]), t["name"])
 
@@ -165,6 +166,96 @@ class Tools(Case):
         text, failed = self.ask("plc_software", plc_model="Brand X 77")
         self.assertFalse(failed)
         self.assertIn("Do not guess", text)
+
+    def test_every_software_row_has_a_source_or_says_so(self):
+        import plc_software as ps
+        for *_x, key in ps.NEEDS + ps.FIRMWARE + ps.LOWEST:
+            self.assertTrue(ps.source_text(key))
+        for *_x, key in ps.FIRMWARE + ps.LOWEST:
+            self.assertIn("http", ps.source_text(key))
+        known = {n for n, _rx in ps.FOUND} | {ps.TIA}
+        self.assertEqual([s for _rx, need, *_x in ps.NEEDS for s in need if s not in known], [])
+        for model, need in (("Messung NX-ERA", "CODESYS"), ("Omron NX", "Sysmac Studio"), ("NJ501-1300", "Sysmac Studio"), ("Omron CP / CJ / CS", "CX-Programmer"), ("TM221CE16R", "EcoStruxure Machine Expert - Basic"), ("Delta AS228T", "ISPSoft"),
+                            ("DVP-14SS2", "ISPSoft"), ("KV-8000", "KV STUDIO"), ("AC500 PM573", "Automation Builder"), ("XGB XBC-DR32H", "XG5000"), ("LX5V-3624", "Wecon PLC Editor2"), ("1756-L81E", ps.STUDIO)):
+            self.assertEqual(ps.for_plc(model)[0][0], need, model)
+
+    def test_which_version_from_the_list_only(self):
+        import plc_software as ps
+        here = {"GX Works3": "1.050", "TIA Portal V16": "", "TIA Portal V19": ""}
+        said = lambda m, f="": " ".join(ps.version_lines(m, f, here))
+        self.assertIn("TIA Portal V18 or newer. On this laptop: V19 is installed", said("S7-1200 CPU 1214C", "V4.6"))
+        self.assertIn("not in ProtoProbe's list", said("S7-1500", "4.0"))
+        self.assertIn("depends on the CPU's firmware", said("S7-1200"))
+        self.assertIn("V19 is older and not enough", said("S7-1200 CPU G2"))
+        self.assertIn("1.050 here is enough", said("FX5U-32MT"))
+        self.assertIn("1.050 here is TOO OLD", said("FX5UJ-24MT"))
+        self.assertIn("needs Logix Designer version 32", said("1756-L81E", "32.011"))
+        self.assertEqual(said("KV-8000"), "")
+        self.assertIn("maker's page", self.ask("plc_software", plc_model="KV-8000")[0])
+
+    def test_software_opens_only_after_the_engineer_said_yes(self):
+        import plc_software as ps
+        here, asked, started, work = {"GX Works3": "1.1", "TIA Portal V16": "", "TIA Portal V19": "", "WinProladder": ""}, [], [], self.link.work
+        self.addCleanup(setattr, ps, "installed", ps.installed)
+        ps.installed = lambda listed=None: here
+        work.links = lambda: {"GX Works3": "C:/a/GX Works3.lnk", "GX Works3 Help": "h", "TIA Portal V19": "C:/a/TIA Portal V19.lnk", "Online Help for TIA Portal V19": "h"}
+        work.start = started.append
+        self.assertIn("did not answer", self.ask("open_software", software="GX Works3")[0])                    # no window: nobody to ask
+        work.allow = lambda q, stopped: asked.append(q) or False
+        self.assertIn("said no", self.ask("open_software", software="GX Works3")[0])
+        for other in ("cmd.exe", "C:/Windows/System32/cmd.exe", "powershell", "GX", "Notepad", "WinProladder"):
+            self.assertTrue(self.ask("open_software", software=other)[1], other)
+        self.assertEqual((len(asked), started), (1, []))
+        work.allow = lambda q, stopped: True
+        self.assertFalse(self.ask("open_software", software="gx works3")[1])
+        self.assertFalse(self.ask("open_software", software="TIA Portal")[1])
+        self.assertEqual(started, ["C:/a/GX Works3.lnk", "C:/a/TIA Portal V19.lnk"])
+
+    def test_steps_for_gx_works3_and_tia_only(self):
+        import software_steps as ss
+        for software in ("GX Works3", "TIA Portal V16"):
+            for task in ss.TASKS:
+                text, failed = self.ask("software_steps", software=software, task=task)
+                self.assertFalse(failed, text)
+                self.assertIn("Sources:", text)
+        self.assertIn("would replace the program", self.ask("software_steps", software="GX Works3", task="read_program")[0])
+        self.assertIn("do not make steps up", self.ask("software_steps", software="XG5000", task="connect")[0])
+        self.assertTrue(self.ask("software_steps", software="GX Works3", task="download")[1])
+
+    def test_a_few_trials_and_which_one_was_accepted(self):
+        tried, work = [], self.link.work
+        self.host.tcp_open = lambda ip, port: port in (102, 502)
+        self.host.check = lambda c: tried.append((c.protocol, dict(c.interface))) or ("The PLC accepted the link with this rack and slot." if c.interface.get("slot") == 2 else "Not connected: refused.")
+        work.slmp = lambda ip: None
+        text, failed = self.ask("try_connect", target=PLC)
+        self.assertFalse(failed, text)
+        self.assertIn("with these settings: Siemens S7, port 102, rack 0, slot 2", text)
+        self.assertEqual([p for p, _i in tried], ["s7comm", "s7comm", "modbus_tcp"])
+        tried.clear()
+        self.assertIn("Nothing was accepted", self.ask("try_connect", target=PLC, plc_model="S7-1200 CPU 1214C")[0])
+        self.assertEqual([i["slot"] for p, i in tried if p == "s7comm"], [1])
+        work.slmp = lambda ip: {"transport": "udp", "port": 5007, "text": ""}
+        self.assertIn("UDP port 5007", self.ask("try_connect", target=PLC, plc_model="FX5U")[0])
+        self.assertTrue(self.ask("try_connect", target="8.8.8.8")[1])
+        self.assertIn("IP1 accepted", self.link.mask.out(work.steps_text()))
+
+    def test_the_steps_noted_and_what_protoprobe_saw(self):
+        text = self.ask("note_step", step="Connection test in GX Works3", result="stuck", screen_said="Enter the security key. Password: hunter2")[0]
+        self.assertIn("Only the machine's owner", text)
+        self.assertIn("has not yet seen a PLC answer", self.ask("note_step", step="Project read", result="worked")[0])
+        said = self.link.work.steps_text()
+        self.assertIn("nothing yet: no PLC answered", said)
+        self.assertIn("Still stuck: Connection test in GX Works3", said)
+        self.assertNotIn("hunter2", said)
+        self.assertTrue(self.ask("note_step", step="x", result="fine")[1])
+        self.ask("read_values", connection="Press Acme")
+        self.assertNotIn("has not yet seen", self.ask("note_step", step="connection test in GX Works3", result="solved", how_solved="Connection via HUB")[0])
+        said = self.link.work.steps_text()
+        self.assertIn("2 of 2 values read", said)
+        self.assertIn("Nothing is noted as still stuck", said)
+        self.link.stop()
+        with open(self.link.log_path, encoding="utf-8") as f:
+            self.assertIn("solved by: Connection via HUB", f.read())
 
     @unittest.skipUnless(made.NODE, "Node.js is not installed")
     def test_the_gateway_flow_without_its_code(self):
@@ -286,6 +377,23 @@ class Window(unittest.TestCase):
             entry = json.loads(w.setup())["mcpServers"]["protoprobe"]
             self.assertTrue(os.path.isfile(entry["args"][-1]))
             self.assertTrue(os.path.isfile(entry["command"]))
+            import tomllib
+            self.assertEqual(tomllib.loads(w.setup("toml"))["mcp_servers"]["protoprobe"], entry)
+            for press, want in (("Open", True), ("No", False)):                     # the question waits for the button
+                got = []
+                t = threading.Thread(target=lambda: got.append(w.allow("The AI asks to open X.", lambda: False, 5)))
+                t.start()
+                end = time.time() + 4
+                while time.time() < end and w.ask_row is None:
+                    app.update()
+                    time.sleep(0.02)
+                next(b for b in w.ask_row.winfo_children() if b.cget("text") == press).invoke()
+                t.join(3)
+                self.assertEqual(got, [want])
+                self.assertIsNone(w.ask_row)
+            self.assertIsNone(w.allow("nobody answers", lambda: False, 0.2))
+            pc.ask("note_step", {"step": "A step", "result": "worked"})
+            self.assertIn("SETUP STEPS", app.problem_text())
             w.destroy()
             self.assertTrue(app.connector.on)
             app._on_close()

@@ -1,7 +1,8 @@
-"""connector_ui.py -- Help > AI connector: switch it on for a visit, see every question and answer, stop one, and copy the lines for the AI application."""
+"""connector_ui.py -- Help > AI connector: switch it on for a visit, see every question and answer, stop one, allow a program to open, and copy the lines for the AI application."""
 import os
 import queue
 import sys
+import threading
 import time
 import tkinter as tk
 from tkinter import filedialog, ttk
@@ -9,6 +10,14 @@ from tkinter import filedialog, ttk
 import connector
 import problem_report
 import themes
+
+
+APPS = {  # name: (form of the lines, where they go)
+    "Claude Desktop": ("json", "Settings > Developer > Edit Config, paste it into the file (keep other entries under mcpServers), save, and start Claude again."),
+    "ChatGPT desktop app": ("toml", "paste it at the end of the file .codex\\config.toml in your user folder, save, and start ChatGPT again. Or Settings > MCP servers > Add server > STDIO with the same command. ChatGPT in the browser cannot do this."),
+    "Gemini CLI": ("json", "paste it into the file .gemini\\settings.json in your user folder (keep other entries), save, and start it again. The Gemini app and website cannot do this."),
+    "Another application": ("json", "Add a local MCP server (STDIO) with this command. An AI that only takes web addresses cannot use it."),
+}
 
 
 class ConnectorWindow(tk.Toplevel):
@@ -28,9 +37,15 @@ class ConnectorWindow(tk.Toplevel):
         self.state_label = ttk.Label(row, text="")
         self.state_label.pack(side="left", padx=10)
         ttk.Button(row, text="Open log folder", command=self.open_logs).pack(side="right")
-        ttk.Button(row, text="Copy setup for the AI application", command=self.copy_setup).pack(side="right", padx=6)
+        setup = ttk.Menubutton(row, text="Copy setup for the AI application")
+        menu = tk.Menu(setup, tearoff=False)
+        for name in APPS:
+            menu.add_command(label=name, command=lambda n=name: self.copy_setup(n))
+        setup.configure(menu=menu)
+        setup.pack(side="right", padx=6)
+        ttk.Button(row, text="Report a problem", command=app.send_diagnostics).pack(side="right")
         ttk.Label(self, wraplength=860, justify="left", foreground=themes.colour("muted"), text=(
-            "Your own AI can then search the network, find out why a PLC does not connect, look for tags and read values. It cannot write to a PLC or change a setting. "
+            "Your own AI can then search the network, find out why a PLC does not connect, look for tags and read values. It cannot write to a PLC or change a setting, and opens PLC software only after you press Open here. "
             "PLC programs, Node-RED code and captures stay in ProtoProbe: only findings go out. Tag names, comments and values do go to the company of that AI, so the client should agree. "
             "An AI that can open files on this laptop by itself can still read them without ProtoProbe.")).pack(anchor="w", **pad)
         row = ttk.Frame(self)
@@ -47,6 +62,9 @@ class ConnectorWindow(tk.Toplevel):
         ttk.Button(row, text="Gateway flow...", command=self.choose_flow).pack(side="left")
         self.flow_label = ttk.Label(row, text="", foreground=themes.colour("muted"))
         self.flow_label.pack(side="left", padx=8)
+        self.ask_bar = ttk.Frame(self)
+        self.ask_bar.pack(fill="x", **pad)
+        self.asked, self.ask_row = None, None
         row = ttk.Frame(self)
         row.pack(fill="x", pady=(10, 2), **pad)
         ttk.Label(row, text="Questions and what went out").pack(side="left")
@@ -62,22 +80,62 @@ class ConnectorWindow(tk.Toplevel):
         for tag, role in (("ask", "accent"), ("failed", "warn")):
             self.out.tag_configure(tag, foreground=themes.colour(role))
         link.on_event = lambda kind, text: self.q.put((kind, text))
+        link.work.allow, self.closed = self.allow, False
         self.show_state()
         self._pump()
 
     def destroy(self):
         self.link.on_event = lambda *_a: None
+        self.link.work.allow, self.closed = (lambda *_a: None), True
         super().destroy()
 
     def _pump(self):
         try:
             while True:
                 kind, text = self.q.get_nowait()
+                if kind == "allow":
+                    self.show_question(text)
+                    continue
                 self.say(("\n" + time.strftime("%H:%M:%S  ") if kind == "ask" else "") + text, kind)
                 self.stop_btn.configure(state="normal" if kind == "ask" else "disabled")
         except queue.Empty:
             pass
+        if self.asked and self.asked["done"].is_set():
+            self.hide_question()
         self.after(150, self._pump)
+
+    # ---- may this program open? ----
+    def allow(self, question, stopped, seconds=60):
+        """Called from the connector's thread; waits for the button. True, False, or None without an answer."""
+        q = {"text": question, "answer": None, "done": threading.Event()}
+        self.q.put(("allow", q))
+        end = time.time() + seconds
+        while time.time() < end and not stopped() and not self.closed and not q["done"].wait(0.1):
+            pass
+        q["done"].set()
+        return q["answer"]
+
+    def show_question(self, q):
+        self.hide_question()
+        self.asked, self.ask_row = q, ttk.Frame(self.ask_bar)
+        self.ask_row.pack(fill="x", pady=(8, 0))
+        ttk.Label(self.ask_row, text=q["text"], foreground=themes.colour("warn")).pack(side="left")
+        ttk.Button(self.ask_row, text="No", command=lambda: self.reply(False)).pack(side="right")
+        ttk.Button(self.ask_row, text="Open", command=lambda: self.reply(True), style="Accent.TButton").pack(side="right", padx=6)
+        self.lift()
+        self.bell()
+
+    def reply(self, yes):
+        if self.asked and not self.asked["done"].is_set():
+            self.asked["answer"] = yes
+            self.asked["done"].set()
+        self.hide_question()
+
+    def hide_question(self):
+        if self.ask_row is not None:
+            self.ask_row.destroy()
+            self.ask_bar.configure(height=1)
+        self.asked = self.ask_row = None
 
     def say(self, text, tag=""):
         self.out.configure(state="normal")
@@ -115,18 +173,18 @@ class ConnectorWindow(tk.Toplevel):
             self.app.connector_flow = path
             self.show_state()
 
-    def setup(self):
+    def setup(self, kind="json"):
         here = os.path.dirname(os.path.abspath(__file__))
         if getattr(sys, "frozen", False):
-            return connector.setup_text(os.path.join(os.path.dirname(sys.executable), "protoprobe-connector.exe"))
+            return connector.setup_text(os.path.join(os.path.dirname(sys.executable), "protoprobe-connector.exe"), kind=kind)
         python = os.path.join(os.path.dirname(sys.executable), "python.exe") if sys.executable.lower().endswith("pythonw.exe") else sys.executable
-        return connector.setup_text("", python, os.path.join(here, "protoprobe_connector.py"))
+        return connector.setup_text("", python, os.path.join(here, "protoprobe_connector.py"), kind)
 
-    def copy_setup(self):
+    def copy_setup(self, name="Claude Desktop"):
+        kind, where = APPS[name]
         self.clipboard_clear()
-        self.clipboard_append(self.setup())
-        self.say("Copied. Claude Desktop: Settings > Developer > Edit Config, paste it into the file (keep other entries under mcpServers), save, and start Claude again. "
-                 "Needed once per laptop. Another AI application: add a local MCP server with the same command.")
+        self.clipboard_append(self.setup(kind))
+        self.say(f"Copied. {name}: {where} Needed once per laptop. Not yet tried with this application." if name != "Another application" else f"Copied. {where}")
 
     def open_logs(self):
         os.makedirs(self.link.log_folder, exist_ok=True)

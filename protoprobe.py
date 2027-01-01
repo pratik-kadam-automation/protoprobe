@@ -5361,7 +5361,8 @@ class App(tk.Tk):
         """The end of this session's AI log, for Report a problem."""
         try:
             with open(self.connector.log_path, encoding="utf-8") as f:
-                return "\n\nAI connector:\n" + f.read()[-most:]
+                steps = self.connector.work.steps_text()
+                return "\n\nAI connector:\n" + (steps + "\n\n" if steps else "") + f.read()[-most:]
         except (AttributeError, OSError):
             return ""
 

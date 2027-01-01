@@ -2,7 +2,7 @@
 
 Off until the engineer switches it on; listens on 127.0.0.1 only and wants the key from connector.json (new at every switch-on, removed at switch-off). It only reads.
 The PLC program, the Node-RED flow and the capture are read HERE; what goes out is a finding, never the rung, the code or a packet. Addresses, the names of the job and every
-word the engineer adds are replaced (Mask) and put back in the next question. What an AI can open on the laptop without this connector is not in our hands: the window says so."""
+word the engineer adds are replaced (Mask) and put back in the next question. The steps the AI notes and what ProtoProbe saw itself are kept apart (steps_text): only the second is proof. What an AI can open on the laptop without this connector is not in our hands: the window says so."""
 import hmac
 import ipaddress
 import json
@@ -13,6 +13,7 @@ import select
 import socket
 import threading
 import time
+import types
 
 import capture
 import comm_faults
@@ -25,6 +26,7 @@ import plc_software
 import problem_report
 import project_files as pf
 import protoprobe_connector
+import software_steps
 
 MAX_TEXT = 30000
 SOFTWARE = {  # ending -> (software, what to know). Common knowledge about the endings, not from one document.
@@ -96,6 +98,22 @@ class Work:
 
     def __init__(self, host, app):
         self.host, self.app = host, app
+        self.allow = lambda question, stopped: None                      # the window's own question to the engineer: True, False, or None when nobody could be asked
+        self.links, self.start, self.slmp = plc_software.start_menu, plc_software.start, find_plc.check_mitsubishi
+        self.steps, self.seen = [], []                                   # noted by the AI; seen by ProtoProbe itself
+
+    def saw(self, text):
+        if text not in [t for _w, t in self.seen]:
+            self.seen.append((time.strftime("%H:%M"), text))
+
+    def steps_text(self):
+        """How the setup went, for the log and Report a problem; '' when nothing was noted or seen."""
+        if not self.steps and not self.seen:
+            return ""
+        open_ = [s for i, s in enumerate(self.steps) if s[2] == "stuck" and not any(t[1].lower() == s[1].lower() and t[2] != "stuck" for t in self.steps[i + 1:])]
+        out = ["SETUP STEPS", "Seen by ProtoProbe itself:"] + [f"  {w}  {t}" for w, t in self.seen or [("", "nothing yet: no PLC answered and no value was read")]]
+        out += ["Noted by the AI (not checked by ProtoProbe):"] + [f"  {w}  {result.upper():<6}  {step}" + (f" | screen: {screen}" if screen else "") + (f" | solved by: {how}" if how else "") for w, step, result, screen, how in self.steps]
+        return "\n".join(out + [f"Still stuck: {'; '.join(s[1] for s in open_)}" if open_ else "Nothing is noted as still stuck."])
 
     def run(self, tool, args, say, stopped):
         wanted = next(t for t in ct.TOOLS if t["name"] == tool)["inputSchema"]
@@ -167,7 +185,17 @@ class Work:
         say(console.table(rows, ("IP", "Name", "Maker", "Open PLC ports", "Can be")) if rows else "No scan was made yet on the screen Network tools > Devices. find_devices makes one.")
 
     def do_diagnose(self, target, say, stopped):
-        console.doctor(self.host, self._target(target), say)
+        name = self._target(target)
+
+        def told(text):
+            if text.startswith("Link: ") and self._worked(text):
+                self.saw(f"{name}: the PLC accepted the link")
+            say(text)
+        console.doctor(self.host, name, told)
+
+    @staticmethod
+    def _worked(text):
+        return bool(re.search(r"accept(?:ed|s) the link|answered as unit|answered over", text))
 
     def do_check_ports(self, target, say, stopped, ports=()):
         if len(ports) > 20 or not all(isinstance(p, int) for p in ports):
@@ -201,6 +229,9 @@ class Work:
         values, error = self.host.read(conn, chosen)
         if error:
             say(error)
+        good = sum(values.get(t["name"]) is not None for t in chosen)
+        if good:
+            self.saw(f"{conn.name}: {good} of {len(chosen)} values read")
         say(time.strftime("Read at %H:%M:%S"))
         say(console.table([(t["name"], "no value" if values.get(t["name"]) is None else values[t["name"]]) for t in chosen], ("Tag", "Value")))
 
@@ -230,6 +261,7 @@ class Work:
         rows.sort(key=lambda x: x[:2])
         saved = [(c.name, t["name"], t.get("data_type", "")) for c in self.host.connections().values() for t in c.tags if asked and any(w in t["name"].lower() for w in asked)]
         if r:
+            self.saw(f"Project files read: {len(r.signals)} signals")
             say(f"{len(rows)} signals of the project files fit" + (f", the best {limit}:" if len(rows) > limit else ":"))
         else:
             say("No project files are read (the engineer does that in ProtoProbe > Project files).")
@@ -302,19 +334,100 @@ class Work:
         if h.replayed is not None:
             say("Last test of the logic on an old log: " + (h.compared or "it ran, not yet compared with a logbook") + (("\n" + h.differences) if h.differences else ""))
 
-    def do_plc_software(self, say, stopped, plc_model=""):
+    def do_plc_software(self, say, stopped, plc_model="", firmware=""):
         here = plc_software.installed()
         say(console.table([(n, v) for n, v in here.items()], ("PLC software on this laptop", "Version")) if here else "No PLC software of the list is installed on this laptop.")
         if not plc_model:
             return
         need = plc_software.for_plc(plc_model)
         if need is None:
-            say(f"{plc_model} is not in ProtoProbe's list. Do not guess: ask the machine's maker or look at the PLC maker's page for this model.")
+            say(f"{plc_model} is not in ProtoProbe's list. Do not guess. The PLC maker says it on the model's own page or in its manual: look for '{plc_model} programming software version' there, and give the engineer the link. "
+                "Is the maker's name missing in the model? Ask again with it.")
             return
         say(console.table([(s, plc_software.have(s, here)) for s in need[0]], (f"Opens {plc_model}", "Here")))
+        say("Source: " + plc_software.source_text(need[2]))
         if need[1]:
             say(need[1])
+        say("\n".join(plc_software.version_lines(plc_model, firmware, here)) or "The lowest version for this model is not in ProtoProbe's list. The PLC maker's page or manual says it.")
         say("ProtoProbe itself reads the PLC's values without this software. The software is needed for the program, its tag names and the PLC's communication setting.")
+
+    def do_open_software(self, software, say, stopped):
+        here = plc_software.installed()
+        name = next((n for n in here if n.lower() == software.strip().lower()), None) or next((n for n in reversed(here) if n.lower().startswith(software.strip().lower()) and len(software.strip()) > 3), None)
+        if name is None:
+            raise ValueError(f"{software} is not PLC software that Windows lists on this laptop. Installed: {', '.join(here) or 'none of the list'}.")
+        found = plc_software.shortcut(name, self.links())
+        if found is None:
+            raise ValueError(f"{name} is installed, but it has no entry in the Start menu. The engineer opens it by hand.")
+        answer = self.allow(f"The AI asks to open {found[0]} on this laptop.", stopped)
+        if answer is None:
+            raise ValueError("The engineer did not answer. ProtoProbe's AI connector window must be open (Help > AI connector): press Open there, or open the software by hand.")
+        if not answer:
+            raise ValueError("The engineer said no.")
+        self.start(found[1])
+        self.saw(f"{found[0]} opened")
+        say(f"{found[0]} is starting; large programs take a minute. Then use software_steps.")
+
+    def do_software_steps(self, software, task, say, stopped):
+        if task not in software_steps.TASKS:
+            raise ValueError("task is " + ", ".join(software_steps.TASKS) + ".")
+        if software_steps.find(software, task) is None:
+            raise ValueError(f"ProtoProbe has steps for GX Works3 and TIA Portal only, not for {software}. The software's own help or the maker's manual has them: do not make steps up.")
+        say(software_steps.text(software, task))
+
+    def do_try_connect(self, target, say, stopped, plc_model=""):
+        name = self._target(target)
+        ip = name if console.IP.fullmatch(name) else console.find(self.host, name).interface.get("ip")
+        if not ip:
+            raise ValueError("This connection has no IP address. For a serial device use find_serial_device.")
+        which = (("s7", r"s7-? ?\d|siemens|logo"), ("mc", r"fx|\bq\d|\bq series|\bl\d\d|iq-?[rf]|melsec|mitsubishi|\br\d\d"))
+        only = next((k for k, rx in which if re.search(rx, plc_model, re.I)), "")
+        say(f"Ping {ip}: " + ("answers" if self.host.ping(ip) else "no answer (some networks block ping)"))
+        rows, good = [], []
+
+        def attempt(words, protocol, iface):
+            if stopped():
+                return
+            text = str(self.host.check(types.SimpleNamespace(name=ip, protocol=protocol, interface=iface, tags=[], plc_type="")))
+            if self._worked(text):
+                good.append(words)
+            rows.append((words, "YES" if self._worked(text) else "no", text))
+        if only in ("", "s7"):
+            if self.host.tcp_open(ip, 102):
+                slots = (2,) if re.search(r"s7-? ?300", plc_model, re.I) else (1,) if re.search(r"s7-? ?1[25]00", plc_model, re.I) else (1, 2)
+                for slot in slots:
+                    attempt(f"Siemens S7, port 102, rack 0, slot {slot}", "s7comm", {"ip": ip, "rack": 0, "slot": slot})
+            else:
+                rows.append(("Siemens S7, port 102", "no", "The port is closed or does not answer"))
+        if only in ("", "mc") and not stopped():
+            hit = self.slmp(ip)
+            words = f"Mitsubishi SLMP, {hit['transport'].upper()} port {hit['port']}" if hit else "Mitsubishi SLMP, the usual ports, TCP and UDP"
+            good += [words] if hit else []
+            rows.append((words, "YES" if hit else "no", "It answered" + (f", but {hit['text']}" if hit.get("text") else "") if hit else "No answer: wrong port, or the SLMP connection is not set in the PLC"))
+        for port, words, protocol, iface in ((502, "Modbus TCP, port 502, unit 1", "modbus_tcp", {"ip": ip, "port": 502, "unit_id": 1}), (4840, "OPC UA, port 4840, no login", "opcua", {"endpoint": f"opc.tcp://{ip}:4840"})):
+            if not stopped() and self.host.tcp_open(ip, port):
+                attempt(words, protocol, iface)
+            elif not only:
+                rows.append((words, "no", "The port is closed or does not answer"))
+        say(console.table(rows, ("Tried", "Accepted", "Answer")))
+        for words in good:
+            self.saw(f"{ip} accepted: {words}")
+        say("The engineer adds it in ProtoProbe > Connections > Add with these settings: " + good[0] + ". Nothing was saved. Then read one value that can be compared with the HMI." if good else
+            "Nothing was accepted. Check with diagnose: same network, cable, port. Then the setting in the PLC (software_steps, allow_reading).")
+
+    def do_note_step(self, step, result, say, stopped, screen_said="", how_solved=""):
+        if result not in ("worked", "stuck", "solved"):
+            raise ValueError("result is worked, stuck or solved.")
+        clean = lambda t: re.sub(r"(?i)\b(pass(?:word|wort|code)?|pwd|kennwort|pin|token|key)(\s*(?:is|=|:)\s*)\S+", r"\1\2***", " ".join(t.split()))[:400]
+        self.steps.append((time.strftime("%H:%M"), clean(step), result, clean(screen_said), clean(how_solved)))
+        del self.steps[:-200]
+        say("Noted.")
+        if result != "stuck" and not any("accepted" in t or "values read" in t for _w, t in self.seen):
+            say("ProtoProbe itself has not yet seen a PLC answer. When the setup should work, prove it: try_connect or read_values.")
+        if screen_said:
+            hits = [text for rx, text in ASKS if re.search(rx, screen_said, re.I)]
+            codes = comm_faults.find(screen_said)
+            say("\n".join(([comm_faults.text_of(codes)] if codes else []) + hits))
 
     def do_program_file_help(self, say, stopped, file_name="", message=""):
         names = [file_name] if file_name else []
@@ -355,6 +468,7 @@ class Connector:
         if self.on:
             return
         self.mask, self.count = mask, 0
+        self.work.steps, self.work.seen = [], []
         os.makedirs(self.log_folder, exist_ok=True)
         self.log_path = os.path.join(self.log_folder, time.strftime("AI %Y-%m-%d %H%M%S.txt"))
         sock = socket.socket()
@@ -379,6 +493,8 @@ class Connector:
             os.remove(self.key_path)
         except OSError:
             pass
+        if self.work.steps_text():
+            self._write("\n" + self.work.steps_text())
         self._write(f"\nAI connector off, {time.strftime('%H:%M:%S')}. {self.count} questions.\n")
 
     def stop_question(self):
@@ -458,9 +574,11 @@ class Connector:
             self.turn.release()
 
 
-def setup_text(frozen_exe="", python="", script=""):
-    """The lines for the AI application's settings (Claude Desktop: Settings > Developer > Edit Config)."""
+def setup_text(frozen_exe="", python="", script="", kind="json"):
+    """The lines for the AI application's settings. json: Claude Desktop and Gemini CLI. toml: ChatGPT desktop (its config.toml)."""
     entry = {"command": frozen_exe} if frozen_exe else {"command": python, "args": ["-B", script]}
+    if kind == "toml":
+        return "[mcp_servers.protoprobe]\n" + "\n".join(f"{k} = {json.dumps(v)}" for k, v in entry.items())      # a JSON text or list is valid TOML here
     return json.dumps({"mcpServers": {"protoprobe": entry}}, indent=2)
 
 
