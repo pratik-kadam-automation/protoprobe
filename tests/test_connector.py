@@ -24,6 +24,7 @@ import help_content  # noqa: E402
 import project_files as pf  # noqa: E402
 import protoprobe_connector as pc  # noqa: E402
 import sample_record as sr  # noqa: E402
+import log_data
 import send_check as sc  # noqa: E402
 import test_logic_replay as made  # noqa: E402
 
@@ -492,6 +493,28 @@ class Tools(Case):
         self.assertIn("Text instead of a number", text)
         for never in ("GW_1", "DP_1", "SECRET"):
             self.assertNotIn(never, text)
+
+    def test_the_log_of_the_log_lab(self):
+        text, failed = self.ask("check_log")
+        self.assertTrue(failed)
+        self.assertIn("Open logs", text)
+        path, signals, empty = os.path.join(self.folder, "raw.csv"), {}, set()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("gateway_id,time,kwh_m1,kw_m1,kwh_m2,spare\n")
+            for i in range(400):
+                bad = i in (50, 90, 91)
+                f.write(f"GW_SECRET_1,2026-01-05 {8 + i // 360:02d}:{i // 6 % 60:02d}:{i % 6 * 10:02d},{0 if i == 200 else 5000 + i},{'' if bad else 20 + i % 7},{'error' if 250 <= i < 340 else 900 + i},\n")
+        log_data.load(path, signals, empty=empty)
+        self.now["log"] = {"signals": signals, "empty": empty}
+        text, failed = self.ask("check_log")
+        self.assertFalse(failed, text)
+        for part in ("kw_m1: Single readings failed: 3 of 400", "kwh_m1: A running total that falls to 0", "kwh_m2: No reading at all from", "spare: Never had a reading"):
+            self.assertIn(part, text)
+        self.assertNotIn("SECRET", text)
+        self.assertEqual(text.count("WRONG  "), 2)
+        text, _failed = self.ask("check_log", only="kwh_m2")
+        self.assertNotIn("Single readings", text)
+        self.assertTrue(self.ask("check_log", only="nothing")[1])
 
     def test_a_token_of_a_pasted_request_is_not_in_the_log(self):
         seen = []

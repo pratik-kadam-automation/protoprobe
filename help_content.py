@@ -162,7 +162,7 @@ SCREENS = {
                   "What is expected: press This job's pack, or open a pack or the receiver's tag list.", "Press Check. Wrong is a mistake, Check can also be right, Fine needs nothing. Tags with the same mistake are one line: press + to see them.",
                   "Or check at the receiver's web page: press F12, open Network, tick Keep log, open one machine page of each gateway, then press the down arrow (Export HAR, sanitized). Open that file under What is sent: its messages, tag list and hourly totals are read, the rest is left alone.",
                   "Click a line: what to do is shown below, and the tag is marked in the message. Broken JSON is marked at its line.", "Copy report puts the whole list on the clipboard for a mail.",
-                  "Your own AI (the AI button) can run the same check: paste the message in its chat, or press Check here first and ask it."],
+                  "Your own AI (the AI button) can run the same check, and check_log for a log open in the Log lab: paste the message in its chat, or press Check here first and ask it."],
         "watch": ["It shows what left your side, not what the receiver does with it afterwards.", "The type (instantaneous, cumulative) is usually set at the receiver, not in the message: the check looks at how the value moves.",
                   "Nothing is sent, changed or saved. Remove a password or token before you paste."],
         "skip": "Skip it when the receiver shows the same values as the machine.",

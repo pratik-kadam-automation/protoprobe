@@ -264,7 +264,7 @@ Holds the messages a gateway sends against what the receiver expects, and names 
 4. Or check at the receiver's web page: press F12, open Network, tick Keep log, open one machine page of each gateway, then press the down arrow (Export HAR, sanitized). Open that file under What is sent: its messages, tag list and hourly totals are read, the rest is left alone.
 5. Click a line: what to do is shown below, and the tag is marked in the message. Broken JSON is marked at its line.
 6. Copy report puts the whole list on the clipboard for a mail.
-7. Your own AI (the AI button) can run the same check: paste the message in its chat, or press Check here first and ask it.
+7. Your own AI (the AI button) can run the same check, and check_log for a log open in the Log lab: paste the message in its chat, or press Check here first and ask it.
 
 **Watch out:**
 - It shows what left your side, not what the receiver does with it afterwards.

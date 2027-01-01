@@ -5350,7 +5350,8 @@ class App(tk.Tk):
             def now():
                 files = self.screens["project_files"]
                 return {"capture": self.last_capture, "reader": None if files._busy else files.reader, "folder": files.folder, "devices": list(self.screens["network"].scanner.devices),
-                        "flow": self.connector_flow, "sent": {"messages": self.screens["send_check"].last, "expected": self.screens["send_check"].expected}}
+                        "flow": self.connector_flow, "sent": {"messages": self.screens["send_check"].last, "expected": self.screens["send_check"].expected},
+                        "log": {"signals": self.screens["log_lab"].signals, "empty": self.screens["log_lab"].empty}}
             self.connector = connector.Connector(connector.Work(host, now), connector.KEY_FILE(), os.path.join(os.path.dirname(workspace.default_path()), "logs"))
             self.connector.work.save = self.add_modbus_tags
             self.connector.work.history = self.history_add

@@ -25,6 +25,7 @@ class LogLabScreen(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent)
         self.app, self.signals, self.live = app, {}, False
+        self.empty = set()                                                    # names in the open logs that never had a reading
         self._q, self._stop, self._busy, self._new = queue.Queue(), threading.Event(), False, False
         head = ttk.Frame(self)
         head.pack(fill="x", padx=20, pady=(12, 4))
@@ -171,6 +172,7 @@ class LogLabScreen(ttk.Frame):
         self._stop.clear()
         self.open_btn.configure(state="disabled")
         base = {} if self.live else dict(self.signals)                      # live readings and files are not mixed
+        empty = set(self.empty) if base else set()
         self.stop_live()
         known = set(base)
 
@@ -180,10 +182,10 @@ class LogLabScreen(ttk.Frame):
                 name = os.path.basename(p)
                 self._q.put(("say", f"Reading {name}..."))
                 try:
-                    notes.append(f"{name}: {ld.load(p, base, lambda n, name=name: self._q.put(('say', f'Reading {name}: {n} rows')), self._stop.is_set)}")
+                    notes.append(f"{name}: {ld.load(p, base, lambda n, name=name: self._q.put(('say', f'Reading {name}: {n} rows')), self._stop.is_set, empty)}")
                 except (OSError, ValueError, KeyError, IndexError, csv.Error) as exc:
                     notes.append(f"{name}: not read, {str(exc)[:80]}")
-            self._q.put(("done", (base, notes, bool(known))))
+            self._q.put(("done", (base, notes, bool(known), empty)))
         threading.Thread(target=work, daemon=True).start()
         self.after(60, self._pump)
 
@@ -196,7 +198,7 @@ class LogLabScreen(ttk.Frame):
                     continue
                 self._busy = False
                 self.open_btn.configure(state="normal")
-                self.signals, notes, more = value
+                self.signals, notes, more, self.empty = value
                 self.status.configure(text="   ".join(notes[-3:]))
                 self.fill()
                 self._count_limits()
@@ -214,7 +216,7 @@ class LogLabScreen(ttk.Frame):
             self.after(60, self._pump)
 
     def clear(self):
-        self.signals = {}
+        self.signals, self.empty = {}, set()
         self.chart.marks, self.chart.points, self.chart.chosen, self.chart.bounds, self.chart.over = [], [], [], {}, {}
         self._show_matches([])
         self.chart.bands = []

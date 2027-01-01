@@ -167,8 +167,8 @@ def _rows_csv(path):
                 yield moment(row[at]), (row[group].strip() if group is not None and len(row) > group else ""), {names[i]: row[i] for i in use if i < len(row)}
 
 
-def load(path, signals, progress=None, cancelled=lambda: False):
-    """Add one file to `signals` {name: Signal}. Returns a short note. Raises ValueError / OSError when it is not a log."""
+def load(path, signals, progress=None, cancelled=lambda: False, empty=None):
+    """Add one file to `signals` {name: Signal}. empty: a set that gets the names which never had a reading. Returns a short note. Raises ValueError / OSError when it is not a log."""
     rows = _rows_json(path) if os.path.splitext(path)[1].lower() in (".json", ".jsonl", ".ndjson") else _rows_csv(path)
     found, used, bad = {}, 0, 0
     for n, (when, group, values) in enumerate(rows, 1):
@@ -194,7 +194,11 @@ def load(path, signals, progress=None, cancelled=lambda: False):
         raise ValueError("no row with a readable time")
     for key, s in found.items():
         if not s.t:
+            if empty is not None and key not in signals:
+                empty.add(key)
             continue
+        if empty is not None:
+            empty.discard(key)
         old = signals.get(key)
         if old is not None:
             s.t, s.v, s.missing = old.t + s.t, old.v + s.v, old.missing + s.missing

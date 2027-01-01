@@ -27,6 +27,7 @@ import find_plc
 import logic_replay
 import modbus_scan
 import plc_software
+import log_check
 import send_check
 import problem_report
 import project_files as pf
@@ -104,7 +105,7 @@ READERS = {"check_sent_data", "read_registers", "read_values", "find_serial_devi
 
 
 class Work:
-    """The tools. host: console.Host. app(): {"capture", "reader", "folder", "devices", "flow", "sent"}: what the screens hold now."""
+    """The tools. host: console.Host. app(): {"capture", "reader", "folder", "devices", "flow", "sent", "log"}: what the screens hold now."""
 
     def __init__(self, host, app):
         self.host, self.app = host, app
@@ -492,6 +493,16 @@ class Work:
             say("M300 POINT TABLE, one line per tag, apart from the message: Name | Slave | Function (03 holding, 04 input, 01 coil) | Address from 0 | Data type | Word order | Unit | Kind (instantaneous, cumulative, boolean, delta).")
 
     # ---- what the gateway sent ----
+    def do_check_log(self, say, stopped, only=""):
+        log = self.app().get("log") or {}
+        signals = {n: s for n, s in dict(log.get("signals") or {}).items() if s.t}
+        if not signals:
+            raise ValueError("No log is open. Ask the engineer to open it: ProtoProbe > Files and logs > Log lab > Open logs (several days at once is fine). Then call this again. Do not search for the file and do not control the window.")
+        for line in log_check.lines(signals, log.get("empty") or (), only):
+            say(line)
+        say("WRONG needs a look at the machine, CHECK can also be right: ask the engineer whether it was switched off. This is the gateway's own log, not what the receiver stored.")
+        self.saw("Log checked")
+
     def do_check_sent_data(self, say, stopped, message="", connection="", deployment_id="", gateway_id=""):
         screen = self.app().get("sent") or {}
         messages, conn = send_check.parse(message) if message else screen.get("messages"), console.find(self.host, connection) if connection else None

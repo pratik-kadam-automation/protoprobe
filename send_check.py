@@ -20,7 +20,7 @@ IDS = ("deployment_id", "gateway_id", "machine_id")
 TYPES = {"inst": "instantaneous", "instantaneous": "instantaneous", "gauge": "instantaneous", "cum": "cumulative", "cumulative": "cumulative", "commulative": "cumulative", "cumm": "cumulative", "total": "cumulative",
          "delta": "delta", "inc": "delta", "increment": "delta", "bool": "boolean", "boolean": "boolean", "string": "string", "text": "string", "str": "string"}
 TOTAL_NAME = re.compile(r"kwh|kvah|kvarh|energy|total|count|cumul|runhour|run_hour|odometer", re.I)
-DELTA_NAME = re.compile(r"delta|^d_?k(wh|vah)|_inc$|increment", re.I)
+DELTA_NAME = re.compile(r"delta|(?:^|_)d_?k(wh|vah)|_inc$|increment", re.I)
 PER_BATCH = re.compile(r"\b(last|previous|batch|heat|cycle)\b|\bcurrent (heat|batch|cycle|shift|job)\b", re.I)            # the energy of one batch is no running total
 MAX_MESSAGES = 50000
 FAILED = {"error", "err", "null", "none", "nan", "undefined", "timeout", "bad", "#ref!", "#n/a", "inf", "infinity"}          # no operator's text: a reading that failed
@@ -208,6 +208,9 @@ def behaviour(values):
 
 def back_again(numbers):
     """Places where a running total falls to (almost) zero and is back at its old level a few readings later: a failed reading sent as 0, not a reset."""
+    top = 0
+    if behaviour([top := n for n in numbers if n > 0.1 * top]) == "falls and rises":                # a power or a speed: falling is normal there
+        return []
     return [i for i in range(1, len(numbers) - 1) if numbers[i - 1] >= 20 and 0 <= numbers[i] <= 0.1 * numbers[i - 1] and any(0.99 * numbers[i - 1] <= x <= 1.5 * numbers[i - 1] for x in numbers[i + 1:i + 6])]
 
 
