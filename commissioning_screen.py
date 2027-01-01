@@ -239,7 +239,7 @@ class CommissioningScreen(ttk.Frame):
         ttk.Checkbutton(head, text="Practice mode (simulated PLC, no hardware)", variable=self.practice_var,
                         command=self._practice_toggled).pack(side="right")
         ttk.Label(self, wraplength=980, foreground=themes.colour("muted"), justify="left",
-                  text="Find each tag and prove it against the HMI before the gateway goes live. Work through the five steps.").pack(anchor="w", padx=20, pady=(0, 6))
+                  text="Find each tag, prove it against the HMI, then deploy.").pack(anchor="w", padx=20, pady=(0, 6))
         bar = ttk.Frame(self)
         bar.pack(fill="x", padx=20)
         self.step_buttons, self.step_notes = [], []
@@ -1077,9 +1077,7 @@ class CommissioningScreen(ttk.Frame):
 
     def _build_review(self):
         ttk.Label(self.t_v, wraplength=980, foreground=themes.colour("muted"), justify="left",
-                  text="Every tag with the evidence behind it. 'confirmed' = two fresh readings agreed with the HMI at least 30 s apart with different values; "
-                       "'probable' = it fits but is not proved yet; 'unverified' = no matching evidence (it will not be applied on the dashboard). "
-                       "Double-click a tag name to rename it (it must equal the dashboard parameter name).").pack(anchor="w", padx=14, pady=(10, 4))
+                  text="confirmed: two readings, 30 s apart, matched the HMI.  probable: fits, not proved.  unverified: not applied on the dashboard.  Double-click a name to rename it.").pack(anchor="w", padx=14, pady=(10, 4))
         cols = ("name", "address", "type", "scale", "role", "unit", "conf", "evidence")
         self.tree = ttk.Treeview(self.t_v, columns=cols, show="headings", height=14)
         for c, w in (("name", 170), ("address", 120), ("type", 110), ("scale", 60), ("role", 90), ("unit", 60), ("conf", 90), ("evidence", 300)):

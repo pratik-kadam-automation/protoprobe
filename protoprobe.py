@@ -80,6 +80,12 @@ import netcheck
 import modbus_scan
 from modbus_screen import ModbusTestScreen
 from opcua_screen import OpcUaScreen, cert_folder
+from project_files_screen import ProjectFilesScreen
+from console_screen import ConsoleScreen
+import ask
+import console
+import plc_guide_ui
+import problem_report
 import evidence
 import help_content
 import help_ui
@@ -98,6 +104,7 @@ import netstat_tools
 
 NAV_ITEMS = [
     ("dashboard", "Home"),
+    ("console", "Ask / commands"),
     ("connections", "Connections"),
     ("scan_results", "Scan results"),
     ("live_values", "Live values"),
@@ -110,6 +117,7 @@ NAV_ITEMS = [
     ("oee", "OEE config"),
     ("output", "Publish from this laptop"),
     ("crosswalk", "Resolve crosswalk"),
+    ("project_files", "Project files"),
     ("network", "Network tools"),
     ("modbus_test", "Modbus test"),
     ("opcua_test", "OPC UA test"),
@@ -1225,8 +1233,7 @@ class OEEScreen(ttk.Frame):
         )
         ttk.Label(
             self,
-            text="Reference tag names directly in your formula. Type test values by hand "
-                 "to check the math -- live wiring to real polled values comes in Step 3.",
+            text="Use tag names in the formula. Type test values to check it.",
             foreground=themes.colour("muted"), wraplength=760, justify="left",
         ).pack(anchor="w", padx=20, pady=(0, 12))
 
@@ -1259,8 +1266,7 @@ class OEEScreen(ttk.Frame):
         formula_frame.pack(fill="x", padx=20, pady=6)
         ttk.Label(
             formula_frame,
-            text="Use +, -, *, /, parentheses, and tag names as variables. Example: "
-                 "(Total_Count - Reject_Count) / Total_Count",
+            text="Example: (Total_Count - Reject_Count) / Total_Count",
             foreground=themes.colour("muted"), wraplength=760, justify="left",
         ).pack(anchor="w", padx=8, pady=(8, 4))
 
@@ -2106,9 +2112,7 @@ class ConnectionsScreen(ttk.Frame):
         win.title(f"Import tags -- {conn.name}")
         win.geometry("1000x560")
         ttk.Label(win, wraplength=960, foreground=themes.colour("muted"), justify="left",
-                  text="ProtoProbe found LINES with an address in this file. Every row is a guess to confirm on the machine: it reads text only, "
-                       "a PDF cannot be turned back into ladder logic, and a scanned PDF has no text. Rows that do not fit this connection's "
-                       "protocol cannot be added.").pack(anchor="w", padx=12, pady=(10, 4))
+                  text="Each row is a guess: confirm it on the machine. For scans, drawings and programs use Project files.").pack(anchor="w", padx=12, pady=(10, 4))
         msg = ttk.Label(win, text=res["error"] or f"{len(res['candidates'])} candidate(s) in {os.path.basename(path)}",
                         foreground=themes.colour("fail") if res["error"] else themes.colour("muted"))
         msg.pack(anchor="w", padx=12)
@@ -2166,8 +2170,7 @@ class ConnectionsScreen(ttk.Frame):
         win.title("Capture traffic" + (f" -- {conn.name} ({ip})" if ip else ""))
         win.geometry(f"980x{min(900, win.winfo_screenheight() - 80)}")          # 720 was too short: the Start/Stop toolbar at the
         win.minsize(820, 600)                                                   # bottom got pushed off-screen on a normal laptop display
-        ttk.Label(win, text="1) Pick the network adapter  2) Start  3) do the read, or use the network  4) Stop. Needs administrator on Windows (right-click ProtoProbe, "
-                  "Run as administrator). Nothing is sent by the capture itself. " + capture.COVERAGE_NOTE, wraplength=940, foreground=themes.colour("muted")).pack(anchor="w", padx=8, pady=(8, 2))
+        ttk.Label(win, text="Pick the adapter, Start, do the read, Stop. Needs Run as administrator. " + capture.COVERAGE_NOTE, wraplength=940, foreground=themes.colour("muted")).pack(anchor="w", padx=8, pady=(8, 2))
         lst = ttk.Treeview(win, columns=("name", "kind", "ip"), show="headings", height=5, selectmode="browse")
         for c, t, w in (("name", "Adapter", 360), ("kind", "Type", 90), ("ip", "IP address", 140)):
             lst.heading(c, text=t)
@@ -2369,6 +2372,7 @@ class ConnectionsScreen(ttk.Frame):
                 conn_report.record("INFO", "capture verdict", ip, "", None, "\n".join(lines))
             counter.configure(text=f"{len(cap.packets)} packet(s) captured")
             state["done"] = cap
+            self.app.last_capture = (cap.packets, cap.local_ip, ip if state["mode"] == "plc" else None)
 
         def test_read():
             if not conn or conn.protocol != "mc_protocol_3e":
@@ -2417,6 +2421,7 @@ class ConnectionsScreen(ttk.Frame):
             analysis_box.delete("1.0", "end")
             analysis_box.insert("end", note + "\n\n" + "\n".join(lines))
             counter.configure(text=note)
+            self.app.last_capture = (packets, cap.local_ip, ip if state["mode"] == "plc" else None)
             return cap
         win.capture_open = open_file
 
@@ -2496,8 +2501,7 @@ class ConnectionsScreen(ttk.Frame):
         win = tk.Toplevel(self)
         win.title("Connection states" + (f" -- {conn.name} ({ip})" if ip else ""))
         win.geometry("900x560")
-        ttk.Label(win, text="The TCP connections this PC has right now (like netstat). A healthy PLC read shows ESTABLISHED; SYN_SENT that never goes away means the PLC "
-                  "does not answer. UDP has no connections, so a Mitsubishi connection over UDP shows nothing here. Read-only.", wraplength=860,
+        ttk.Label(win, text="ESTABLISHED: a healthy link. SYN_SENT that stays: the PLC does not answer. UDP links are not listed.", wraplength=860,
                   foreground=themes.colour("muted")).pack(anchor="w", padx=8, pady=(8, 2))
         top = ttk.Frame(win)
         top.pack(fill="x", padx=8)
@@ -2737,10 +2741,7 @@ class ConnectionsScreen(ttk.Frame):
 
         ttk.Label(
             win,
-            text="Both options below run in the background and land on the 'Scan results' "
-                 "tab -- you can close this window right after clicking Start and check "
-                 "results whenever you like. Assumes int16 for the scan itself; check and "
-                 "fix the data type after adding a tag if it's actually 32-bit or float.",
+            text="Runs in the background; see Scan results. Reads as int16: fix the type after adding a tag.",
             wraplength=600, foreground=themes.colour("muted"), justify="left",
         ).pack(anchor="w", padx=10, pady=(10, 10))
 
@@ -2806,10 +2807,7 @@ class ConnectionsScreen(ttk.Frame):
 
         if conn.protocol == "s7comm":
             ttk.Label(
-                single_frame, text="Note: scanning I or Q shows which bits are on and which changed; use 'Add selected' "
-                          "in the results to make bit tags from them. Markers (M) have no wiring to "
-                          "check against, so scanning them is the way to find what moves. "
-                          "db_number is ignored unless area = DB.",
+                single_frame, text="I, Q, M rows show bits that are on or changed. DB number is used only for area DB.",
                 wraplength=600, foreground=themes.colour("muted"), justify="left",
             ).pack(anchor="w", padx=8, pady=(0, 4))
 
@@ -2952,8 +2950,7 @@ class ConnectionsScreen(ttk.Frame):
                 ttk.Checkbutton(code_row, text=area, variable=v).pack(side="left", padx=6)
                 checkbox_vars[area] = v
             ttk.Label(
-                full_frame, text="DB auto-discovers which DB numbers exist first (a DB with optimized "
-                          "block access cannot be read and is reported). I and Q rows show bits.",
+                full_frame, text="Finds the DBs first. A DB with optimized block access cannot be read. I and Q rows show bits.",
                 wraplength=600, foreground=themes.colour("muted"), justify="left",
             ).pack(anchor="w", padx=8, pady=(2, 0))
             max_row = ttk.Frame(full_frame)
@@ -3135,9 +3132,7 @@ class ConnectionsScreen(ttk.Frame):
 
         ttk.Label(
             win,
-            text="Untested against real hardware -- if this errors out, that's the thing to "
-                 "debug, not necessarily your PLC config. Reads the device's own object list "
-                 "and names directly from the wire.",
+            text="Reads the device's own object list. Not tried on a real device yet.",
             wraplength=520, foreground=themes.colour("muted"), justify="left",
         ).pack(anchor="w", padx=8, pady=(8, 4))
 
@@ -3360,7 +3355,7 @@ class LiveValuesScreen(ttk.Frame):
         ttk.Entry(cmp_row, textvariable=self.cmp_tol, width=6).pack(side="left", padx=(4, 10))
         ttk.Button(cmp_row, text="Find tags with this value", command=self.find_value).pack(side="left")
         ttk.Button(cmp_row, text="Start over", command=self.reset_compare).pack(side="left", padx=6)
-        self.cmp_note = ttk.Label(self, text="Several tags can match at once: change the value on the machine and press Find again. A tag that keeps matching is the right one.",
+        self.cmp_note = ttk.Label(self, text="Several match? Change the value on the machine and press Find again.",
                                   foreground=themes.colour("muted"), justify="left")
         self.cmp_note.pack(fill="x", padx=20)
         self.cmp_note.bind("<Configure>", lambda e: self.cmp_note.configure(wraplength=max(300, e.width - 10)))
@@ -3703,9 +3698,7 @@ class OutputScreen(ttk.Frame):
 
         ttk.Label(
             tmpl_frame,
-            text='Edit this JSON freely. Placeholders "__DEPLOYMENT_ID__", "__GATEWAY_ID__", "__MACHINE_ID__" (from the Commissioning '
-                 'answers), "__DEVICE_ID__", "__TIMESTAMP__" and "__METRICS__" get replaced wherever you put them. If you ticked tags on Live '
-                 'values / Scan results, __METRICS__ holds only those, under the names you gave.',
+            text="Placeholders are filled in when sending: __DEPLOYMENT_ID__, __GATEWAY_ID__, __MACHINE_ID__, __DEVICE_ID__, __TIMESTAMP__, __METRICS__ (the ticked tags).",
             wraplength=1000, foreground=themes.colour("muted"), justify="left",
         ).pack(anchor="w", padx=4, pady=(4, 0))
 
@@ -3731,8 +3724,7 @@ class OutputScreen(ttk.Frame):
         self.est_margin.configure(width=5)
         self.est_days = self._labeled_entry(erow, "Days in the month", "30")
         self.est_days.configure(width=5)
-        ttk.Label(est_frame, text="Worked out from the JSON above (its size), the send interval, QoS, keep-alive and TLS settings below. An estimate, about plus or minus 20%: "
-                                  "the dashboard's Data usage page shows what the gateway really used.", foreground=themes.colour("muted"), wraplength=1000, justify="left").pack(anchor="w", padx=4)
+        ttk.Label(est_frame, text="An estimate, about plus or minus 20%. The dashboard's Data usage page shows the real use.", foreground=themes.colour("muted"), wraplength=1000, justify="left").pack(anchor="w", padx=4)
         ebtns = ttk.Frame(est_frame)
         ebtns.pack(anchor="w", padx=4, pady=4)
         ttk.Button(ebtns, text="Estimate data use", command=self.estimate_data_use).pack(side="left")
@@ -3788,8 +3780,7 @@ class OutputScreen(ttk.Frame):
         self.mqtt_verify = tk.BooleanVar(value=True)
         ttk.Checkbutton(mqtt_frame, text="Verify the broker's certificate (recommended)", variable=self.mqtt_verify).pack(anchor="w", padx=8)
 
-        ttk.Label(mqtt_frame, text="TLS 1.0 / 1.1 are old and insecure; a modern system may refuse them. Switching the certificate check off proves nothing about "
-                                   "who answers: use it only for a test broker.", foreground=themes.colour("muted"), wraplength=1000, justify="left").pack(anchor="w", padx=4)
+        ttk.Label(mqtt_frame, text="TLS 1.0 / 1.1 are insecure. Switch the certificate check off only for a test broker.", foreground=themes.colour("muted"), wraplength=1000, justify="left").pack(anchor="w", padx=4)
         ttk.Label(mqtt_frame, text="CA cert (required for AWS IoT Core: AmazonRootCA1.pem)").pack(anchor="w", padx=4)
         self.mqtt_ca_cert = self._file_picker_row(mqtt_frame)
         ttk.Label(mqtt_frame, text="Client cert (mTLS device certificate)").pack(anchor="w", padx=4)
@@ -4793,9 +4784,7 @@ class EvidenceScreen(ttk.Frame):
         self.alias_map = {}
         ttk.Label(self, text="Evidence for the AI review", font=(ui_style.FONT, 16)).pack(anchor="w", padx=20, pady=(20, 2))
         ttk.Label(self, foreground=themes.colour("muted"), wraplength=1000, justify="left",
-                  text="Builds the file you upload on the dashboard (Commissioning page > AI review). It holds the machine facts from the Commissioning questions and how each "
-                       "candidate tag behaved in the scan. Names, IP addresses, e-mails and IDs are removed, and tags become T001, T002... Nothing is sent from here: you "
-                       "read the exact text below, confirm it is clean, and save the file yourself.").pack(anchor="w", padx=20)
+                  text="Makes the file for the dashboard's AI review. Names, IPs, e-mails and IDs are removed. Read it, then save it: nothing is sent from here.").pack(anchor="w", padx=20)
         top = ttk.Frame(self)
         top.pack(fill="x", padx=20, pady=8)
         self.missing_label = ttk.Label(top, text="", foreground=themes.colour("warn"), wraplength=640, justify="left")
@@ -4979,8 +4968,7 @@ class SettingsScreen(ttk.Frame):
         self.font_box = ttk.Combobox(look, state="readonly", width=30, textvariable=self.font_var, values=appearance.installed_fonts(self) or [ui_style.FONT])
         self.font_box.pack(anchor="w", padx=8)
         self.font_box.bind("<<ComboboxSelected>>", lambda e: self.app.set_font(self.font_var.get()))
-        ttk.Label(look, text="Applies at once and is remembered. Some headings change after the next start. Transparency is the whole window, text included; "
-                  "keep it above 70% for reading. A desktop without window effects may ignore it.", foreground=themes.colour("muted"), wraplength=700, justify="left").pack(anchor="w", padx=8, pady=(6, 8))
+        ttk.Label(look, text="Some headings change after a restart. Keep transparency above 70% for reading.", foreground=themes.colour("muted"), wraplength=700, justify="left").pack(anchor="w", padx=8, pady=(6, 8))
 
         about_frame = ttk.LabelFrame(self, text="About")
         about_frame.pack(fill="x", padx=20, pady=6)
@@ -5049,6 +5037,7 @@ class App(tk.Tk):
             "last_run_status": None,
         }
         self.connections = {}
+        self.last_capture = None            # (packets, this PC's IP, the PLC's IP or None) of the last capture, for Report a problem
         self.out_queue = queue.Queue()
         self.send_log = []
         self.merge_timer_running = False
@@ -5298,14 +5287,14 @@ class App(tk.Tk):
         help_menu.add_command(label="Help for this screen\tF1", command=lambda: self.show_help(self.current_screen))
         help_menu.add_command(label="Help topics\tCtrl+H", command=lambda: self.show_help())
         help_menu.add_command(label="Troubleshooting", command=lambda: self.show_help("__troubleshooting__"))
+        help_menu.add_command(label="Which PLC connects how...", command=self.show_plc_guide)
         help_menu.add_command(label="Gateway setup guide...", command=self.show_gateway_guide)
         help_menu.add_separator()
         help_menu.add_command(label="Check for updates...", command=self.check_for_updates)
         help_menu.add_command(label="Open connection reports folder", command=self.open_reports)
         self.send_reports_var = tk.BooleanVar(master=self, value=False)
         help_menu.add_checkbutton(label="Send connection reports to my dashboard", variable=self.send_reports_var, command=self.toggle_send_reports)
-        help_menu.add_command(label="Export diagnostics...", command=self.export_diagnostics)
-        help_menu.add_command(label="Send diagnostics to the dashboard...", command=self.send_diagnostics)
+        help_menu.add_command(label="Report a problem...", command=self.send_diagnostics)
         help_menu.add_separator()
         help_menu.add_command(label="About ProtoProbe", command=self.show_about)
         menubar.add_cascade(label="Help", menu=help_menu)
@@ -5316,6 +5305,42 @@ class App(tk.Tk):
         """Help > Gateway setup guide: the steps for the PUSR M300 gateway, starting at the first connection that has a PLC type."""
         initial = next((c.plc_type for c in self.connections.values() if getattr(c, "plc_type", None)), None)
         gateway_guide_ui.GatewayGuideWindow(self, initial)
+
+    def show_plc_guide(self, text=""):
+        """Help > Which PLC connects how."""
+        return plc_guide_ui.PlcGuideWindow(self, text)
+
+    def _console_host(self):
+        """What the Ask / commands screen may use: reads and checks only."""
+        def read(conn, tags):
+            if conn.thread is not None and conn.thread.is_alive():         # already being read: use those values, no second link to the PLC
+                if conn.status != "connected":
+                    return {}, conn.status
+                bad = (conn.health or {}).get("bad", {})
+                return {t["name"]: None if t["name"] in bad else conn.latest_values.get(t["name"]) for t in tags}, None
+            got = read_tags_once(conn, tags)
+            errors = sorted({err for _v, err in got.values() if err})
+            return {n: v for n, (v, _err) in got.items()}, "; ".join(errors[:3]) or None
+
+        def plcread_run(args, say):
+            import contextlib
+            import io
+            import plcread
+            out = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(out), contextlib.redirect_stdout(out):
+                    plcread.main(args, out=out)
+            except SystemExit:
+                pass                                                       # a wrong option: argparse wrote what is wrong
+            say(out.getvalue().strip() or "No answer.")
+
+        def ping(ip):
+            import doctor
+            return doctor.ping(ip, hidden_kwargs=hidden_subprocess_kwargs())
+        return console.Host(
+            version=APP_VERSION, connections=lambda: self.connections, read=read, ping=ping, plcread=plcread_run, events=lambda: RING.lines, answer=ask.answer,
+            check=lambda c: connection_dialog.check(c.protocol, c.interface, sys.modules[__name__])[1], screens=lambda: list(self.screens),
+            address=lambda c: connection_dialog.address_text(c.protocol, c.interface), folder=lambda: os.path.join(os.path.dirname(workspace.default_path()), "logs"))
 
     def check_for_updates(self):
         """Help > Check for updates: asks GitHub only when the person opens this window (or once a day at start, see enable_update_check)."""
@@ -5465,7 +5490,8 @@ class App(tk.Tk):
         top_bar.pack(side="top", fill="x")
         self.crumb = ttk.Label(top_bar, text="", foreground=themes.colour("muted"))
         self.crumb.pack(side="left", padx=20, pady=6)
-        ttk.Button(top_bar, text="? Help (F1)", command=lambda: self.show_help(self.current_screen)).pack(side="right", padx=14, pady=4)
+        ttk.Button(top_bar, text="? Help (F1)", command=lambda: self.show_help(self.current_screen)).pack(side="right", padx=(0, 14), pady=4)
+        ttk.Button(top_bar, text="Report a problem", command=self.send_diagnostics).pack(side="right", padx=6, pady=4)
         ttk.Separator(content_outer).pack(side="top", fill="x")
         self.sub_bar = ttk.Frame(content_outer)          # the screens of one sidebar entry
         self.sub_labels = labels
@@ -5490,6 +5516,8 @@ class App(tk.Tk):
         self.screens["modbus_test"] = ModbusTestScreen(
             content, self, adapters=lambda: netcheck.named_adapters(hidden_kwargs=hidden_subprocess_kwargs()), add_tags=self.add_modbus_tags)
         self.screens["opcua_test"] = OpcUaScreen(content, self, cert_folder(os.path.dirname(workspace.default_path())), add_tags=self.add_opcua_tags)
+        self.screens["project_files"] = ProjectFilesScreen(content, self)
+        self.screens["console"] = ConsoleScreen(content, self, self._console_host())
         self.screens["settings"] = SettingsScreen(content, self)
 
         # Only the screen being looked at is placed (mapped). Before, all of them were stacked and only raised, so a theme switch, a zoom or a resize
@@ -5648,27 +5676,26 @@ class App(tk.Tk):
         adapters = netcheck.local_adapters(hidden_kwargs=hidden_subprocess_kwargs())
         return diagnostics.build(APP_NAME, APP_VERSION, list(self.connections.values()), RING.lines, adapters, self.is_admin, hide_ips)
 
-    def export_diagnostics(self):
-        hide = messagebox.askyesno("Export diagnostics", "Hide IP and MAC addresses in the report?\n\nRecommended when you send it to someone. The report holds the "
-                                   "version, this PC's network settings, the connections' settings and the last log lines. It holds no tag values and no passwords.")
-        path = filedialog.asksaveasfilename(defaultextension=".txt", initialfile="protoprobe-diagnostics.txt", filetypes=[("Text", "*.txt")])
-        if not path:
-            return
-        try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(self.diagnostics_text(hide))
-        except OSError as exc:
-            messagebox.showerror("Export diagnostics", f"Could not write the file:\n{exc}")
-            return
-        messagebox.showinfo("Export diagnostics", f"Saved to:\n{path}")
+    def problem_text(self, hide=True, what="", with_capture=False):
+        """The text of Report a problem: the person's words, the screen, the last capture's findings (never the packets), typed commands, and the diagnostics."""
+        network = problem_report.network_text(*self.last_capture) if with_capture and self.last_capture else ""
+        answers = getattr(self.screens.get("commission"), "answers", {})
+        title = help_content.SCREENS.get(self.current_screen, {}).get("title", "")
+        if getattr(self, "_report_base", None) is None or not getattr(self, "_support_window_open", False):
+            self._report_base = self.diagnostics_text(False)               # once per window: it asks Windows for the network settings, too slow for every key press
+        typed = self.screens["console"].text() if "> " in self.screens["console"].text() else ""
+        return problem_report.build(what, title, self._report_base, network, typed, problem_report.names_of(self.connections.values(), answers), hide)
 
     def send_diagnostics(self):
-        """Help > Send diagnostics: shows the exact text, and sends it to the dashboard only after the person ticks that they read it."""
+        """Report a problem: shows the exact text; Send needs the VPN, Save and Copy do not."""
         win = getattr(self, "_support_window", None)
         if win is not None and win.winfo_exists():
             win.lift()
             return win
-        self._support_window = support_ui.SendDiagnosticsWindow(self, APP_NAME, APP_VERSION, self.diagnostics_text)
+        self._report_base = None
+        self._support_window_open = True
+        self._support_window = support_ui.SendDiagnosticsWindow(self, APP_NAME, APP_VERSION, self.problem_text, has_capture=bool(self.last_capture))
+        self._support_window.bind("<Destroy>", lambda _e: setattr(self, "_support_window_open", False), add="+")
         return self._support_window
 
     def report_callback_exception(self, exc, val, tb):

@@ -105,7 +105,7 @@ class Window(unittest.TestCase):
         def post(url, body, headers):
             self.posts.append((url, json.loads(body), headers))
             return 200, '{"id": 3}'
-        return support_ui.SendDiagnosticsWindow(self.app, "ProtoProbe", "0.5.6", lambda hide: "hidden" if hide else "shown", post=post)
+        return support_ui.SendDiagnosticsWindow(self.app, "ProtoProbe", "0.5.6", lambda hide, what, capture: ("hidden" if hide else "shown") + what, post=post)
 
     def test_send_needs_the_read_it_box_and_a_changed_text_needs_reading_again(self):
         w = self.window()

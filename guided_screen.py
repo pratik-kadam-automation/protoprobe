@@ -441,8 +441,7 @@ class GuidedScreen(ttk.Frame):
         self.phone_label = ttk.Label(row, text="", foreground=themes.colour("muted"))
         self.phone_label.pack(side="left", padx=10)
         self.phone_detail = ttk.Frame(box)              # filled while the page runs: QR code, address, hints
-        autowrap(ttk.Label(box, text="The phone must be on the same Wi-Fi as this PC (or the phone's hotspot). Files go to this PC only; this PC can stay on the VPN. "
-                                     "Windows may ask once to allow ProtoProbe on the network: choose Private networks.",
+        autowrap(ttk.Label(box, text="Phone on the same Wi-Fi as this PC, or its hotspot. If Windows asks, allow Private networks. Files stay on this PC.",
                            foreground=themes.colour("muted"), justify="left"), box, 40).pack(anchor="w", pady=(4, 0))
 
     # ---- sending the visit to the dashboard's drop box (drop_client.py): off until the person sets a pass AND presses Start sending ----
@@ -543,7 +542,7 @@ class GuidedScreen(ttk.Frame):
         ttk.Label(win, text="Only if the key has no address in it:", foreground=themes.colour("muted")).pack(anchor="w", padx=12, pady=(10, 2))
         addr = tk.StringVar(value=os.environ.get("PROTOPROBE_DROP", ""))
         ttk.Entry(win, textvariable=addr, width=60).pack(anchor="w", padx=12)
-        ttk.Label(win, text="Done once, at the desk of the person who runs the dashboard. After this, every visit folder you choose opens its own visit and what you collect is sent by itself.",
+        ttk.Label(win, text="Done once. After this, each visit folder is sent to the dashboard by itself.",
                   foreground=themes.colour("muted"), justify="left", wraplength=440).pack(anchor="w", padx=12, pady=(8, 0))
         msg = ttk.Label(win, text="", foreground=themes.colour("warn"), wraplength=420, justify="left")
         msg.pack(anchor="w", padx=12, pady=(8, 0))
@@ -570,8 +569,7 @@ class GuidedScreen(ttk.Frame):
         ttk.Label(win, text="Only if you were given an address and a separate pass:", foreground=themes.colour("muted")).pack(anchor="w", padx=12, pady=(10, 2))
         addr = tk.StringVar(value=(self.drop.store.load()["url"] if self.drop else "") or os.environ.get("PROTOPROBE_DROP", ""))
         ttk.Entry(win, textvariable=addr, width=60).pack(anchor="w", padx=12)
-        ttk.Label(win, text="After this, what you collect on this visit is sent to the dashboard by itself. You do not need the key to collect: everything is saved on this PC first, "
-                            "so you can add the key later.", foreground=themes.colour("muted"), justify="left", wraplength=440).pack(anchor="w", padx=12, pady=(8, 0))
+        ttk.Label(win, text="After this, the visit is sent by itself. Everything is saved on this PC first, so the key can wait.", foreground=themes.colour("muted"), justify="left", wraplength=440).pack(anchor="w", padx=12, pady=(8, 0))
         msg = ttk.Label(win, text="", foreground=themes.colour("warn"), wraplength=420, justify="left")
         msg.pack(anchor="w", padx=12, pady=(8, 0))
 
@@ -722,8 +720,7 @@ class GuidedScreen(ttk.Frame):
         e.insert(0, url)
         e.configure(state="readonly")
         e.pack(anchor="w", pady=4)
-        autowrap(ttk.Label(side, text="This link is the phone's pass for this visit: do not post it anywhere. The phone saves everything on itself first and sends it to the "
-                                      "server by itself, even if this PC is out of reach.", foreground=themes.colour("muted"), justify="left"), side, 30).pack(anchor="w")
+        autowrap(ttk.Label(side, text="This link is the phone's pass: do not share it. The phone sends by itself, even away from this PC.", foreground=themes.colour("muted"), justify="left"), side, 30).pack(anchor="w")
         return win
 
     def phone_toggle(self):

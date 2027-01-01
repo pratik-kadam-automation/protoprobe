@@ -197,7 +197,7 @@ def pdf_lines(path):
     except Exception as exc:  # pypdf raises many kinds of error for damaged files
         return None, f"The PDF could not be read: {exc}"
     if not any(l.strip() for l in lines):
-        return None, "This PDF has no text in it (a scan or a picture). ProtoProbe does not read pictures: export the list to Excel/CSV, or use a text PDF."
+        return None, "This PDF has no text in it (a scan or a picture). Read it on the Project files screen, or export the list to Excel/CSV."
     return lines, None
 
 

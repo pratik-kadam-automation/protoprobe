@@ -20,7 +20,7 @@ class WorkflowScreen(ttk.Frame):
     def _build(self):
         ttk.Label(self, text="Workflow", font=("Segoe UI", 16)).pack(anchor="w", padx=20, pady=(16, 2))
         ttk.Label(self, foreground=themes.colour("muted"), wraplength=1000, justify="left",
-                  text="The path from the first connection to the finished flow. A step turns green only when ProtoProbe can see you did it. Nothing is ticked for you, and nothing here writes to a PLC.").pack(anchor="w", padx=20)
+                  text="A step turns green when ProtoProbe sees it is done.").pack(anchor="w", padx=20)
         self.holder = ttk.Frame(self)
         self.holder.pack(fill="x", padx=20, pady=10)
         for key, title, text, button, _flag in workflow.STEPS:

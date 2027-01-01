@@ -98,7 +98,7 @@ class ScannerPanel(ttk.Frame):
         ttk.Label(row, text="Ranges: x.x.x.1-100, x.x.x.200", foreground=themes.colour("muted")).pack(side="right")
         self.search.trace_add("write", lambda *_a: self.redraw())
 
-        self.status = ttk.Label(self, text="Reads only: nothing is written to any device. Plug into the plant network (or join its Wi-Fi) first, then press Scan.",
+        self.status = ttk.Label(self, text="Join the plant network, then press Scan. Reads only.",
                                 wraplength=900, justify="left", foreground=themes.colour("muted"), padding=(8, 0))
         self.status.pack(fill="x")
         bar = ttk.Frame(self, padding=(8, 4))
@@ -470,17 +470,17 @@ class ScannerPanel(ttk.Frame):
         speed = tk.IntVar(value=o["speed"])
         pos = tk.DoubleVar(value=float(o["speed"]))
         ttk.Scale(perf, from_=1, to=5, orient="horizontal", length=320, variable=pos, command=lambda v: speed.set(round(float(v)))).pack(anchor="w")
-        ttk.Label(perf, text="left: slow, low load on the network    right: fast, more load (fine on a quiet plant LAN, slower is kinder to old devices)",
+        ttk.Label(perf, text="slow, gentle on old devices  <->  fast, more load",
                   foreground=themes.colour("muted"), wraplength=380, justify="left").pack(anchor="w")
         res = ttk.Frame(nb, padding=12)
         nb.add(res, text="Resources")
-        ttk.Label(res, text="Also look for these on every device found (read only: only a connect, nothing is sent except the page request for a title):").pack(anchor="w")
+        ttk.Label(res, text="Also look for these on every device (connect only):").pack(anchor="w")
         svc = {}
         for key, port, label in find_plc.EXTRA_SERVICES:
             svc[key] = tk.BooleanVar(value=key in o["services"])
             ttk.Checkbutton(res, text=f"{label} (port {port})", variable=svc[key]).pack(anchor="w")
         titles = tk.BooleanVar(value=o["web_titles"])
-        ttk.Checkbutton(res, text="Read the page title of a web port (many gateways and HMIs name themselves there)", variable=titles).pack(anchor="w", pady=(6, 0))
+        ttk.Checkbutton(res, text="Read the title of a device's web page", variable=titles).pack(anchor="w", pady=(6, 0))
         ttk.Label(res, text="Other TCP ports (for example 8080, 9000-9002):").pack(anchor="w", pady=(8, 0))
         custom = tk.StringVar(value=o["custom_ports"])
         ttk.Entry(res, textvariable=custom, width=30).pack(anchor="w")
@@ -488,7 +488,7 @@ class ScannerPanel(ttk.Frame):
         nb.add(misc, text="Misc")
         zebra = tk.BooleanVar(value=self.zebra)
         ttk.Checkbutton(misc, text="Alternate background color in the table", variable=zebra).pack(anchor="w")
-        ttk.Label(misc, text="Right-click a device for: add as connection, copy, web page, ping, remote tools, its ports, favourites.", foreground=themes.colour("muted")).pack(anchor="w", pady=8)
+        ttk.Label(misc, text="Right-click a device for more.", foreground=themes.colour("muted")).pack(anchor="w", pady=8)
 
         def ok():
             self.options = {"speed": int(speed.get()), "accurate": bool(accurate.get()), "services": [k for k, v in svc.items() if v.get()],

@@ -29,6 +29,25 @@ Carry on with the last machine, see every saved job with its step, proved tags a
 
 **Can I skip it?** Nothing to configure here.
 
+### Ask / commands
+
+Type a question and get the matching help, or type a command to read, check and log without looking for a button.
+
+**Use it:** When you do not know where to go, or when someone helps you over remote desktop and wants quick checks.
+
+**Steps:**
+1. Type a question, for example: how do I connect an FX5U
+2. Type help for the commands. status, list, check NAME and read NAME are the usual first four.
+3. log NAME 600 5 file.csv reads the tags every 5 seconds for 10 minutes into a CSV file.
+4. Stop ends a long command. The up arrow brings back the last line.
+
+**Watch out:**
+- Answers come from ProtoProbe's own help, not from an AI, and need no network.
+- Only reading commands exist: it cannot write to a PLC or run a Windows command.
+- A log file never overwrites an older file. An empty cell means that reading failed.
+
+**Can I skip it?** Skip it if you prefer the buttons: every command has one, except log.
+
 ## Connect
 
 ### Connections
@@ -169,6 +188,28 @@ Connects to an OPC UA server, shows what it offers, and watches values live. It 
 - Connections reads without security or a login: a secured server may refuse it there.
 
 **Can I skip it?** Skip it if the machine has no OPC UA server.
+
+### Project files
+
+Reads a machine's folder (PLC program, tag names, drawings) and lists the signals that could serve OEE, with the program logic that switches each one.
+
+**Use it:** Before a visit, or when the tags are not known: the backup and the drawings often name them.
+
+**You need:**
+- A folder with GX Works3 program or label exports (CSV), a STEP 7 project's symbol table, IO lists, or PDF drawings.
+
+**Steps:**
+1. Press Choose folder. The files are only read, never changed.
+2. Pick the files and press Read selected files. Tick Read scans for scanned pages: Windows reads them on this PC.
+3. Pick a signal to see why it was listed and when the program switches it.
+4. Add as tags puts the picked signals on a connection. Save list keeps them as CSV.
+
+**Watch out:**
+- Every signal is a suggestion: prove it against the machine.
+- Printed text is read well; handwriting is not, and a small device number can be misread: compare with the drawing.
+- Password-protected program blocks are never opened.
+
+**Can I skip it?** Skip it if you already have a proved tag list.
 
 ## Commission
 
@@ -511,7 +552,7 @@ Usual causes:
 - The report holds the version, this PC's network settings, the connections' settings and the last log lines (no tag values, no passwords).
 
 What to do:
-- Help > Send diagnostics to the dashboard: type the dashboard address, read the text shown, tick that you read it, and press Send (the laptop must be on the VPN). Or use Help > Export diagnostics to save a file.
+- Press Report a problem at the top right: write what went wrong, read the text, tick the box and Send (VPN). Without the VPN, Save file and send it by mail or chat.
 
 ### I do not know the PLC's address or protocol
 
@@ -535,7 +576,7 @@ Usual causes:
 - This copy has no licence file from the owner, or it has run out.
 
 What to do:
-- Copy the machine ID from the window, send it to the owner, then Load licence file with what they send back. It works on that one PC, offline. Connections and reports stay on the PC. Without the owner's admin licence, ProtoProbe's windows are left out of screenshots and screen sharing: to report a problem, use Help > Export diagnostics.
+- Copy the machine ID from the window, send it to the owner, then Load licence file with what they send back. It works on that one PC, offline. Connections and reports stay on the PC. Without the owner's admin licence, ProtoProbe's windows are left out of screenshots and screen sharing: to report a problem, use Report a problem.
 
 ### A window or a button is cut off
 
@@ -543,7 +584,7 @@ Usual causes:
 - The window is too small for its content.
 
 What to do:
-- Enlarge or maximize the window, and report it with Help > Export diagnostics.
+- Enlarge or maximize the window, and report it with Report a problem.
 
 ## Field help
 

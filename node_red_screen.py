@@ -28,9 +28,7 @@ class NodeRedScreen(ttk.Frame):
     def _build(self):
         ttk.Label(self, text="Node-RED flow", font=("Segoe UI", 16)).pack(anchor="w", padx=20, pady=(16, 2))
         ttk.Label(self, foreground=themes.colour("muted"), wraplength=1000, justify="left",
-                  text="Turns a Modbus TCP connection you have proved into the Node-RED import file for the gateway. The dashboard builds it (the standard node bodies live there), "
-                       "so the laptop must be on the VPN and the owner must have switched the service on. Nothing is written to a PLC or a gateway from here: you copy the "
-                       "flow and paste it into the gateway's Node-RED yourself. No test or dummy value is ever put in it.").pack(anchor="w", padx=20)
+                  text="Makes the Node-RED import file from a proved Modbus TCP connection. Needs the VPN. You paste it into the gateway yourself.").pack(anchor="w", padx=20)
         top = ttk.Frame(self)
         top.pack(fill="x", padx=20, pady=8)
         ttk.Label(top, text="Connection:").pack(side="left")
@@ -56,8 +54,7 @@ class NodeRedScreen(ttk.Frame):
             ttk.Button(row, text=kind, command=lambda k=kind: self.set_kind(k)).pack(side="left", padx=3)
         ttk.Button(row, text="Suggest from names", command=self.suggest_kinds).pack(side="left", padx=(14, 3))
         ttk.Label(box, foreground=themes.colour("muted"), wraplength=1000, justify="left",
-                  text="counter = a number that only goes up (parts made, kWh): the gateway sends the change. state = on / off (running, alarm). Everything else is a measurement. "
-                       "If unsure, leave measurement and check it on the dashboard.").pack(anchor="w", padx=6, pady=(0, 6))
+                  text="counter: only goes up (parts, kWh).  state: on / off.  measurement: everything else, or if unsure.").pack(anchor="w", padx=6, pady=(0, 6))
         srv = ttk.Frame(self)
         srv.pack(fill="x", padx=20, pady=4)
         ttk.Label(srv, text="Dashboard address:").pack(side="left")
@@ -85,7 +82,7 @@ class NodeRedScreen(ttk.Frame):
         self.lab_btn = ttk.Button(btns, text="Copy lab flow (this laptop only)", command=self.copy_lab_flow, state="disabled")
         self.lab_btn.pack(side="left")
         ttk.Label(btns, foreground=themes.colour("muted"),
-                  text="On the gateway's Node-RED: menu > Import > Clipboard > paste > Import. Then set the MQTT broker and a unique client ID. Try a TEST gateway first.").pack(side="left", padx=10)
+                  text="Gateway: menu > Import > paste. Then set the broker and a unique client ID. Try a TEST gateway first.").pack(side="left", padx=10)
 
     # ---- data --------------------------------------------------------------------------------------------------------------
     def _saved_address(self):

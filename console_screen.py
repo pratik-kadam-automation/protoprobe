@@ -1,0 +1,120 @@
+"""console_screen.py -- the Ask / commands screen: type a question or a reading command, see the answer. Commands run on a worker thread; the logic is in console.py."""
+import queue
+import threading
+import tkinter as tk
+from tkinter import ttk
+
+import console
+import themes
+import ui_style
+
+
+class ConsoleScreen(ttk.Frame):
+    def __init__(self, parent, app, host):
+        super().__init__(parent)
+        self.app, self.host = app, host
+        self._q, self._stop, self.busy = queue.Queue(), threading.Event(), False
+        self.history, self._at = [], 0
+        head = ttk.Frame(self)
+        head.pack(fill="x", padx=20, pady=(12, 4))
+        ttk.Label(head, text="Ask / commands", font=(ui_style.FONT, 16)).pack(side="left")
+        ttk.Label(head, text="Reads only", foreground=themes.colour("muted")).pack(side="left", padx=14)
+        for text, command in (("Copy all", self.copy), ("Clear", self.clear)):
+            ttk.Button(head, text=text, command=command).pack(side="right", padx=3)
+        for word in ("help", "status", "list", "events"):
+            ttk.Button(head, text=word, command=lambda w=word: self.run(w)).pack(side="right", padx=3)
+        row = ttk.Frame(self)
+        row.pack(side="bottom", fill="x", padx=20, pady=(4, 12))
+        ttk.Label(row, text=">", font=("Consolas", 12)).pack(side="left")
+        self.entry = ttk.Entry(row, font=("Consolas", 11))
+        self.entry.pack(side="left", fill="x", expand=True, padx=6)
+        self.entry.bind("<Return>", lambda _e: self.run(self.entry.get()))
+        self.entry.bind("<Up>", lambda _e: self._recall(-1))
+        self.entry.bind("<Down>", lambda _e: self._recall(1))
+        self.stop_btn = ttk.Button(row, text="Stop", command=self._stop.set, state="disabled")
+        self.stop_btn.pack(side="right")
+        body = ttk.Frame(self)
+        body.pack(fill="both", expand=True, padx=20, pady=4)
+        self.out = tk.Text(body, wrap="none", state="disabled", font=("Consolas", 10))
+        bar = ttk.Scrollbar(body, command=self.out.yview)
+        self.out.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        self.out.pack(side="left", fill="both", expand=True)
+        self.say("Ask a question, or type a command. help shows them.\nAnswers come from ProtoProbe's own help, not from an AI.")
+        self.bind("<Map>", lambda e: self.entry.focus_set() if e.widget is self else None)
+
+    def say(self, text):
+        self.out.configure(state="normal")
+        self.out.insert("end", str(text).rstrip() + "\n")
+        if int(self.out.index("end-1c").split(".")[0]) > 5000:
+            self.out.delete("1.0", "1000.0")
+        self.out.see("end")
+        self.out.configure(state="disabled")
+
+    def text(self):
+        return self.out.get("1.0", "end").strip()
+
+    def run(self, line):
+        line = line.strip()
+        if not line or self.busy:
+            return
+        self.entry.delete(0, "end")
+        if not self.history or self.history[-1] != line:
+            self.history.append(line)
+        self._at = len(self.history)
+        self.say("\n> " + line)
+        self.busy = True
+        self._stop.clear()
+        self.stop_btn.configure(state="normal")
+
+        def work():
+            try:
+                act = console.run(line, self.host, lambda t: self._q.put(("say", t)), self._stop.is_set)
+            except Exception as exc:                      # shown, never lost in the thread
+                self._q.put(("say", f"{type(exc).__name__}: {exc}"))
+                act = None
+            self._q.put(("done", act))
+        threading.Thread(target=work, daemon=True).start()
+        self.after(50, self._pump)
+
+    def _pump(self):
+        try:
+            while True:
+                kind, value = self._q.get_nowait()
+                if kind == "say":
+                    self.say(value)
+                    continue
+                self.busy = False
+                self.stop_btn.configure(state="disabled")
+                if value == "clear":
+                    self.clear()
+                elif value == "report":
+                    self.app.send_diagnostics()
+                elif value and value.startswith("open:"):
+                    self.app.show_screen(value[5:])
+        except queue.Empty:
+            pass
+        except tk.TclError:
+            return
+        if self.busy:
+            self.after(50, self._pump)
+
+    def _recall(self, step):
+        if self.history:
+            self._at = max(0, min(len(self.history), self._at + step))
+            self.entry.delete(0, "end")
+            self.entry.insert(0, self.history[self._at] if self._at < len(self.history) else "")
+        return "break"
+
+    def clear(self):
+        self.out.configure(state="normal")
+        self.out.delete("1.0", "end")
+        self.out.configure(state="disabled")
+
+    def copy(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.text())
+
+    def destroy(self):
+        self._stop.set()
+        super().destroy()

@@ -35,7 +35,7 @@ def endpoint(address):
 def build(app, version, text):
     body = json.dumps({"app": app, "version": version, "text": text}).encode("utf-8")
     if len(body) > MAX_BYTES:
-        raise ValueError("The report is larger than 200 KB, which the dashboard refuses. Use Help > Export diagnostics and send the file another way.")
+        raise ValueError("The report is larger than 200 KB, which the dashboard refuses. Use Save file and send it another way.")
     return body
 
 

@@ -10,9 +10,9 @@ SAFETY = ("ProtoProbe only READS. Nothing in it writes a value to a PLC, and the
 
 # the sidebar, in order: (group title, [screen keys])
 GROUPS = [
-    ("Overview", ["dashboard"]),
+    ("Overview", ["dashboard", "console"]),
     ("Connect", ["connections", "live_values"]),
-    ("Discover", ["scan_results", "network", "modbus_test", "opcua_test"]),
+    ("Discover", ["scan_results", "network", "modbus_test", "opcua_test", "project_files"]),
     ("Commission", ["workflow", "guided", "commission", "nodered", "lab", "evidence", "oee", "output", "crosswalk"]),
     ("System", ["settings"]),
 ]
@@ -124,6 +124,28 @@ SCREENS = {
                   "The password is used for this connection only and is never saved.",
                   "Connections reads without security or a login: a secured server may refuse it there."],
         "skip": "Skip it if the machine has no OPC UA server.",
+    },
+    "console": {
+        "title": "Ask / commands",
+        "summary": "Type a question and get the matching help, or type a command to read, check and log without looking for a button.",
+        "use_when": "When you do not know where to go, or when someone helps you over remote desktop and wants quick checks.",
+        "needs": [],
+        "steps": ["Type a question, for example: how do I connect an FX5U", "Type help for the commands. status, list, check NAME and read NAME are the usual first four.",
+                  "log NAME 600 5 file.csv reads the tags every 5 seconds for 10 minutes into a CSV file.", "Stop ends a long command. The up arrow brings back the last line."],
+        "watch": ["Answers come from ProtoProbe's own help, not from an AI, and need no network.", "Only reading commands exist: it cannot write to a PLC or run a Windows command.",
+                  "A log file never overwrites an older file. An empty cell means that reading failed."],
+        "skip": "Skip it if you prefer the buttons: every command has one, except log.",
+    },
+    "project_files": {
+        "title": "Project files",
+        "summary": "Reads a machine's folder (PLC program, tag names, drawings) and lists the signals that could serve OEE, with the program logic that switches each one.",
+        "use_when": "Before a visit, or when the tags are not known: the backup and the drawings often name them.",
+        "needs": ["A folder with GX Works3 program or label exports (CSV), a STEP 7 project's symbol table, IO lists, or PDF drawings."],
+        "steps": ["Press Choose folder. The files are only read, never changed.", "Pick the files and press Read selected files. Tick Read scans for scanned pages: Windows reads them on this PC.",
+                  "Pick a signal to see why it was listed and when the program switches it.", "Add as tags puts the picked signals on a connection. Save list keeps them as CSV."],
+        "watch": ["Every signal is a suggestion: prove it against the machine.", "Printed text is read well; handwriting is not, and a small device number can be misread: compare with the drawing.",
+                  "Password-protected program blocks are never opened."],
+        "skip": "Skip it if you already have a proved tag list.",
     },
     "commission": {
         "title": "Commissioning",
@@ -297,7 +319,7 @@ TROUBLESHOOTING = [
      ["Help > Check for updates > Update now. It downloads the installer, checks it against the release's SHA256SUMS.txt and installs over the old version, then opens again: no second copy. Only the installed Windows app can do this; a copy run from source cannot."]),
     ("Someone needs my diagnostics report",
      ["The report holds the version, this PC's network settings, the connections' settings and the last log lines (no tag values, no passwords)."],
-     ["Help > Send diagnostics to the dashboard: type the dashboard address, read the text shown, tick that you read it, and press Send (the laptop must be on the VPN). Or use Help > Export diagnostics to save a file."]),
+     ["Press Report a problem at the top right: write what went wrong, read the text, tick the box and Send (VPN). Without the VPN, Save file and send it by mail or chat."]),
     ("I do not know the PLC's address or protocol",
      ["The PLC was never configured in ProtoProbe, or you only know it is 'somewhere on the network'."],
      ["Network tools > Devices, then press Scan. It looks at this PC's network, lists what answers, tries the ports PLCs use (102 Siemens, 502 Modbus, 4840 OPC UA, Mitsubishi 5000 to 5010, 1025, 1388, 4999) and suggests the connection: Add as connection, then Read a Value to prove it. It also names some brands it cannot read (for example Omron, LS, Beckhoff, CODESYS): \"found, not readable\". An open port is a hint, not proof. It only reads."]),
@@ -306,10 +328,10 @@ TROUBLESHOOTING = [
      ["Help > Open connection reports folder. One file per month, opens in Excel. It stays on this PC unless you switch on Help > Send connection reports to my dashboard (needs the VPN; tried again every 10 minutes). It holds PLC addresses and values."]),
     ("ProtoProbe says the trial has ended",
      ["This copy has no licence file from the owner, or it has run out."],
-     ["Copy the machine ID from the window, send it to the owner, then Load licence file with what they send back. It works on that one PC, offline. Connections and reports stay on the PC. Without the owner's admin licence, ProtoProbe's windows are left out of screenshots and screen sharing: to report a problem, use Help > Export diagnostics."]),
+     ["Copy the machine ID from the window, send it to the owner, then Load licence file with what they send back. It works on that one PC, offline. Connections and reports stay on the PC. Without the owner's admin licence, ProtoProbe's windows are left out of screenshots and screen sharing: to report a problem, use Report a problem."]),
     ("A window or a button is cut off",
      ["The window is too small for its content."],
-     ["Enlarge or maximize the window, and report it with Help > Export diagnostics."]),
+     ["Enlarge or maximize the window, and report it with Report a problem."]),
 ]
 
 FIELD_HELP = {

@@ -48,80 +48,80 @@ class LabScreen(ttk.Frame):
 
     # ---- layout -------------------------------------------------------------------------------------------------------------
     def _build(self):
-        ttk.Label(self, text="Test lab", font=("Segoe UI", 16)).pack(anchor="w", padx=20, pady=(16, 2))
-        banner = tk.Label(self, text="SIMULATION  -  everything here runs on THIS laptop only. Values are not real. Never point it at a real gateway, broker or dashboard.",
-                          background=themes.colour("warn"), foreground="#000000", anchor="w", padx=10, pady=6, font=("Segoe UI", 10, "bold"))
-        banner.pack(fill="x", padx=20, pady=4)
-        ttk.Label(self, foreground=themes.colour("muted"), wraplength=1000, justify="left",
-                  text="Use it to explore Node-RED in full (any node, dashboards), rehearse a flow against a simulated PLC and a local MQTT broker, and try Grafana, before anything "
-                       "goes near a machine. ProtoProbe only starts programs you have installed yourself; it installs nothing.").pack(anchor="w", padx=20)
-        tools = ttk.LabelFrame(self, text="Programs on this laptop")
-        tools.pack(fill="x", padx=20, pady=8)
-        for name in ("nodered", "mosquitto", "grafana"):
-            info = lab.TOOLS[name]
-            row = ttk.Frame(tools)
-            row.pack(fill="x", padx=8, pady=3)
-            dot = ttk.Label(row, text="o", width=2)
-            dot.pack(side="left")
-            ttk.Label(row, text=info["title"], width=38).pack(side="left")
-            status = ttk.Label(row, text="", width=46)
-            status.pack(side="left")
-            start = ttk.Button(row, text="Start", command=lambda n=name: self.start(n))
-            start.pack(side="left", padx=2)
-            stop = ttk.Button(row, text="Stop", command=lambda n=name: self.stop(n))
-            stop.pack(side="left", padx=2)
-            setup = None
-            if name in ("nodered", "grafana"):
-                setup = ttk.Button(row, text="Set up for me", command=lambda n=name: self.setup(n))
-                setup.pack(side="left", padx=2)
-            if info["url"]:
-                ttk.Button(row, text="Open window", command=lambda n=name: self.open_tool(n)).pack(side="left", padx=2)
-            if name == "nodered":
-                ttk.Button(row, text="Load standard flow...", command=self.load_standard).pack(side="left", padx=2)
-                ttk.Button(row, text="Export for M300...", command=self.export_m300).pack(side="left", padx=2)
-            self.rows[name] = {"dot": dot, "status": status, "start": start, "stop": stop, "setup": setup}
-        sim = ttk.LabelFrame(self, text="Simulated PLC (Modbus TCP, reads only)")
-        sim.pack(fill="x", padx=20, pady=4)
-        r = ttk.Frame(sim)
-        r.pack(fill="x", padx=8, pady=4)
-        ttk.Label(r, text="Port:").pack(side="left")
-        self.sim_port = tk.StringVar(value=str(lab.SIM_PORT))
-        ttk.Entry(r, textvariable=self.sim_port, width=7).pack(side="left", padx=4)
-        self.sim_btn = ttk.Button(r, text="Start simulated PLC", command=self.toggle_sim)
-        self.sim_btn.pack(side="left", padx=6)
-        ttk.Button(r, text="Add it as a connection", command=self.add_sim_connection).pack(side="left", padx=2)
-        self.sim_label = ttk.Label(r, text="stopped")
-        self.sim_label.pack(side="left", padx=10)
-        sc = ttk.Frame(sim)
-        sc.pack(fill="x", padx=8, pady=(0, 4))
-        ttk.Label(sc, text="Scenario:").pack(side="left")
+        """Top to bottom in the order of use: a practice PLC, then the programs that take its values, then the log. One line per thing that can be started."""
+        head = ttk.Frame(self)
+        head.pack(fill="x", padx=20, pady=(12, 4))
+        ttk.Label(head, text="Test lab", font=("Segoe UI", 16)).pack(side="left")
+        tk.Label(head, text="SIMULATION: this laptop only, values are not real", background=themes.colour("warn"), foreground="#000000",
+                 padx=10, pady=3, font=("Segoe UI", 9, "bold")).pack(side="left", padx=14)
+        ttk.Button(head, text="Stop all", command=self.stop_all).pack(side="right")
+
+        box = ttk.LabelFrame(self, text="1. Practice PLC")
+        box.pack(fill="x", padx=20, pady=4)
+        sc = ttk.Frame(box)
+        sc.pack(fill="x", padx=8, pady=(4, 2))
+        ttk.Label(sc, text="Scenario").pack(side="left")
         self.scenario = tk.StringVar(value=lab.SCENARIOS["basic"][0])
-        box = ttk.Combobox(sc, textvariable=self.scenario, state="readonly", width=26, values=[title for title, _ in lab.SCENARIOS.values()])
-        box.pack(side="left", padx=4)
-        box.bind("<<ComboboxSelected>>", lambda e: self.choose_scenario())
-        ttk.Button(sc, text="Structured Text program...", command=self.open_st).pack(side="left", padx=6)
-        self.scenario_note = ttk.Label(sim, foreground=themes.colour("muted"), wraplength=1000, justify="left", text=lab.SCENARIOS["basic"][1])
-        self.scenario_note.pack(anchor="w", padx=8)
-        ttk.Label(sim, foreground=themes.colour("muted"), wraplength=1000, justify="left",
-                  text="Same registers in every scenario: " + "; ".join(f"{n} ({'HR' if rt == 'holding' else 'IR'}{a}, {dt})" for n, rt, a, dt, _ in lab.SIM_TAGS) +
-                       ". Add it as a connection, read it, build a flow on the Node-RED flow tab, then press 'Copy lab flow' there and import it into the lab Node-RED.").pack(anchor="w", padx=8, pady=(0, 6))
-        self.build_standins()
-        mq = ttk.LabelFrame(self, text="MQTT check (listen; test message to this laptop only)")
-        mq.pack(fill="x", padx=20, pady=4)
-        m = ttk.Frame(mq)
-        m.pack(fill="x", padx=8, pady=4)
+        pick = ttk.Combobox(sc, textvariable=self.scenario, state="readonly", width=26, values=[title for title, _ in lab.SCENARIOS.values()])
+        pick.pack(side="left", padx=6)
+        pick.bind("<<ComboboxSelected>>", lambda e: self.choose_scenario())
+        self.scenario_note = ttk.Label(sc, foreground=themes.colour("muted"), text=lab.SCENARIOS["basic"][1], wraplength=760, justify="left")
+        self.scenario_note.pack(side="left", padx=6)
+        grid = ttk.Frame(box)
+        grid.pack(fill="x", padx=8, pady=(0, 6))
+        self.sim_port = tk.StringVar(value=str(lab.SIM_PORT))
+        self.sim_btn, self.sim_label = self._plc_row(grid, 0, "Modbus TCP", self.sim_port, self.toggle_sim, self.add_sim_connection)
+        self.standins, self.standin_rows = {}, {}
+        for n, (kind, (title, _, port)) in enumerate(lab_sims.KINDS.items(), start=1):
+            var = tk.StringVar(value=str(port))
+            button, label = self._plc_row(grid, n, title, var, lambda k=kind: self.toggle_standin(k), lambda k=kind: self.add_standin_connection(k))
+            self.standin_rows[kind] = {"port": var, "button": button, "label": label}
+        ttk.Button(grid, text="Structured Text program...", command=self.open_st).grid(row=0, column=6, padx=6)
+        grid.columnconfigure(5, weight=1)
+
+        box = ttk.LabelFrame(self, text="2. Programs")
+        box.pack(fill="x", padx=20, pady=4)
+        grid = ttk.Frame(box)
+        grid.pack(fill="x", padx=8, pady=6)
         self.m_host, self.m_port, self.m_topic = tk.StringVar(value="127.0.0.1"), tk.StringVar(value=str(lab.MQTT_PORT)), tk.StringVar(value=lab.LAB_TOPIC_PREFIX + "#")
-        for label, var, w in (("Broker:", self.m_host, 20), ("Port:", self.m_port, 6), ("Topic:", self.m_topic, 28)):
-            ttk.Label(m, text=label).pack(side="left", padx=(6, 2))
-            ttk.Entry(m, textvariable=var, width=w).pack(side="left")
-        ttk.Button(m, text="Listen 8 s", command=lambda: self.mqtt(False)).pack(side="left", padx=6)
-        ttk.Button(m, text="Send a test message and listen", command=lambda: self.mqtt(True)).pack(side="left")
-        ttk.Button(m, text="Open MQTT viewer...", command=self.open_mqtt_viewer).pack(side="left", padx=6)
-        ttk.Label(mq, foreground=themes.colour("muted"), wraplength=1000, justify="left",
-                  text="Listening works against any broker you type (nothing is sent but the subscribe). The test message goes only to a broker on this laptop, on a topic starting with "
-                       f"{lab.LAB_TOPIC_PREFIX}. For full messages, a password or TLS use the MQTT viewer (it only listens).").pack(anchor="w", padx=8, pady=(0, 6))
+        extra = {"mosquitto": (("Send test message", lambda: self.mqtt(True)), ("MQTT viewer...", self.open_mqtt_viewer)),
+                 "nodered": (("Open", lambda: self.open_tool("nodered")), ("Load standard flow...", self.load_standard), ("Export for M300...", self.export_m300)),
+                 "grafana": (("Open", lambda: self.open_tool("grafana")),)}
+        for n, name in enumerate(("mosquitto", "nodered", "grafana")):
+            dot = ttk.Label(grid, text="\u25cf", width=2)
+            dot.grid(row=n, column=0)
+            ttk.Label(grid, text={"mosquitto": "MQTT broker", "nodered": "Node-RED", "grafana": "Grafana"}[name], width=14).grid(row=n, column=1, sticky="w")
+            start = ttk.Button(grid, text="Start", command=lambda k=name: self.start(k))
+            start.grid(row=n, column=2, padx=2, pady=2)
+            stop = ttk.Button(grid, text="Stop", command=lambda k=name: self.stop(k))
+            stop.grid(row=n, column=3, padx=2)
+            more = ttk.Frame(grid)
+            more.grid(row=n, column=4, sticky="w", padx=4)
+            setup = None
+            if name != "mosquitto":
+                setup = ttk.Button(more, text="Set up for me", command=lambda k=name: self.setup(k))
+                setup.pack(side="left", padx=2)
+            for text, command in extra[name]:
+                ttk.Button(more, text=text, command=command).pack(side="left", padx=2)
+            status = ttk.Label(grid, text="")
+            status.grid(row=n, column=5, sticky="w", padx=8)
+            self.rows[name] = {"dot": dot, "status": status, "start": start, "stop": stop, "setup": setup}
+        grid.columnconfigure(5, weight=1)
+
+        ttk.Label(self, text="Log", foreground=themes.colour("muted")).pack(anchor="w", padx=20, pady=(4, 0))
         self.log = tk.Text(self, height=9, wrap="word", state="disabled")
-        self.log.pack(fill="both", expand=True, padx=20, pady=8)
+        self.log.pack(fill="both", expand=True, padx=20, pady=(2, 8))
+
+    def _plc_row(self, grid, n, title, port, toggle, add):
+        ttk.Label(grid, text=title, width=22).grid(row=n, column=0, sticky="w")
+        ttk.Label(grid, text="Port").grid(row=n, column=1)
+        ttk.Entry(grid, textvariable=port, width=7).grid(row=n, column=2, padx=4)
+        button = ttk.Button(grid, text="Start", command=toggle)
+        button.grid(row=n, column=3, padx=2, pady=2)
+        ttk.Button(grid, text="Add as connection", command=add).grid(row=n, column=4, padx=2)
+        label = ttk.Label(grid, text="stopped", foreground=themes.colour("muted"))
+        label.grid(row=n, column=5, sticky="w", padx=8)
+        return button, label
 
     def find(self, name):
         """The program's path: the one the person installed, else the one 'Set up for me' put in the lab folder, else ''."""
@@ -144,13 +144,13 @@ class LabScreen(ttk.Frame):
             builtin = name == "mosquitto" and not st["installed"]
             running = self.procs.running(name) or (builtin and self.broker is not None and self.broker.running())
             if running:
-                text, colour = ("running: built-in broker" if builtin else "running (started by ProtoProbe)"), "ok"
+                text, colour = ("running: built-in broker" if builtin else "running"), "ok"
             elif st["port_open"]:
                 text, colour = f"something already answers on port {lab.TOOLS[name]['port']}", "ok"
             elif name in self.setting_up:
-                text, colour = "setting up... (see the log below)", "warn"
+                text, colour = "setting up... (see the log)", "warn"
             elif builtin:
-                text, colour = "built-in broker ready (Mosquitto not installed: not needed)", "muted"
+                text, colour = "built-in broker ready", "muted"
             elif st["installed"]:
                 text, colour = "installed, not running", "muted"
             else:
@@ -365,27 +365,6 @@ class LabScreen(ttk.Frame):
             self.stop_standin(kind)
 
     # ---- Siemens and Mitsubishi stand-ins --------------------------------------------------------------------------------------
-    def build_standins(self):
-        self.standins, self.standin_rows = {}, {}
-        box = ttk.LabelFrame(self, text="Siemens and Mitsubishi stand-ins (Ethernet only, reads only)")
-        box.pack(fill="x", padx=20, pady=4)
-        for kind, (title, _, port) in lab_sims.KINDS.items():
-            row = ttk.Frame(box)
-            row.pack(fill="x", padx=8, pady=2)
-            ttk.Label(row, text=title, width=22).pack(side="left")
-            ttk.Label(row, text="Port:").pack(side="left")
-            var = tk.StringVar(value=str(port))
-            ttk.Entry(row, textvariable=var, width=7).pack(side="left", padx=4)
-            button = ttk.Button(row, text="Start", command=lambda k=kind: self.toggle_standin(k))
-            button.pack(side="left", padx=6)
-            ttk.Button(row, text="Add it as a connection", command=lambda k=kind: self.add_standin_connection(k)).pack(side="left", padx=2)
-            label = ttk.Label(row, text="stopped")
-            label.pack(side="left", padx=10)
-            self.standin_rows[kind] = {"port": var, "button": button, "label": label}
-        ttk.Label(box, foreground=themes.colour("muted"), wraplength=1000, justify="left",
-                  text="They follow the scenario chosen above, not a Structured Text program. SIMULATION: a read that works here does not prove "
-                       "a real PLC's settings (PUT/GET, optimized DB, rack/slot, Open settings). Serial links are not covered.").pack(anchor="w", padx=8, pady=(0, 4))
-
     def toggle_standin(self, kind):
         stand = self.standins.get(kind)
         if stand and stand.running():
@@ -457,7 +436,7 @@ class LabScreen(ttk.Frame):
             self.sim = None
             self.say(f"Could not start the simulated PLC on port {port}: {exc}")
             return "busy"
-        self.sim_btn.configure(text="Stop simulated PLC")
+        self.sim_btn.configure(text="Stop")
         self.show_source()
         self.say(f"Simulated PLC running on 127.0.0.1:{self.sim.port}, unit 1. Reads only; the values are simulated.")
         return None
@@ -467,7 +446,7 @@ class LabScreen(ttk.Frame):
             self.sim.use_program(None)
             self.sim.stop()
             self.sim = None
-        self.sim_btn.configure(text="Start simulated PLC")
+        self.sim_btn.configure(text="Start")
         self.sim_label.configure(text="stopped", foreground=themes.colour("muted"))
 
     def scenario_key(self):
@@ -504,7 +483,7 @@ class LabScreen(ttk.Frame):
         win = self.st_win = tk.Toplevel(self)
         win.title("Structured Text program (SIMULATION)")
         win.geometry(f"900x{min(720, win.winfo_screenheight() - 80)}")
-        tk.Label(win, text="SIMULATION  -  runs inside ProtoProbe and drives the simulated PLC on 127.0.0.1 only. A small practice subset, not a real PLC.",
+        tk.Label(win, text="SIMULATION  -  a small practice subset on 127.0.0.1, not a real PLC.",
                  background=themes.colour("warn"), foreground="#000000", anchor="w", padx=10, pady=4).pack(fill="x")
         bar = ttk.Frame(win)
         bar.pack(fill="x", padx=10, pady=6)
@@ -513,8 +492,7 @@ class LabScreen(ttk.Frame):
         self.st_status = ttk.Label(win, text="stopped", wraplength=860, justify="left")
         self.st_status.pack(anchor="w", padx=10)
         ttk.Label(win, foreground=themes.colour("muted"), wraplength=860, justify="left",
-                  text="name AT %MW0 : INT | REAL | BOOL; gives a holding register, %IW0 an input register. TON and CTU, IF / ELSIF / ELSE. No loops. Modbus clients can "
-                       "only read; only the program changes the values. Stop holds the last values; Run starts again from the start values.").pack(anchor="w", padx=10)
+                  text="name AT %MW0 : INT | REAL | BOOL;   %IW0 = input register.   TON, CTU, IF / ELSIF / ELSE, no loops.").pack(anchor="w", padx=10)
         cols = ("name", "type", "register", "value")
         self.st_table = ttk.Treeview(win, columns=cols, show="headings", height=10)
         for c, w in zip(cols, (140, 60, 300, 260)):
