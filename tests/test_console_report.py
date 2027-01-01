@@ -46,7 +46,7 @@ class Commands(unittest.TestCase):
     def test_every_command_in_help_is_known(self):
         text = run("help")[1]
         for use, _what in console.HELP:
-            self.assertIn(use, text)
+            (self.assertNotIn if use.startswith("logic ") else self.assertIn)(use, text)          # logic is the owner's: hidden here
 
     def test_status_list_tags_ping_check_events(self):
         self.assertIn("connections: 1", run("status")[1])

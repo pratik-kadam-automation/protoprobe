@@ -38,6 +38,8 @@ jobs:
         run: |
           dist\plcread.exe --help
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          $got = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | dist\protoprobe-connector.exe
+          if ("$got" -notmatch "find_devices") { exit 1 }
           # No PLC on the runner: probe correctly exits 1 ("nothing answered"). We only need it to start and run.
           dist\plcread.exe probe 127.0.0.1 --ports 5006 --timeout 0.3
           exit 0
@@ -52,12 +54,13 @@ jobs:
         shell: pwsh
         run: |
           cd dist
-          Get-FileHash ProtoProbe.exe, plcread.exe, ProtoProbe-Setup-*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Out-File -Encoding ascii SHA256SUMS.txt
+          Get-FileHash ProtoProbe.exe, plcread.exe, protoprobe-connector.exe, ProtoProbe-Setup-*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Out-File -Encoding ascii SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: protoprobe-windows
           path: |
             dist/ProtoProbe.exe
+            dist/protoprobe-connector.exe
             dist/plcread.exe
             dist/ProtoProbe-Setup-*.exe
             dist/SHA256SUMS.txt
@@ -72,10 +75,10 @@ jobs:
           # get attached. Upload to it instead when that happens, rather than failing the whole run.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" --clobber \
-              dist/ProtoProbe-Setup-*.exe dist/ProtoProbe.exe dist/plcread.exe dist/SHA256SUMS.txt
+              dist/ProtoProbe-Setup-*.exe dist/ProtoProbe.exe dist/plcread.exe dist/protoprobe-connector.exe dist/SHA256SUMS.txt
           else
             gh release create "$GITHUB_REF_NAME" --title "ProtoProbe $GITHUB_REF_NAME" --generate-notes \
-              dist/ProtoProbe-Setup-*.exe dist/ProtoProbe.exe dist/plcread.exe dist/SHA256SUMS.txt
+              dist/ProtoProbe-Setup-*.exe dist/ProtoProbe.exe dist/plcread.exe dist/protoprobe-connector.exe dist/SHA256SUMS.txt
           fi
       # What installed copies read (updater.py). Public, holds no source code. No generated notes: they would publish commit titles.
       - name: Publish to the public releases repository
@@ -88,8 +91,8 @@ jobs:
           [ -n "$GH_TOKEN" ] || { echo "The RELEASES_TOKEN secret is missing or empty"; exit 1; }
           if gh release view "$GITHUB_REF_NAME" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" --repo "$RELEASES_REPO" --clobber \
-              dist/ProtoProbe-Setup-*.exe dist/ProtoProbe.exe dist/plcread.exe dist/SHA256SUMS.txt
+              dist/ProtoProbe-Setup-*.exe dist/ProtoProbe.exe dist/plcread.exe dist/protoprobe-connector.exe dist/SHA256SUMS.txt
           else
             gh release create "$GITHUB_REF_NAME" --repo "$RELEASES_REPO" --title "ProtoProbe $GITHUB_REF_NAME" --notes "ProtoProbe $GITHUB_REF_NAME" \
-              dist/ProtoProbe-Setup-*.exe dist/ProtoProbe.exe dist/plcread.exe dist/SHA256SUMS.txt
+              dist/ProtoProbe-Setup-*.exe dist/ProtoProbe.exe dist/plcread.exe dist/protoprobe-connector.exe dist/SHA256SUMS.txt
           fi

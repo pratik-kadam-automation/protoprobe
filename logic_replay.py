@@ -160,6 +160,15 @@ def _node(job, node, stopped, popen, hidden):
     return answer
 
 
+def points_of(flow, node, stopped=lambda: False, hidden=None, popen=subprocess.Popen):
+    """The points the logic waits for. Runs CONFIG and CALC once, without a log."""
+    if not node:
+        raise ReplayError("Node.js is not installed on this laptop: Test lab > Node-RED installs it")
+    job = parts_of(flow)
+    job.update(start=0, end=0, points={}, only_points=True)
+    return [p for p in _node(job, node, stopped, popen, hidden or {})["points"] if p not in ("toJSON", "then")]
+
+
 def run(flow, signals, node, given=None, stopped=lambda: False, popen=subprocess.Popen, hidden=None):
     """flow: the exported nodes; signals: {column: Signal} of the log. -> Replay. ReplayError says in words what is missing."""
     hidden, t0 = hidden or {}, time.time()

@@ -75,7 +75,13 @@ class Text(unittest.TestCase):
 
     def test_sentences(self):
         h = console.Host("1", dict, None, None, None, None, None, None, None, lambda *a: ("help", ""), lambda: list(help_content.SCREENS))
+        h.owner = lambda on=None: True
         self.assertIn("Type: replay", "".join(self.say(h, "logic a batch starts above 400 kW")[1]))
+        h.owner = lambda on=None: False
+        self.assertFalse((self.say(h, "write logic for batch starts when current is above 5")[0] or "").startswith("ai:"))         # only on the owner's laptop
+        self.assertNotIn("logic THE RULE", "".join(self.say(h, "help")[1]))
+        h.owner = lambda on=None: True
+        self.assertIn("logic THE RULE", "".join(self.say(h, "help")[1]))
         h.replayed = object()
         for said, rule in (("logic a batch starts above 400 kW", "a batch starts above 400 kW"), ("write logic for batch starts when current is above 5", "batch starts when current is above 5"), ("logic", ""),
                            ("change the logic so that a batch needs 10 s", "a batch needs 10 s")):
@@ -131,6 +137,8 @@ class Window(unittest.TestCase):
         self.assertFalse(self.c.busy)
 
     def test_from_the_rule_to_the_result(self):
+        self.assertIn("is off", self.type("owner off"))
+        self.assertIn("is on", self.type("owner on"))
         self.type(f'replay "{self.files[0]}" "{self.files[1]}"')
         self.type(f'logbook "{self.files[2]}"')
         self.type("logic a batch starts when the power is above 500 kW")

@@ -1,0 +1,467 @@
+"""connector.py -- the AI connector inside ProtoProbe: answers the questions of the engineer's own AI (connector_tools.py) and writes down each one.
+
+Off until the engineer switches it on; listens on 127.0.0.1 only and wants the key from connector.json (new at every switch-on, removed at switch-off). It only reads.
+The PLC program, the Node-RED flow and the capture are read HERE; what goes out is a finding, never the rung, the code or a packet. Addresses, the names of the job and every
+word the engineer adds are replaced (Mask) and put back in the next question. What an AI can open on the laptop without this connector is not in our hands: the window says so."""
+import hmac
+import ipaddress
+import json
+import os
+import re
+import secrets
+import select
+import socket
+import threading
+import time
+
+import capture
+import comm_faults
+import connector_tools as ct
+import console
+import find_plc
+import logic_replay
+import modbus_scan
+import plc_software
+import problem_report
+import project_files as pf
+import protoprobe_connector
+
+MAX_TEXT = 30000
+SOFTWARE = {  # ending -> (software, what to know). Common knowledge about the endings, not from one document.
+    "gx3": ("GX Works3 (MELSEC iQ-R, iQ-F / FX5)", ""), "gxw": ("GX Works2", ""), "gpj": ("GX Developer", "GX Works2 can open GX Developer projects too"),
+    "s7p": ("SIMATIC Manager (STEP 7 V5.x)", "needs the whole project folder, not this file alone"), "mwp": ("STEP 7-Micro/WIN (S7-200)", ""), "smart": ("STEP 7-Micro/WIN SMART", ""),
+    "acd": ("Studio 5000 Logix Designer / RSLogix 5000", "needs the version the project was made with, or a newer one that converts it"), "rss": ("RSLogix 500", ""), "ccwsln": ("Connected Components Workbench", ""),
+    "cxp": ("CX-Programmer", ""), "smc2": ("Sysmac Studio", ""), "stu": ("EcoStruxure Control Expert / Unity Pro", ""), "sta": ("EcoStruxure Control Expert / Unity Pro (archive)", ""),
+    "smbp": ("EcoStruxure Machine Expert - Basic", ""), "project": ("CODESYS or a maker's version of it", "needs the maker's device package"), "tsproj": ("TwinCAT 3", ""), "dvp": ("WPLSoft (Delta DVP)", ""),
+    "xgwx": ("XG5000 (LS Electric)", "")}
+
+
+def software_of(name):
+    """(software, note) for a project file's name, or None."""
+    ext = os.path.splitext(name.lower())[1].lstrip(".") or name.lower().lstrip(".")
+    m = re.fullmatch(r"(ap|zap)(\d\d)(?:_(\d))?", ext)
+    if m:
+        v = f"V{m[2]}" + (f".{m[3]}" if m[3] else "")
+        return f"TIA Portal {v}" + (" (archive: Project > Retrieve)" if m[1] == "zap" else ""), (
+            "a TIA Portal older than this cannot open it; a newer one makes an upgraded copy that the older one cannot open any more, so work on a copy")
+    return SOFTWARE.get(ext)
+
+
+ASKS = (("password|know.?how|protect|kennwort|security key", "It is protected. Only the machine's owner or maker can give the password. ProtoProbe does not open or go around a protection. "
+         "The tags can still come from: an exported tag or comment list, the drawings, or comparing values while the machine changes state."),
+        ("version|newer|older|upgrade|convert", "It was made with another version of the software. Install the version it was made with, or a newer one, and work on a copy."),
+        ("licen[cs]e|trial|automation license", "The software's licence is missing or ran out on this laptop. That is between the engineer and the maker of the software."),
+        ("device|package|hsp|gsd|eds|support package|library|missing", "A device description, support package or library is missing. The software names it: install that package, then open again."),
+        ("in use|locked|another user|read.?only|lock file", "The file is open somewhere else, or sits in a read-only place. Close the other program or copy the whole project folder to this laptop."),
+        ("damaged|corrupt|cannot be read|invalid|not a valid", "The copy may be incomplete. Copy the whole project folder again, or ask for an archive made by the software itself."))
+
+
+class Mask:
+    """Addresses and names out, and back in."""
+
+    def __init__(self, names=(), hide_ip=True):
+        self.names, self.hide_ip, self.back = sorted({n.strip() for n in names if len(n.strip()) >= 2}, key=len, reverse=True), hide_ip, {}
+
+    def _word(self, kind, original):
+        for token, was in self.back.items():
+            if was.lower() == original.lower() and token.startswith(kind):
+                return token
+        token = f"{kind}{sum(t.startswith(kind) for t in self.back) + 1}"
+        self.back[token] = original
+        return token
+
+    def out(self, text):
+        for name in self.names:
+            text = re.sub(r"(?<![A-Za-z0-9])" + re.escape(name) + r"(?![A-Za-z0-9])", lambda _m, n=name: self._word("NAME", n), text, flags=re.I)
+        text = re.sub(r"([A-Za-z]:\\Users\\)[^\\\s]+", r"\1user", text)
+        text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "e-mail", text)
+        if self.hide_ip:
+            text = re.sub(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.]*\d)", lambda m: m[1] if m[1].startswith(("255.", "0.", "127.")) else self._word("IP", m[1]), text)
+            text = re.sub(r"(?<![\d.])(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}(?![\d.]*\d)", lambda m: self._word("NET", m[0]), text)
+            text = re.sub(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b", "(MAC hidden)", text)
+        return text
+
+    def into(self, value):
+        """A question's argument with the real names back."""
+        if isinstance(value, list):
+            return [self.into(v) for v in value]
+        if isinstance(value, str):
+            for token in sorted(self.back, key=len, reverse=True):
+                value = re.sub(r"(?<![A-Za-z0-9])" + token + r"(?![A-Za-z0-9])", lambda _m, t=token: self.back[t], value)
+        return value
+
+
+class Work:
+    """The tools. host: console.Host. app(): {"capture", "reader", "folder", "devices", "flow", "sent"}: what the screens hold now."""
+
+    def __init__(self, host, app):
+        self.host, self.app = host, app
+
+    def run(self, tool, args, say, stopped):
+        wanted = next(t for t in ct.TOOLS if t["name"] == tool)["inputSchema"]
+        for name in args:
+            if name not in wanted["properties"]:
+                raise ValueError(f"{tool} has no '{name}'. It takes: {', '.join(wanted['properties']) or 'nothing'}")
+        args = {k: v for k, v in args.items() if v not in (None, "", [])}
+        for name in wanted.get("required", ()):
+            if name not in args:
+                raise ValueError(f"{tool} needs '{name}'.")
+        for name, v in args.items():
+            kind = wanted["properties"][name]["type"]
+            if not isinstance(v, {"string": str, "integer": int, "array": list}[kind]) or isinstance(v, bool):
+                raise ValueError(f"'{name}' must be a {'list' if kind == 'array' else 'whole number' if kind == 'integer' else 'text'}.")
+        getattr(self, "do_" + tool)(say=say, stopped=stopped, **args)
+
+    # ---- who may be asked ----
+    def _near(self, ip):
+        """Only plant addresses: private ones, or the laptop's own network."""
+        try:
+            a = ipaddress.ip_address(ip)
+        except ValueError:
+            raise ValueError(f"'{ip}' is not an address.") from None
+        own = {find_plc.prefix_of(x["ip"]) for x in self.host.laptop()}
+        if a.is_loopback or a.is_multicast or a.is_unspecified or not (a.is_private or find_plc.prefix_of(ip) in own):
+            raise ValueError(f"{ip} is not an address of a plant network. The connector does not ask it.")
+
+    def _target(self, target):
+        target = target.strip()
+        if console.IP.fullmatch(target):
+            self._near(target)
+            return target
+        conn = console.find(self.host, target)
+        ip = conn.interface.get("ip") or conn.interface.get("device_ip")
+        if ip and console.IP.fullmatch(str(ip)):
+            self._near(ip)
+        return conn.name
+
+    # ---- the tools ----
+    def do_overview(self, say, stopped):
+        h, now = self.host, self.app()
+        say(console.table([(a["name"], a.get("kind", ""), a["ip"], a.get("mask", "")) for a in h.laptop()], ("Adapter", "Kind", "IP", "Mask")) if h.laptop() else "This laptop has no network address.")
+        found = modbus_scan.list_ports()
+        say(console.table(found, ("COM port", "What it is")) if found else "No COM port: no USB-RS485 adapter is plugged in.")
+        conns = h.connections()
+        say(console.table([(c.name, c.protocol, c.plc_type or "", len(c.tags), c.status) for c in conns.values()], ("Connection", "Protocol", "PLC", "Tags", "Status")) if conns else "No saved connection yet.")
+        r = now["reader"]
+        say(f"Project files: {len(r.signals)} signals read" if r else "Project files: none read. The engineer loads them in ProtoProbe > Project files.")
+        say(f"Last network scan: {len(now['devices'])} devices" if now["devices"] else "Last network scan: none")
+        say("Capture: loaded" if now["capture"] else "Capture: none. The engineer makes one, or opens a Wireshark file, in ProtoProbe > Network tools > Capture traffic.")
+        say("Gateway flow: chosen" if now["flow"] else "Gateway flow: none. The engineer chooses it in the AI connector window.")
+
+    def do_help(self, question, say, stopped):
+        text, _key = self.host.answer(question, self.host.places)
+        say(text)
+
+    def do_find_devices(self, say, stopped, range=""):
+        area = range or ", ".join(console._own_networks(self.host))
+        if area:
+            addresses = find_plc.parse_ranges(area)
+            if len(addresses) > 1024:
+                raise ValueError("At most 1024 addresses at once.")
+            for ip in (addresses[0], addresses[-1], *addresses[::64]):
+                self._near(ip)
+        console.scan(self.host, area, say, stopped)
+
+    def do_last_scan(self, say, stopped):
+        rows = [(d["ip"], d.get("name") or "", d.get("vendor") or "", ", ".join(map(str, d["open_ports"])), "; ".join(dict.fromkeys(s["title"] for s in d["suggestions"] if s.get("protocol")))) for d in self.app()["devices"]]
+        say(console.table(rows, ("IP", "Name", "Maker", "Open PLC ports", "Can be")) if rows else "No scan was made yet on the screen Network tools > Devices. find_devices makes one.")
+
+    def do_diagnose(self, target, say, stopped):
+        console.doctor(self.host, self._target(target), say)
+
+    def do_check_ports(self, target, say, stopped, ports=()):
+        if len(ports) > 20 or not all(isinstance(p, int) for p in ports):
+            raise ValueError("ports: at most 20 port numbers.")
+        console.ports(self.host, self._target(target), [str(p) for p in ports], say)
+
+    def do_find_serial_device(self, say, stopped, com_port=""):
+        if com_port and not re.fullmatch(r"(?i)com\d{1,3}", com_port):
+            raise ValueError("com_port is for example COM5.")
+        console.serial(self.host, com_port, say, stopped)
+
+    def do_read_registers(self, where, say, stopped, device_id=None, kind="", first=0, last=None):
+        if console.IP.fullmatch(where):
+            self._near(where)
+        elif not re.fullmatch(r"(?i)com\d{1,3}", where):
+            raise ValueError("where is a COM port or an address.")
+        if kind and kind not in ("holding", "input"):
+            raise ValueError("kind is holding or input.")
+        console.regs(self.host, [where, *(["id", str(device_id)] if device_id is not None else []), *([kind] if kind else []), f"{first}-{first + 79 if last is None else last}"], say, stopped)
+
+    def do_list_tags(self, connection, say, stopped):
+        conn = console.find(self.host, connection)
+        say(console.table([(t["name"], t.get("data_type", ""), conn.latest_values.get(t["name"], "")) for t in console._tags(conn, ())], ("Tag", "Type", "Last value")))
+
+    def do_read_values(self, connection, say, stopped, tags=()):
+        conn = console.find(self.host, connection)
+        self._target(conn.name)
+        if len(tags) > 60:
+            raise ValueError("At most 60 tags at once.")
+        chosen = console._tags(conn, [str(t) for t in tags])
+        values, error = self.host.read(conn, chosen)
+        if error:
+            say(error)
+        say(time.strftime("Read at %H:%M:%S"))
+        say(console.table([(t["name"], "no value" if values.get(t["name"]) is None else values[t["name"]]) for t in chosen], ("Tag", "Value")))
+
+    def _reader(self):
+        r = self.app()["reader"]
+        if r is None:
+            raise ValueError("No project files are read. The engineer opens ProtoProbe > Project files, chooses the machine's folder and presses Read selected files.")
+        return r
+
+    @staticmethod
+    def _why(s):
+        """The reasons without the program's own section titles."""
+        return "; ".join(dict.fromkeys("the part of the program it is in" if w.startswith("section ") else w for w in s["why"]))
+
+    def do_find_signals(self, say, stopped, words="", purpose="", limit=30):
+        roles = {"state": "state", "production": "production", "condition": "predictive"}
+        if purpose and purpose not in roles:
+            raise ValueError("purpose is state, production or condition.")
+        asked, r = [w for w in re.findall(r"\w+", words.lower()) if len(w) > 1], self.app()["reader"]
+        rows, limit = [], max(1, min(limit, 100))
+        for s in r.sorted() if r else ():
+            text = f"{s['address']} {s['name']} {s['comment']}".lower()
+            hits = sum(w in text for w in asked)
+            if (asked and not hits) or (purpose and s["role"] != roles[purpose]) or (not asked and not s["role"]):
+                continue
+            rows.append((-hits, -s["score"], (s["address"], s["name"], s["comment"][:80], s["type"], pf.ROLES.get(s["role"], ""), self._why(s))))
+        rows.sort(key=lambda x: x[:2])
+        saved = [(c.name, t["name"], t.get("data_type", "")) for c in self.host.connections().values() for t in c.tags if asked and any(w in t["name"].lower() for w in asked)]
+        if r:
+            say(f"{len(rows)} signals of the project files fit" + (f", the best {limit}:" if len(rows) > limit else ":"))
+        else:
+            say("No project files are read (the engineer does that in ProtoProbe > Project files).")
+        if rows:
+            say(console.table([row for _h, _s, row in rows[:limit]], ("Address", "Name", "Comment", "Type", "Could be", "Because of")))
+        if saved:
+            say(console.table(saved[:limit], ("Connection", "Saved tag", "Type")))
+        say("These are suggestions. Confirm each one on the machine: read it, change the machine's state, read it again.")
+
+    def do_signal_info(self, address, say, stopped):
+        r = self._reader()
+        key = address.strip().upper().lstrip("%").replace(" ", "")
+        s = r.signals.get(key) or next((x for x in r.signals.values() if x["name"].lower() == address.strip().lower()), None)
+        if s is None:
+            raise ValueError(f"The project files do not name {address}.")
+        named = lambda a: a + (f" ({r.signals[a]['name']})" if a in r.signals and r.signals[a]["name"] else "")
+        say(f"{s['address']}  {s['name']}".strip() + (f"\nComment: {s['comment']}" if s["comment"] else "") + (f"\nType: {s['type']}" if s["type"] else ""))
+        if s["role"]:
+            say(f"Could be: {pf.ROLES[s['role']]}, because of {self._why(s)}")
+        say(f"The program writes it in {len(s['writes'])} places and reads it in {s['reads']}." if s["writes"] or s["reads"] else "No program that was read uses it.")
+        near = sorted({d for w in s["writes"] for d in re.findall(r"\b[A-Z]{1,2}\d{1,5}\b", w["when"].upper())} - {s["address"]})           # only which ones, never how they are joined
+        if near:
+            say("Signals that take part in switching it: " + ", ".join(named(d) for d in near[:30]) + (" and more" if len(near) > 30 else ""))
+        if s["copies"]:
+            say("Copied to: " + ", ".join(named(d) for d in s["copies"][:20]))
+        if s["pages"]:
+            say("In the drawings: " + "; ".join(f"{os.path.basename(rel)} page {page}" for rel, page, _t in s["pages"][:10]))
+
+    def do_capture_findings(self, say, stopped):
+        got = self.app()["capture"]
+        if not got or not got[0]:
+            raise ValueError("No capture is loaded. The engineer makes one or opens a Wireshark file: ProtoProbe > Network tools > Capture traffic.")
+        packets, local, plc = got
+        say(problem_report.network_text(list(packets), local, plc).split("\nLast messages:")[0])
+        if plc:
+            answers = {}
+            for p in packets:
+                if p["src"] == plc:
+                    text = capture.annotate(p)[1]
+                    if re.search(r"END CODE|ERROR|exception", text):
+                        answers[text] = answers.get(text, 0) + 1
+            for text, n in sorted(answers.items(), key=lambda kv: -kv[1])[:10]:
+                say(f"Error answer of the PLC, {n} times: {text}")
+
+    def do_gateway_check(self, say, stopped):
+        path, h = self.app()["flow"], self.host
+        if path:
+            try:
+                with open(path, encoding="utf-8-sig") as f:
+                    flow = json.load(f)
+            except ValueError:
+                raise ValueError("The chosen file is not a Node-RED flow export.") from None
+            points = logic_replay.points_of(flow, h.node(), stopped, h.hidden)
+            say("The flow is complete: it has CONFIG and CALC, and the code runs.")
+            tags = {t["name"]: c.name for c in h.connections().values() for t in c.tags}
+            have, left = logic_replay.match_points(points, list(tags))
+            say(console.table([(p, have.get(p, "no saved tag with this name"), tags.get(have.get(p), "")) for p in points], ("The logic waits for", "Saved tag", "Connection")) if points else "The logic asks for no point.")
+            code = "\n".join(n.get("func", "") for n in flow if n.get("type") == "function")
+            for what, rx in (("deployment ID", r"\bDP_\w+"), ("gateway ID", r"\bGW_\w+")):
+                n = len(set(re.findall(rx, code)))
+                say(f"{what}: " + ("not found" if not n else "one" if n == 1 else f"{n} different ones: check that this is wanted"))
+            sw = re.search(r"\bmqtt_on\s*:\s*(true|false)", code)
+            if sw:
+                say("Sending after a restart: " + ("on" if sw[1] == "true" else "off (mqtt_on is false)"))
+            outs = [n for n in flow if n.get("type") == "mqtt out"]
+            elsewhere = not outs and any(n.get("type") == "link out" for n in flow)
+            say("MQTT outputs: none in this file. Its messages go to another tab (link out) that was not exported with it." if elsewhere else f"MQTT outputs: {len(outs)}" + (f", {sum(bool(n.get('d')) for n in outs)} of them disabled" if any(n.get("d") for n in outs) else ""))
+        else:
+            say("No gateway flow is chosen. The engineer chooses the exported flow in the AI connector window.")
+        if h.replayed is not None:
+            say("Last test of the logic on an old log: " + (h.compared or "it ran, not yet compared with a logbook") + (("\n" + h.differences) if h.differences else ""))
+
+    def do_plc_software(self, say, stopped, plc_model=""):
+        here = plc_software.installed()
+        say(console.table([(n, v) for n, v in here.items()], ("PLC software on this laptop", "Version")) if here else "No PLC software of the list is installed on this laptop.")
+        if not plc_model:
+            return
+        need = plc_software.for_plc(plc_model)
+        if need is None:
+            say(f"{plc_model} is not in ProtoProbe's list. Do not guess: ask the machine's maker or look at the PLC maker's page for this model.")
+            return
+        say(console.table([(s, plc_software.have(s, here)) for s in need[0]], (f"Opens {plc_model}", "Here")))
+        if need[1]:
+            say(need[1])
+        say("ProtoProbe itself reads the PLC's values without this software. The software is needed for the program, its tag names and the PLC's communication setting.")
+
+    def do_program_file_help(self, say, stopped, file_name="", message=""):
+        names = [file_name] if file_name else []
+        if not names and self.app()["folder"]:
+            for base, dirs, files in os.walk(self.app()["folder"]):
+                dirs[:] = [d for d in dirs if d.lower() not in pf.SKIP_FOLDERS]
+                names += [f for f in files if software_of(f) and "." in f]
+                if len(names) > 30 or stopped():
+                    break
+        if not names and not message:
+            raise ValueError("No project file found in the chosen folder. Give the file's name or the message on the screen.")
+        here = plc_software.installed() if names else {}
+        rows = [(n, known[0], plc_software.have_file(n, here) or "look in the start menu", known[1]) if known else (n, "not known here", "", "ask the machine's maker which software made it") for n in names[:30] for known in [software_of(n)]]
+        if rows:
+            say(console.table(rows, ("File", "Opens with", "On this laptop", "To know")))
+        if message:
+            hits = [text for rx, text in ASKS if re.search(rx, message, re.I)]
+            codes = comm_faults.find(message)
+            if codes:
+                say(comm_faults.text_of(codes))
+            say("\n".join(hits) if hits else "" if codes else "This message is not in ProtoProbe's list. The software's own help explains it.")
+        say("ProtoProbe reads exports, not these files: GX Works program and comments as CSV, tag lists as CSV or Excel, the STEP 7 symbol table, PDF drawings. Load them in Project files.")
+
+
+class Connector:
+    """The listener. on_event(kind, text) is called from its threads: 'ask', 'answer', 'failed'."""
+
+    def __init__(self, work, key_path, log_folder, on_event=lambda *_a: None, clock=time.time):
+        self.work, self.key_path, self.log_folder, self.on_event = work, key_path, log_folder, on_event
+        self.sock, self.key, self.log_path, self.mask, self.count = None, "", "", Mask(), 0
+        self.turn, self.cancel = threading.Lock(), threading.Event()
+
+    @property
+    def on(self):
+        return self.sock is not None
+
+    def start(self, mask):
+        if self.on:
+            return
+        self.mask, self.count = mask, 0
+        os.makedirs(self.log_folder, exist_ok=True)
+        self.log_path = os.path.join(self.log_folder, time.strftime("AI %Y-%m-%d %H%M%S.txt"))
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(8)
+        sock.settimeout(0.5)                                             # so that the listener sees a switch-off on every system
+        self.key = secrets.token_hex(24)
+        self._write(f"AI connector on, {time.strftime('%d %b %Y %H:%M:%S')}. Below is exactly what was asked and what went out.\n")
+        os.makedirs(os.path.dirname(self.key_path), exist_ok=True)
+        with open(os.open(self.key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            json.dump({"port": sock.getsockname()[1], "key": self.key}, f)
+        self.sock = sock
+        threading.Thread(target=self._listen, args=(sock,), daemon=True).start()
+
+    def stop(self):
+        sock, self.sock = self.sock, None
+        if sock is None:
+            return
+        self.cancel.set()
+        sock.close()
+        try:
+            os.remove(self.key_path)
+        except OSError:
+            pass
+        self._write(f"\nAI connector off, {time.strftime('%H:%M:%S')}. {self.count} questions.\n")
+
+    def stop_question(self):
+        self.cancel.set()
+
+    def _write(self, text):
+        with open(self.log_path, "a", encoding="utf-8") as f:
+            f.write(text + "\n")
+
+    def _listen(self, sock):
+        while self.sock is sock:
+            try:
+                c, _a = sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(c, sock), daemon=True).start()
+
+    def _serve(self, c, sock):
+        with c:
+            try:
+                c.settimeout(5)
+                data = b""
+                while not data.endswith(b"\n"):
+                    part = c.recv(65536)
+                    if not part or len(data) > 200000:
+                        return
+                    data += part
+                q = json.loads(data)
+                if not isinstance(q, dict) or not hmac.compare_digest(str(q.get("key", "")).encode(), self.key.encode()) or q.get("tool") not in ct.NAMES or not isinstance(q.get("args"), dict):
+                    return
+                text, failed = self.answer(q["tool"], q["args"], str(q.get("client", ""))[:60], lambda: self.sock is not sock or self._gone(c))
+                if self.sock is sock:
+                    c.sendall((json.dumps({"text": text, "failed": failed}) + "\n").encode())
+            except (OSError, ValueError):
+                return
+
+    @staticmethod
+    def _gone(c):
+        """The AI application gave up: the socket is closed on its side."""
+        try:
+            return bool(select.select([c], [], [], 0)[0]) and not c.recv(1, socket.MSG_PEEK)
+        except OSError:
+            return True
+
+    def answer(self, tool, args, client="", gone=lambda: False):
+        """(text that goes out, failed). One question at a time: two searches at once would disturb each other and the plant."""
+        if not self.turn.acquire(blocking=False):
+            return "ProtoProbe is still busy with the question before. Wait for its answer.", True
+        try:
+            self.cancel.clear()
+            self.count += 1
+            shown = tool + (" " + json.dumps(args, ensure_ascii=False) if args else "")
+            self.on_event("ask", shown)
+            self._write(f"[{time.strftime('%H:%M:%S')}] {client or 'AI'} asks: {shown}")
+            out, failed, t0 = [], False, time.time()
+            stopped = lambda: self.cancel.is_set() or gone()
+            try:
+                self.work.run(tool, {k: self.mask.into(v) for k, v in args.items()}, lambda t: out.append(str(t)), stopped)
+            except (ValueError, OSError, modbus_scan.ModbusError) as exc:
+                out.append(str(exc))
+                failed = True
+            except Exception as exc:                                     # a fault of ours: said, never a silent wait on the other side
+                out.append(f"ProtoProbe had an error in {tool}: {type(exc).__name__}")
+                failed = True
+            if self.cancel.is_set():
+                out.append("The engineer stopped this question.")
+                failed = True
+            text = self.mask.out("\n\n".join(t for t in out if t)) or "Nothing to say."
+            if len(text) > MAX_TEXT:
+                text = text[:MAX_TEXT] + "\n(cut: ask for less at once)"
+            self._write(text + f"\n({time.time() - t0:.1f} s{', failed' if failed else ''})\n")
+            self.on_event("failed" if failed else "answer", text)
+            return text, failed
+        finally:
+            self.turn.release()
+
+
+def setup_text(frozen_exe="", python="", script=""):
+    """The lines for the AI application's settings (Claude Desktop: Settings > Developer > Edit Config)."""
+    entry = {"command": frozen_exe} if frozen_exe else {"command": python, "args": ["-B", script]}
+    return json.dumps({"mcpServers": {"protoprobe": entry}}, indent=2)
+
+
+KEY_FILE = protoprobe_connector.key_file

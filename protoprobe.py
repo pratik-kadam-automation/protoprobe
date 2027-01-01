@@ -5065,6 +5065,7 @@ class App(tk.Tk):
             "last_run_status": None,
         }
         self.connections = {}
+        self.connector, self.connector_flow = None, ""      # Help > AI connector, made when first opened; the gateway flow its questions are about
         self.last_capture = None            # (packets, this PC's IP, the PLC's IP or None) of the last capture, for Report a problem
         self.out_queue = queue.Queue()
         self.send_log = []
@@ -5315,6 +5316,7 @@ class App(tk.Tk):
         help_menu.add_command(label="Which PLC connects how...", command=self.show_plc_guide)
         help_menu.add_command(label="Gateway setup guide...", command=self.show_gateway_guide)
         help_menu.add_separator()
+        help_menu.add_command(label="AI connector...", command=self.show_connector)
         help_menu.add_command(label="Check for updates...", command=self.check_for_updates)
         help_menu.add_command(label="Open connection reports folder", command=self.open_reports)
         self.send_reports_var = tk.BooleanVar(master=self, value=False)
@@ -5325,6 +5327,43 @@ class App(tk.Tk):
         menubar.add_cascade(label="Help", menu=help_menu)
         self.config(menu=menubar)
         self._menus = [menubar, file_menu, help_menu]
+
+    def show_connector(self):
+        """Help > AI connector: the engineer's own AI asks ProtoProbe (reads and checks only)."""
+        win = getattr(self, "_connector_window", None)
+        if win is not None and win.winfo_exists():
+            win.lift()
+            return win
+        import connector_ui
+        self._connector_window = connector_ui.ConnectorWindow(self, self._connector_link())
+        return self._connector_window
+
+    def _connector_link(self):
+        if self.connector is None:
+            import connector
+            host = self.screens["console"].host
+            if not host.places:
+                import where
+                host.places = where.collect(self)
+
+            def now():
+                files = self.screens["project_files"]
+                return {"capture": self.last_capture, "reader": None if files._busy else files.reader, "folder": files.folder, "devices": list(self.screens["network"].scanner.devices),
+                        "flow": self.connector_flow}
+            self.connector = connector.Connector(connector.Work(host, now), connector.KEY_FILE(), os.path.join(os.path.dirname(workspace.default_path()), "logs"))
+        return self.connector
+
+    def show_connector_state(self):
+        on = self.connector is not None and self.connector.on
+        self.status_labels["connector"].configure(text="AI connector ON" if on else "", foreground=themes.colour("warn"))
+
+    def connector_log(self, most=8000):
+        """The end of this session's AI log, for Report a problem."""
+        try:
+            with open(self.connector.log_path, encoding="utf-8") as f:
+                return "\n\nAI connector:\n" + f.read()[-most:]
+        except (AttributeError, OSError):
+            return ""
 
     def show_gateway_guide(self):
         """Help > Gateway setup guide: the steps for the PUSR M300 gateway, starting at the first connection that has a PLC type."""
@@ -5387,6 +5426,16 @@ class App(tk.Tk):
         host.wifi = lambda: netcheck.wifi(hidden_kwargs=hidden_subprocess_kwargs())
         host.traffic = lambda: netcheck.traffic(hidden_kwargs=hidden_subprocess_kwargs())
         host.serial, host.registers = serial_try, registers
+        owner_file = os.path.join(os.path.dirname(workspace.default_path()), "owner.on")        # hides the command from others; it is not a lock
+
+        def owner(on=None):
+            if on:
+                os.makedirs(os.path.dirname(owner_file), exist_ok=True)
+                open(owner_file, "w").close()
+            elif on is False and os.path.exists(owner_file):
+                os.remove(owner_file)
+            return os.path.exists(owner_file)
+        host.owner = owner
         host.node, host.hidden = lambda: self.screens["lab"].node_path(), hidden_subprocess_kwargs()
         host.port_users = lambda port: netstat_tools.port_users(port, hidden_kwargs=hidden_subprocess_kwargs())
         return host
@@ -5486,7 +5535,7 @@ class App(tk.Tk):
         self.read_only_badge = tk.Label(bar, text=" READ-ONLY ", background=themes.colour("ok"), foreground="#000000", font=(ui_style.FONT, 8, "bold"))
         self.read_only_badge.pack(side="left", padx=(10, 8), pady=3)
         self.status_labels = {}
-        for key in ("connections", "polling", "scan", "admin", "update"):
+        for key in ("connections", "polling", "scan", "admin", "update", "connector"):
             lbl = ttk.Label(bar, text="", font=(ui_style.FONT, 8), foreground=themes.colour("muted"))
             lbl.pack(side="left", padx=8)
             self.status_labels[key] = lbl
@@ -5735,7 +5784,7 @@ class App(tk.Tk):
         if getattr(self, "_report_base", None) is None or not getattr(self, "_support_window_open", False):
             self._report_base = self.diagnostics_text(False)               # once per window: it asks Windows for the network settings, too slow for every key press
         typed = self.screens["console"].text() if "> " in self.screens["console"].text() else ""
-        return problem_report.build(what, title, self._report_base, network, typed, problem_report.names_of(self.connections.values(), answers), hide)
+        return problem_report.build(what, title, self._report_base, network, typed + self.connector_log(), problem_report.names_of(self.connections.values(), answers), hide)
 
     def send_diagnostics(self):
         """Report a problem: shows the exact text; Send needs the VPN, Save and Copy do not."""
@@ -5881,6 +5930,8 @@ class App(tk.Tk):
         self.after(5000, self._autosave_tick)
 
     def _on_close(self):
+        if self.connector is not None:
+            self.connector.stop()
         try:
             self.screens["lab"].stop_all()                 # nothing test-related is left running when the app closes
         except Exception:

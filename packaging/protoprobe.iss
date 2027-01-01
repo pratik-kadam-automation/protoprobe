@@ -38,6 +38,7 @@ Name: "addtopath"; Description: "Add the plcread command line tool to PATH"; Fla
 [Files]
 Source: "..\dist\ProtoProbe.exe"; DestDir: "{app}"; Components: core; Flags: ignoreversion
 Source: "..\dist\plcread.exe"; DestDir: "{app}"; Components: core; Flags: ignoreversion
+Source: "..\dist\protoprobe-connector.exe"; DestDir: "{app}"; Components: core; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Components: core; Flags: ignoreversion isreadme
 
 [Icons]

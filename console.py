@@ -66,6 +66,7 @@ class Host:
         self.answer, self.screens = answer, screens                # answer(question, places) -> (text, screen key); screens() -> the keys
         self.scan = self.tcp_open = self.laptop = self.port_users = self.wifi = self.traffic = self.serial = self.registers = self.node = None
         self.hidden = {}
+        self.owner = lambda on=None: False                         # the owner's own commands (logic): owner() = shown here, owner(True/False) switches them
         self.replayed, self.replay_args, self.book_args, self.compared = None, [], [], ""
         self.log_columns, self.differences, self.earlier = [], "", []      # the last replay, what it was asked with, the logbook, and its result
         self.device = None                                         # (COM port or IP, ID, baud, parity) of the Modbus device that answered last
@@ -220,7 +221,7 @@ def meant(line, host):
     if not _HOW.search(low) and not re.search(r"\b(type|typed|write|open|what|why|can)\b", re.sub(r"^write (the |a |my |new )*logic", "", low)):
         if re.search(r"\b(compare|check|test|match|verify)\b.*\b(log ?book|operators? (book|log))\b", low):
             return "logbook"
-        if re.search(r"^(write|make|create|change|new|ai) (the |a |an |my |new )?logic\b", low):
+        if host.owner() and re.search(r"^(write|make|create|change|new|ai) (the |a |an |my |new )?logic\b", low):
             return "logic " + re.sub(r"^\s*\S+\s+(?:(?:the|a|an|my|new)\s+)?logic\b[\s:,-]*(?:that|so that|for)?\s*", "", line.strip(), flags=re.I)
         if re.search(r"^(replay|run|rerun|test|check|try)\b.*\bagain\b", low) and host.replay_args:
             return "replay again"
@@ -571,7 +572,11 @@ def run(line, host, say, stopped=lambda: False):
         if not words:
             return None
         cmd, args = words[0].lower(), words[1:]
-        known = {u.split()[0] for u, _ in HELP if not u.startswith(("(", "where"))}
+        if cmd == "owner" and [a.lower() for a in args] in (["on"], ["off"]):
+            host.owner(args[0].lower() == "on")
+            say("The owner's command logic is " + ("on" if host.owner() else "off") + " on this laptop.")
+            return None
+        known = {u.split()[0] for u, _ in HELP if not u.startswith(("(", "where")) and (host.owner() or not u.startswith("logic "))}
         names = {n.lower() for n in host.connections()}
         exact = cmd in known and line.strip()[-1] != "?" and (cmd != "who" or len(args) == 1 and args[0].isdigit()) and (cmd not in NAMED or bool(args) and (args[0].lower() in names or bool(IP.fullmatch(args[0])))) and (
             cmd != "log" or len(args) < 2 or args[1][0].isdigit()) and (
@@ -601,7 +606,7 @@ def run(line, host, say, stopped=lambda: False):
         if len(args) < need:
             raise ValueError("Use: " + next(u for u, _ in HELP if u.split()[0] == cmd))
         if cmd in ("help", "?"):
-            say(table(HELP, ("Command", "What it does")))
+            say(table([h for h in HELP if host.owner() or not h[0].startswith("logic ")], ("Command", "What it does")))
         elif cmd in ("clear", "report"):
             return cmd
         elif cmd == "status":
@@ -632,7 +637,7 @@ def run(line, host, say, stopped=lambda: False):
             serial(host, args[0] if args else "", say, stopped)
         elif cmd == "replay":
             return replay(host, args, say, stopped) if args else "choose:replay"
-        elif cmd == "logic":
+        elif cmd == "logic" and host.owner():
             if [a.lower() for a in args] == ["back"]:
                 if not host.earlier:
                     raise ValueError("There is no earlier flow to go back to.")

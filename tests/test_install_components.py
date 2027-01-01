@@ -98,7 +98,7 @@ class InstallerScript(unittest.TestCase):
 
     def test_the_program_files_belong_to_the_required_core_and_downloads_are_not_default(self):
         files = self.text.split("[Files]")[1].split("[Icons]")[0]
-        self.assertEqual(files.count("Components: core"), 3)
+        self.assertEqual(files.count("Components: core"), 4)
         self.assertIn("Flags: fixed", self.text)
         for line in self.text.splitlines():
             if line.startswith('Name: "nodered"') or line.startswith('Name: "grafana"'):
