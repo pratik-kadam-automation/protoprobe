@@ -633,6 +633,14 @@ Usual causes:
 What to do:
 - Help > Open connection reports folder. One file per month, opens in Excel. It stays on this PC unless you switch on Help > Send connection reports to my dashboard (needs the VPN; tried again every 10 minutes). It holds PLC addresses and values.
 
+### What does ProtoProbe record about my work?
+
+Usual causes:
+- The line at the bottom says it: usage of this tool is recorded. Per session: laptop name, Windows user, time, open job, screens, commands, questions of the AI with ProtoProbe's answer, steps, tags saved, what failed, and your answer at the end (Worked, Not fully, Did not work). It can hold PLC addresses, tag names and values.
+
+What to do:
+- Click that line to see the files. On an enrolled laptop they go to your company's dashboard by themselves, later when there is no connection. Passwords, tokens, PLC programs and Node-RED code are not kept.
+
 ### ProtoProbe says the trial has ended
 
 Usual causes:

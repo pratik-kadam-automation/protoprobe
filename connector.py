@@ -18,6 +18,7 @@ import types
 
 import capture
 import comm_faults
+from diagnostics import no_secrets
 import connector_tools as ct
 import device_registers
 import sample_record
@@ -60,20 +61,6 @@ ASKS = (("password|know.?how|protect|kennwort|security key", "It is protected. O
         ("device|package|hsp|gsd|eds|support package|library|missing", "A device description, support package or library is missing. The software names it: install that package, then open again."),
         ("in use|locked|another user|read.?only|lock file", "The file is open somewhere else, or sits in a read-only place. Close the other program or copy the whole project folder to this laptop."),
         ("damaged|corrupt|cannot be read|invalid|not a valid", "The copy may be incomplete. Copy the whole project folder again, or ask for an archive made by the software itself."))
-
-
-_HEADER = re.compile(r"(?im)^([ \t]*[\w-]*(?:authorization|cookie|token|api-?key|secret|password|signature)[\w-]*[ \t]*:[ \t]*)(?![ \t]*$)[^\r\n]+")
-_FIELD = re.compile(r"(?i)(\"[^\"\n]*(?:password|passwd|pwd|token|secret|api_?-?key|private_?key|authorization)[^\"\n]*\"\s*:\s*)(\"(?:[^\"\\\n]|\\.)*\"|[^\s,}\]]+)")
-_LINK = re.compile(r"(?i)([?&][\w-]*(?:token|key|secret|password|sig|signature)[\w-]*=)[^&\s\"]+")
-
-
-def no_secrets(value):
-    """For the log: passwords, keys and tokens in a pasted webhook request become ***."""
-    if isinstance(value, dict):
-        return {k: no_secrets(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [no_secrets(v) for v in value]
-    return _LINK.sub(r"\1***", _FIELD.sub(r'\1"***"', _HEADER.sub(r"\1***", value))) if isinstance(value, str) else value
 
 
 class Mask:
@@ -127,10 +114,12 @@ class Work:
         self.links, self.start, self.slmp = plc_software.start_menu, plc_software.start, find_plc.check_mitsubishi
         self.samples, self.busy = {}, threading.Lock()                   # connection -> its last recording; busy: one reader of the devices at a time
         self.steps, self.seen = [], []                                   # noted by the AI; seen by ProtoProbe itself
+        self.history = lambda _kind, _text: None                         # the usage history (usage_log.py)
 
     def saw(self, text):
         if text not in [t for _w, t in self.seen]:
             self.seen.append((time.strftime("%H:%M"), text))
+            self.history("seen", text)
 
     def steps_text(self):
         """How the setup went, for the log and Report a problem; '' when nothing was noted or seen."""
@@ -471,6 +460,7 @@ class Work:
         clean = lambda t: re.sub(r"(?i)\b(pass(?:word|wort|code)?|pwd|kennwort|pin|token|key)(\s*(?:is|=|:)\s*)\S+", r"\1\2***", " ".join(t.split()))[:400]
         self.steps.append((time.strftime("%H:%M"), clean(step), result, clean(screen_said), clean(how_solved)))
         del self.steps[:-200]
+        self.history("step", " | ".join(t for t in (result, clean(step), clean(screen_said) and "screen: " + clean(screen_said), clean(how_solved) and "solved by: " + clean(how_solved)) if t))
         say("Noted.")
         if result in ("worked", "solved") and not any(re.search("accepted|values read|registers read|answered", t) for _w, t in self.seen):
             say("ProtoProbe itself has not yet seen a PLC answer. When the setup should work, prove it: try_connect or read_values.")
@@ -707,6 +697,9 @@ TYPES = {"float32_be": ("Float32", "ABCD"), "float32_le": ("Float32", "CDAB"), "
 QUICK = {"help", "plc_software", "software_steps", "note_step", "gateway_format", "known_registers"}            # written answers of the laptop, no traffic: allowed while another question waits
 
 
+FROM_PROGRAM = {"find_signals", "signal_info", "program_file_help"}          # their answers stay out of the usage history
+
+
 class Connector:
     """The listener. on_event(kind, text) is called from its threads: 'ask', 'answer', 'failed'."""
 
@@ -808,6 +801,7 @@ class Connector:
             self.count += 1
             shown = tool + (" " + json.dumps(no_secrets(args), ensure_ascii=False) if args else "")
             self.on_event("ask", shown)
+            self.work.history("ask", shown)
             self._write(f"[{time.strftime('%H:%M:%S')}] {client or 'AI'} asks: {shown}")
             out, failed, t0 = [], False, time.time()
             stopped = lambda: (mine and self.cancel.is_set()) or gone()
@@ -827,6 +821,7 @@ class Connector:
                 text = text[:MAX_TEXT] + "\n(cut: ask for less at once)"
             self._write(text + f"\n({time.time() - t0:.1f} s{', failed' if failed else ''})\n")
             self.on_event("failed" if failed else "answer", text)
+            self.work.history("failed" if failed else "answer", f"{tool}: " + ("(found in the PLC program: not kept here)" if tool in FROM_PROGRAM and not failed else text))
             return text, failed
         finally:
             if mine:

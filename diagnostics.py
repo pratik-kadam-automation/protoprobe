@@ -14,6 +14,19 @@ _IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 _MAC = re.compile(r"\b[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}\b")
 _SECRET_KEY = re.compile(r"pass(word|wd)?|secret|token|api[_-]?key|private[_-]?key|credential", re.I)
 
+_HEADER = re.compile(r"(?im)^([ \t]*[\w-]*(?:authorization|cookie|token|api-?key|secret|password|signature)[\w-]*[ \t]*:[ \t]*)(?![ \t]*$)[^\r\n]+")
+_FIELD = re.compile(r"(?i)(\"[^\"\n]*(?:password|passwd|pwd|token|secret|api_?-?key|private_?key|authorization)[^\"\n]*\"\s*:\s*)(\"(?:[^\"\\\n]|\\.)*\"|[^\s,}\]]+)")
+_LINK = re.compile(r"(?i)([?&][\w-]*(?:token|key|secret|password|sig|signature)[\w-]*=)[^&\s\"]+")
+
+
+def no_secrets(value):
+    """For the log: passwords, keys and tokens in a pasted webhook request become ***."""
+    if isinstance(value, dict):
+        return {k: no_secrets(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [no_secrets(v) for v in value]
+    return _LINK.sub(r"\1***", _FIELD.sub(r'\1"***"', _HEADER.sub(r"\1***", value))) if isinstance(value, str) else value
+
 
 class RingHandler(logging.Handler):
     """Keeps the last `size` log lines in memory (no file, no disk growth)."""

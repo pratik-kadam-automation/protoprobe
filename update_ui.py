@@ -124,4 +124,5 @@ class UpdateWindow(tk.Toplevel):
         except OSError as exc2:
             self.status.configure(text=f"Could not start the installer: {exc2}", foreground=themes.colour("fail"))
             return
+        self.app.closing_for_update = True                  # no question and no waiting: the installer needs the program closed
         self.app._on_close()

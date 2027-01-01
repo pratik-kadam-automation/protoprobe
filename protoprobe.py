@@ -35,7 +35,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 APP_NAME = "ProtoProbe"
-APP_VERSION = "0.7.1"
+APP_VERSION = "0.7.2"
 APP_TAGLINE = "Multi-vendor industrial protocol diagnostics and edge gateway configuration"
 
 
@@ -5044,6 +5044,8 @@ class App(tk.Tk):
         self.opacity = 1.0
         themes.apply(self, self.palette_key, sv_ttk if SV_TTK_AVAILABLE else None)       # before any widget exists, so plain Tk widgets pick the colours up
         self.prefs_path = None                  # set by enable_workspace: a plain App() in a test never reads or writes a profile
+        self.history = self.history_sender = self._history_lines = None       # the usage history (usage_log.py); also only with a workspace
+        self.closing_for_update = False
         self._tour_window = None
         self._help_window = None
         self.current_screen = "dashboard"
@@ -5351,6 +5353,7 @@ class App(tk.Tk):
                         "flow": self.connector_flow, "sent": {"messages": self.screens["send_check"].last, "expected": self.screens["send_check"].expected}}
             self.connector = connector.Connector(connector.Work(host, now), connector.KEY_FILE(), os.path.join(os.path.dirname(workspace.default_path()), "logs"))
             self.connector.work.save = self.add_modbus_tags
+            self.connector.work.history = self.history_add
             jobs = queue.Queue()
 
             def on_screen(run):
@@ -5561,7 +5564,7 @@ class App(tk.Tk):
         self.read_only_badge = tk.Label(bar, text=" READ-ONLY ", background=themes.colour("ok"), foreground="#000000", font=(ui_style.FONT, 8, "bold"))
         self.read_only_badge.pack(side="left", padx=(10, 8), pady=3)
         self.status_labels = {}
-        for key in ("connections", "polling", "scan", "admin", "update", "connector"):
+        for key in ("connections", "polling", "scan", "admin", "update", "connector", "usage"):
             lbl = ttk.Label(bar, text="", font=(ui_style.FONT, 8), foreground=themes.colour("muted"))
             lbl.pack(side="left", padx=8)
             self.status_labels[key] = lbl
@@ -5665,6 +5668,8 @@ class App(tk.Tk):
         if hasattr(self, "crumb"):
             self.crumb.configure(text=f"{help_content.group_of(key)}  >  {help_content.SCREENS[key]['title']}")
         previous = getattr(self, "_placed_screen", None)
+        if previous != key:
+            self.history_add("screen", help_content.SCREENS[key]["title"])
         if previous is not None and previous != key and previous in self.screens:
             self.screens[previous].place_forget()
         self.screens[key].place(x=0, y=0, relwidth=1, relheight=1)
@@ -5855,6 +5860,7 @@ class App(tk.Tk):
         """Remember connections and tags between sessions: load the saved file now, save changes every few seconds and when the window closes."""
         self.workspace_file = path or workspace.default_path()
         conn_report.start(self.workspace_file)
+        self._start_history(os.path.dirname(self.workspace_file) or ".")
         self.prefs_path = prefs.path_for(self.workspace_file)
         self.send_reports_var.set(prefs.load(self.prefs_path)["send_reports"])
         self.after(60 * 1000, self._send_reports_tick)
@@ -5911,6 +5917,8 @@ class App(tk.Tk):
         names = {t["name"] for t in conn.tags}
         new = [t for t in tags if t["name"] not in names]
         conn.tags.extend(new)
+        if new:
+            self.history_add("saved", f"{len(new)} tags on {conn.name}: " + ", ".join(t["name"] for t in new))
         self.screens["connections"].refresh()
         self.refresh_dashboard()
         return conn.name, len(new)
@@ -5960,6 +5968,90 @@ class App(tk.Tk):
         self.screens["commission"].autosave()
         self.after(5000, self._autosave_tick)
 
+    # ---- usage history (usage_log.py)
+    def history_add(self, kind, text):
+        """From any thread. Nothing without a workspace."""
+        if self.history is not None:
+            self.history.add(kind, text)
+
+    def _start_history(self, folder):
+        import usage_log
+        self._stop_history()
+        try:
+            self.history = usage_log.History(os.path.join(folder, usage_log.FOLDER), APP_VERSION)
+        except OSError:
+            return                                          # a full or locked disk never stops the work
+        self._history_lines = usage_log.LogLines(self.history)
+        logging.getLogger().addHandler(self._history_lines)
+        conn_report.also = lambda result, text: self.history_add({"OK": "seen", "FAIL": "failed"}.get(result, "log"), text)
+        self.history_sender = usage_log.Sender(folder, self.history.root)
+        self.history_sender.start()
+        lbl = self.status_labels["usage"]
+        if not lbl.bind("<Button-1>"):
+            lbl.configure(cursor="hand2")
+            lbl.bind("<Button-1>", lambda _e: self.open_history())
+            help_ui.Tooltip(lbl, "What was asked, done and seen, and how it ended. No passwords, no PLC program. Click to see the files.")
+            self._history_tick()
+
+    def _history_tick(self):
+        if self.history is not None:
+            self.history.tick((self.screens["commission"].job_record() or {}).get("machine", ""))
+            self.status_labels["usage"].configure(text="Usage of this tool is recorded and sent to your company" if self.history_sender.sends()
+                                                  else "Usage of this tool is recorded; it goes to your company once this laptop is enrolled")
+        self.after(60 * 1000, self._history_tick)
+
+    def open_history(self):
+        if self.history is not None and hasattr(os, "startfile"):
+            os.startfile(self.history.root)
+
+    def _stop_history(self):
+        conn_report.also = None
+        if self._history_lines is not None:
+            logging.getLogger().removeHandler(self._history_lines)
+        if self.history_sender is not None:
+            self.history_sender.stop()
+        if self.history is not None:
+            self.history.roll()
+        self.history = self.history_sender = self._history_lines = None
+
+    def _end_history(self):
+        """How did it go? One click, only after real work. Then up to 10 seconds, with the window already gone, to send it; if that is not enough it goes at the next start."""
+        if self.history is None:
+            return
+        if self.history.any_work and not self.closing_for_update:
+            self.history.finish(*self._ask_result())
+        self.history.roll()
+        if not self.closing_for_update:
+            self.withdraw()
+            self.update_idletasks()
+            self.history_sender.last_chance(10)
+        self._stop_history()
+
+    def _ask_result(self):
+        """(result, reason); ("", "") when the window is closed without an answer."""
+        import usage_log
+        win, got = tk.Toplevel(self), ["", ""]
+        win.title(APP_NAME)
+        win.transient(self)
+        box = ttk.Frame(win, padding=16)
+        box.pack(fill="both", expand=True)
+        ttk.Label(box, text="Did you get what you needed?", font=(ui_style.FONT, 12, "bold")).pack(anchor="w")
+        ttk.Label(box, text="Reason (optional)", foreground=themes.colour("muted")).pack(anchor="w", pady=(10, 2))
+        why = ttk.Entry(box, width=52)
+        why.pack(fill="x")
+        row = ttk.Frame(box)
+        row.pack(anchor="w", pady=(12, 0))
+
+        def done(result):
+            got[:] = [result, why.get()]
+            win.destroy()
+        for text in usage_log.RESULTS:
+            ttk.Button(row, text=text, command=lambda t=text: done(t)).pack(side="left", padx=(0, 8))
+        win.grab_set()
+        why.focus_set()
+        self.wait_window(win)
+        return tuple(got)
+
     def _on_close(self):
         if self.connector is not None:
             self.connector.stop()
@@ -5977,6 +6069,7 @@ class App(tk.Tk):
             pass
         self._save_workspace_now()
         self.screens["commission"].autosave()
+        self._end_history()
         self.destroy()
 
     def open_workspace_file(self):

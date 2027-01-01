@@ -78,11 +78,20 @@ class ConsoleScreen(ttk.Frame):
         self.busy = True
         self._stop.clear()
         self.stop_btn.configure(state="normal")
+        history, answer = getattr(self.app, "history_add", lambda *_a: None), []
+        program = line.lower().split()[0] in ("logic", "replay", "logbook", "owner")          # made from PLC programs, flows and logbooks: only the word is kept
+        history("command", line.split()[0] if program else line)
 
         def work():
+            def say(text):
+                self._q.put(("say", text))
+                if not program and len(answer) < 20:
+                    answer.append(str(text))
             try:
-                act = console.run(line, self.host, lambda t: self._q.put(("say", t)), self._stop.is_set)
+                act = console.run(line, self.host, say, self._stop.is_set)
+                history("answer", " ".join(answer))
             except Exception as exc:                      # shown, never lost in the thread
+                history("failed", f"{line.split()[0]}: {type(exc).__name__}")
                 self._q.put(("say", f"{type(exc).__name__}: {exc}"))
                 act = None
             self._q.put(("done", act))
